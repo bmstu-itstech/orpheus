@@ -1,5 +1,6 @@
 [package]
 name = "sd-storage"
+description = "Orpheus storage: .sdshow project folder, migrations, autosave/journal, relink, package, cache, app settings."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,6 +8,17 @@ license.workspace = true
 
 [dependencies]
 sd-model.workspace = true
+sd-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+sha2 = "0.10.9"
+directories = "6.0.0"
+toml = "1.2.1"
+
+[dev-dependencies]
+tempfile = "3.27.0"
 
 [lints]
 workspace = true

@@ -1,0 +1,7 @@
+{
+  "allowed_hosts": [
+    "192.168.1.0/24"
+  ],
+  "listen_port": 53000,
+  "reply": true
+}

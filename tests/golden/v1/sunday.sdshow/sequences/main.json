@@ -1,0 +1,134 @@
+{
+  "id": "0194f3a0-9000-7000-8000-000000000010",
+  "kind": "cue_list",
+  "name": "Основной сценарий",
+  "children": [
+    {
+      "id": "0194f3a0-9000-7000-8000-000000000011",
+      "number": "1",
+      "name": "Музыка до начала",
+      "kind": "player",
+      "params": {
+        "action": "play",
+        "player": "main",
+        "playlist": "pre-service"
+      },
+      "triggers": [
+        {
+          "kind": "manual"
+        }
+      ],
+      "continue_mode": "none",
+      "enabled": true
+    },
+    {
+      "id": "0194f3a0-9000-7000-8000-000000000012",
+      "number": "2",
+      "name": "Затухание музыки",
+      "kind": "fade",
+      "params": {
+        "curve": "equal_power",
+        "duration_us": 3000000,
+        "param": "gain_db",
+        "stop_when_done": true,
+        "target": {
+          "bus": "Music"
+        },
+        "to": -60.0
+      },
+      "continue_mode": "auto_follow",
+      "enabled": true
+    },
+    {
+      "id": "0194f3a0-9000-7000-8000-000000000013",
+      "number": "3",
+      "name": "Приветствие (видео)",
+      "kind": "media",
+      "params": {
+        "asset": "0194f3a0-8000-7000-8000-000000000003",
+        "layer": 1,
+        "loop": "none",
+        "on_end": "clear",
+        "screen": "Main",
+        "transition": {
+          "duration_us": 500000,
+          "kind": "dissolve"
+        }
+      },
+      "continue_mode": "none",
+      "color": "#3a7bd5",
+      "notes": "Проверить звук видео",
+      "enabled": true
+    },
+    {
+      "id": "0194f3a0-9000-7000-8000-000000000014",
+      "number": "4",
+      "name": "Доклад",
+      "kind": "document",
+      "params": {
+        "action": "open",
+        "asset": "0194f3a0-8000-7000-8000-000000000002",
+        "layer": 1,
+        "on_end": "hold",
+        "page": 1,
+        "screen": "Main"
+      },
+      "continue_mode": "none",
+      "hold": true,
+      "enabled": true
+    },
+    {
+      "id": "0194f3a0-9000-7000-8000-000000000015",
+      "number": "5",
+      "name": "Финал",
+      "kind": "group",
+      "params": {
+        "mode": "start_all"
+      },
+      "continue_mode": "none",
+      "enabled": true,
+      "children": [
+        {
+          "id": "0194f3a0-9000-7000-8000-000000000016",
+          "number": "5.1",
+          "name": "Свет (плагин)",
+          "kind": "org.example.dmx.scene",
+          "params": {
+            "scene": 4,
+            "universe": 1
+          },
+          "continue_mode": "none",
+          "enabled": false,
+          "plugin_private": {
+            "v": 2
+          }
+        },
+        {
+          "id": "0194f3a0-9000-7000-8000-000000000017",
+          "number": "5.2",
+          "name": "Пауза",
+          "kind": "wait",
+          "params": {},
+          "triggers": [
+            {
+              "kind": "time_of_day",
+              "time": "12:30",
+              "date": null
+            },
+            {
+              "channel": 7,
+              "kind": "dmx_input"
+            }
+          ],
+          "timing": {
+            "pre_wait_us": 0,
+            "duration_us": 2000000,
+            "post_wait_us": 0
+          },
+          "continue_mode": "none",
+          "enabled": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "outputs": [
+    {
+      "id": "0194f3a0-6000-7000-8000-000000000001",
+      "kind": "display",
+      "device_id": "HDMI-1@1920,0",
+      "name": "Projector",
+      "latency_ms": 33.0,
+      "enabled": true
+    },
+    {
+      "id": "0194f3a0-6000-7000-8000-000000000002",
+      "kind": "audio",
+      "device_id": "",
+      "name": "Main PA",
+      "enabled": true,
+      "fallback_to_default": true
+    }
+  ]
+}

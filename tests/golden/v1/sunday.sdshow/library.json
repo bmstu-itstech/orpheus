@@ -1,0 +1,53 @@
+{
+  "assets": [
+    {
+      "id": "0194f3a0-8000-7000-8000-000000000001",
+      "kind": "audio",
+      "media_ref": {
+        "path_rel": "media/audio/intro.flac",
+        "size": 18452031,
+        "mtime": "2026-10-30T10:12:00Z",
+        "sha256": null
+      },
+      "probe": {
+        "duration_us": 192000000,
+        "codec": "flac",
+        "channels": 2,
+        "sample_rate": 44100
+      }
+    },
+    {
+      "id": "0194f3a0-8000-7000-8000-000000000002",
+      "kind": "pptx",
+      "media_ref": {
+        "path_rel": "{MEDIA}/talks/greeting.pptx",
+        "size": 4821033,
+        "mtime": "2026-11-08T18:00:00Z",
+        "sha256": null
+      },
+      "probe": {
+        "pages": 22
+      }
+    },
+    {
+      "id": "0194f3a0-8000-7000-8000-000000000003",
+      "kind": "video",
+      "name": "Greeting video",
+      "media_ref": {
+        "path_rel": "media/video/greeting.mp4",
+        "size": 73400320,
+        "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      },
+      "probe": {
+        "duration_us": 45000000,
+        "codec": "h264",
+        "width": 1920,
+        "height": 1080,
+        "fps": 29.97
+      },
+      "tags": [
+        "intro"
+      ]
+    }
+  ]
+}
