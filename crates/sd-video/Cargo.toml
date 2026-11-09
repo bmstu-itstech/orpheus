@@ -1,12 +1,34 @@
 [package]
 name = "sd-video"
+description = "Orpheus video engine: screens, layers, CPU reference compositor, image/ffmpeg sources, outputs (VideoEngine impl)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = []
+# libmpv render-API backend (VID-40 hypothesis). Skeleton only — see src/source/mpv.rs.
+mpv = []
+
 [dependencies]
 sd-model.workspace = true
+sd-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+crossbeam-channel.workspace = true
+# Still/animated image decoding (VID-22), MIT OR Apache-2.0. Only the formats we need.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif"] }
+# Row-parallel CPU compositing (measured, see README), MIT OR Apache-2.0.
+rayon = "1.12.0"
+# Public-domain-derived 8x8 bitmap font for the test pattern text (VID-05), MIT.
+font8x8 = { version = "0.3.1", default-features = false }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+proptest.workspace = true
 
 [lints]
 workspace = true
