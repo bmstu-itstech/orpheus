@@ -20,6 +20,11 @@ pub trait RuntimeHandler: Send {
     fn handle(&mut self, cmd: &Command, doc: &Snapshot) -> Result<Vec<Event>, CommandError>;
     /// The document changed (edit, undo, open). Re-arm, re-route, etc.
     fn document_changed(&mut self, _doc: &Snapshot, _changes: &[DocChange]) {}
+    /// Events that reconstruct the current runtime state (standby, cue states, run mode,
+    /// pause, document pages…) for late subscribers (UI, HTTP `/state`).
+    fn state_events(&self) -> Vec<RuntimeEvent> {
+        Vec::new()
+    }
     /// Called periodically by [`crate::CoreHandle`] (≈ every few ms).
     fn tick(&mut self, _doc: &Snapshot) -> Vec<Event> {
         Vec::new()
@@ -245,6 +250,25 @@ impl Core {
                 Ok(events)
             }
         }
+    }
+
+    /// Current runtime state as a replayable list of events (see
+    /// [`RuntimeHandler::state_events`]); always starts with the app mode.
+    pub fn runtime_state(&self) -> Vec<RuntimeEvent> {
+        let mut v = vec![RuntimeEvent::AppMode {
+            mode: self.app_mode,
+        }];
+        if let Some(rt) = self.runtime.as_ref() {
+            v.extend(rt.state_events());
+        }
+        v.push(RuntimeEvent::UndoState {
+            can_undo: self.undo.can_undo(),
+            can_redo: self.undo.can_redo(),
+            undo_label: self.undo.undo_label(),
+            redo_label: self.undo.redo_label(),
+        });
+        v.push(RuntimeEvent::Saved { dirty: self.dirty });
+        v
     }
 
     /// Ask the runtime to re-sync with the document (e.g. after plugins registered new cue

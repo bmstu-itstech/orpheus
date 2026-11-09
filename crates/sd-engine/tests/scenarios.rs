@@ -984,3 +984,21 @@ fn rt_06_scheduler_start_jitter_with_real_time_ticks() {
         "start jitter {worst} µs (target ≤ 1 ms on a quiet machine; 3 ms CI bound)"
     );
 }
+
+#[test]
+fn arc_14_state_events_reconstruct_runtime_for_late_subscribers() {
+    let mut r = Rig::new(|d| push(d, vec![audio_cue("1", "a1.wav"), audio_cue("2", "a2.wav")]));
+    r.cmd(C::Go).unwrap();
+    let ev = sd_core::RuntimeHandler::state_events(&r.runner);
+    let c1 = r.doc.sequences[0].children[0].id.clone();
+    let c2 = r.doc.sequences[0].children[1].id.clone();
+    assert!(ev.iter().any(|e| matches!(e, sd_model::RuntimeEvent::CueState { cue, state: CueState::Running } if *cue == c1)));
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, sd_model::RuntimeEvent::Standby { cue: Some(c), .. } if *c == c2))
+    );
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, sd_model::RuntimeEvent::RunMode { .. }))
+    );
+}

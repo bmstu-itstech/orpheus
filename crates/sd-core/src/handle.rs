@@ -84,6 +84,11 @@ impl CoreHandle {
         rrx.recv().ok()
     }
 
+    /// Replayable runtime state for late subscribers (see `Core::runtime_state`).
+    pub fn runtime_state(&self) -> Vec<sd_model::RuntimeEvent> {
+        self.with_core(|c| c.runtime_state()).unwrap_or_default()
+    }
+
     /// Lock-free immutable snapshot (ARC-13).
     pub fn snapshot(&self) -> Arc<Document> {
         self.snapshot.load_full()

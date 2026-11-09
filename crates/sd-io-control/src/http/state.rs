@@ -219,7 +219,16 @@ impl DocState {
 
     /// Production wiring: lock-free snapshots from the core (ARC-13).
     pub fn for_core(handle: sd_core::CoreHandle) -> Self {
-        Self::new(move || handle.snapshot())
+        let initial = handle.runtime_state();
+        let h = handle.clone();
+        let state = Self::new(move || h.snapshot());
+        {
+            let mut t = state.tracker();
+            for ev in initial {
+                t.observe(&Event::RuntimeChanged(ev));
+            }
+        }
+        state
     }
 
     /// A fixed document (tests, previews).

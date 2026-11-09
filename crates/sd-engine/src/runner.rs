@@ -1075,6 +1075,69 @@ impl RuntimeHandler for ShowRunner {
         self.sync_document(changes);
     }
 
+    fn state_events(&self) -> Vec<RuntimeEvent> {
+        let mut v = vec![
+            RuntimeEvent::RunMode {
+                mode: self.run_mode,
+            },
+            RuntimeEvent::GlobalPause {
+                paused: self.paused_at.is_some(),
+            },
+        ];
+        for (seq, cue) in &self.standby {
+            v.push(RuntimeEvent::Standby {
+                sequence: seq.clone(),
+                cue: cue.clone(),
+            });
+        }
+        for id in &self.armed {
+            v.push(RuntimeEvent::CueState {
+                cue: id.clone(),
+                state: CueState::Armed,
+            });
+        }
+        for (id, r) in &self.runs {
+            v.push(RuntimeEvent::CueState {
+                cue: id.clone(),
+                state: r.state,
+            });
+        }
+        for (s, f) in &self.screens {
+            v.push(RuntimeEvent::ScreenState {
+                screen: s.clone(),
+                blackout: f.blackout,
+                freeze: f.freeze,
+                test_pattern: f.test_pattern,
+            });
+        }
+        for (pid, p) in &self.players {
+            v.push(RuntimeEvent::PlayerTrack {
+                player: pid.clone(),
+                playlist: p.active_playlist().cloned(),
+                item: p.current_item().cloned(),
+                playing: p.state() == crate::player::PlayState::Playing,
+            });
+            v.push(RuntimeEvent::PlayerQueue {
+                player: pid.clone(),
+                queue: p.queue(),
+            });
+        }
+        // The controlled document last, so trackers end on the presenter target.
+        let mut docs: Vec<_> = self.docs.iter().collect();
+        docs.sort_by_key(|(slot, _)| Some(*slot) == self.presenter.as_ref());
+        for (slot, d) in docs {
+            v.push(RuntimeEvent::DocPage {
+                target: format!("{}/{}", slot.screen, slot.layer + 1),
+                asset: Some(d.asset.clone()),
+                page: d.page,
+                total: d.total,
+                black: d.black,
+                white: d.white,
+            });
+        }
+        v
+    }
+
     fn tick(&mut self, doc: &Snapshot) -> Vec<Event> {
         self.doc = std::sync::Arc::clone(doc);
         self.process_engine_events();
