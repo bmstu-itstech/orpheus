@@ -41,13 +41,13 @@ enum Cmd {
     },
     /// Print a summary of a project.
     Info { path: PathBuf },
-    /// Run a show headless (not implemented yet).
+    /// Run a show headless (ARC-03): GO in Auto mode, run for `--seconds N` (default: until the cue list ends).
     Run {
         path: PathBuf,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         rest: Vec<String>,
     },
-    /// Render a project's audio offline into a file (not implemented yet).
+    /// Render a project's audio offline into a WAV: `render-audio <project> --out x.wav --seconds N`.
     RenderAudio {
         path: PathBuf,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -74,14 +74,9 @@ fn run(cmd: Cmd) -> Result<ExitCode> {
         Cmd::New { path, name } => cmd_new(&path, name.as_deref()),
         Cmd::Validate { path, json } => cmd_validate(&path, json),
         Cmd::Info { path } => cmd_info(&path),
-        Cmd::Run { .. } => not_implemented("run"),
-        Cmd::RenderAudio { .. } => not_implemented("render-audio"),
+        Cmd::Run { path, rest } => cmd_run(&path, &rest),
+        Cmd::RenderAudio { path, rest } => cmd_render(&path, &rest),
     }
-}
-
-fn not_implemented(what: &str) -> Result<ExitCode> {
-    eprintln!("`sd-cli {what}` is not implemented yet");
-    Ok(ExitCode::from(2))
 }
 
 fn with_extension(path: &Path) -> PathBuf {
@@ -211,6 +206,96 @@ fn cmd_info(path: &Path) -> Result<ExitCode> {
             .map(|p| p.id.as_str())
             .collect::<Vec<_>>()
             .join(", ")
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn flag<'a>(rest: &'a [String], name: &str) -> Option<&'a str> {
+    rest.iter()
+        .position(|a| a == name)
+        .and_then(|i| rest.get(i + 1))
+        .map(String::as_str)
+}
+
+fn cmd_run(path: &std::path::Path, rest: &[String]) -> anyhow::Result<ExitCode> {
+    use sd_model::{Command, CommandPayload};
+    let seconds: f64 = flag(rest, "--seconds")
+        .map(str::parse)
+        .transpose()?
+        .unwrap_or(f64::INFINITY);
+    let audio = if rest.iter().any(|a| a == "--no-audio") {
+        sd_app::AudioMode::Null
+    } else {
+        sd_app::AudioMode::Device
+    };
+    let rt = sd_app::AppRuntime::open(
+        path,
+        sd_app::RuntimeOptions {
+            audio,
+            ..Default::default()
+        },
+    )?;
+    for w in &rt.warnings {
+        eprintln!("warning: {w}");
+    }
+    rt.core
+        .request(Command::ui(CommandPayload::SetRunMode {
+            mode: sd_model::entities::RunMode::Auto,
+        }))
+        .map_err(|e| anyhow::anyhow!(e.message))?;
+    rt.core
+        .request(Command::ui(CommandPayload::Go))
+        .map_err(|e| anyhow::anyhow!("{} — {}", e.message, e.hint))?;
+    let start = std::time::Instant::now();
+    let events = rt.core.subscribe();
+    let mut last_event = std::time::Instant::now();
+    loop {
+        if start.elapsed().as_secs_f64() >= seconds {
+            break;
+        }
+        match events.recv_timeout(std::time::Duration::from_millis(200)) {
+            Ok(ev) => {
+                if let sd_model::Event::Alert(a) = &*ev {
+                    eprintln!("[{:?}] {}", a.level, a.message);
+                }
+                if let sd_model::Event::RuntimeChanged(sd_model::RuntimeEvent::CueState {
+                    cue,
+                    state,
+                }) = &*ev
+                {
+                    println!("{cue}: {state:?}");
+                }
+            }
+            Err(_) => {
+                // Without a time limit, stop once the show has been quiet for 3 s.
+                if seconds.is_infinite() && last_event.elapsed().as_secs() >= 3 {
+                    break;
+                }
+                continue;
+            }
+        }
+        last_event = std::time::Instant::now();
+    }
+    rt.shutdown();
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_render(path: &std::path::Path, rest: &[String]) -> anyhow::Result<ExitCode> {
+    let out = flag(rest, "--out")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("render.wav"));
+    let seconds: f64 = flag(rest, "--seconds")
+        .map(str::parse)
+        .transpose()?
+        .unwrap_or(10.0);
+    let r = sd_app::offline::render_audio(path, &out, seconds)?;
+    println!(
+        "wrote {} ({} frames @ {} Hz, peak {:.3}, max step {:.4})",
+        out.display(),
+        r.frames,
+        r.sample_rate,
+        r.peak,
+        r.max_step
     );
     Ok(ExitCode::SUCCESS)
 }

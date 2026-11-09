@@ -108,6 +108,12 @@ impl Core {
     pub fn is_dirty(&self) -> bool {
         self.dirty
     }
+    /// Mark the document as having unsaved changes (e.g. after crash recovery).
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+        self.bus
+            .publish(Event::RuntimeChanged(RuntimeEvent::Saved { dirty: true }));
+    }
     pub fn mark_saved(&mut self) {
         self.dirty = false;
         self.bus

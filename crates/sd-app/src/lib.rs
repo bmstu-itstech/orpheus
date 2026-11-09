@@ -1,0 +1,21 @@
+//! # sd-app — composition root (§8.8 rule 5)
+//!
+//! The only crate that knows every other crate. It wires storage, core, Show Runner, engines,
+//! control surfaces and (later) the Qt UI together:
+//!
+//! * [`runtime::AppRuntime`] — open a project (with crash recovery), start the core thread
+//!   with a [`sd_engine::ShowRunner`], journal + autosave, control surfaces; save; shut down.
+//! * [`resolver::ProjectResolver`] — DAT-05 media path resolution for the engine.
+//! * [`control_out::IoControlOut`] — outgoing OSC/MIDI for `control` cues.
+//! * [`diagnostics`] — logging (OBS-01) and local crash reports (OBS-03).
+//! * [`null_video::NullVideo`] — stand-in video engine for headless runs.
+//! * [`offline`] — offline audio rendering of a show (`sd-cli render-audio`, §19.1).
+
+pub mod control_out;
+pub mod diagnostics;
+pub mod null_video;
+pub mod offline;
+pub mod resolver;
+pub mod runtime;
+
+pub use runtime::{AppRuntime, AudioMode, RuntimeOptions};

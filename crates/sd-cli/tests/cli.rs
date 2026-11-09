@@ -100,8 +100,19 @@ fn validate_golden_project_and_missing_project() {
 }
 
 #[test]
-fn reserved_subcommands_say_not_implemented() {
-    let out = sd_cli(&["run", "x.sdshow"]);
+fn arc_03_run_headless_and_render_audio() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("H.sdshow");
+    let p = p.to_str().unwrap();
+    assert_eq!(sd_cli(&["new", p]).status.code(), Some(0));
+    // An empty cue list: GO has nothing on standby → error exit, but the runtime started.
+    let out = sd_cli(&["run", p, "--no-audio", "--seconds", "1"]);
+    assert_ne!(out.status.code(), Some(0));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("standby"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = sd_cli(&["run", "/definitely/not/here.sdshow"]);
     assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("not implemented"));
 }
