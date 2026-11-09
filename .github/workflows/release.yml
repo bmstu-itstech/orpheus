@@ -1,0 +1,132 @@
+# Release (BLD-11): on tag vX.Y.Z build + package per OS, SHA-256 checksums, CycloneDX SBOM,
+# third-party notices, draft GitHub Release. Platform installers (windeployqt/macdeployqt/
+# linuxdeploy) are TODO in `cargo xtask package` and will be added here when they exist.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  verify-version:
+    name: Tag matches workspace version
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
+      - name: Compare tag with Cargo.toml version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          ver="$(cargo metadata --format-version 1 --no-deps \
+            | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="sd-app"))')"
+          echo "tag=$tag workspace=$ver"
+          if [ "$tag" != "$ver" ]; then
+            echo "::error::Tag v$tag does not match workspace version $ver (Cargo.toml [workspace.package])"
+            exit 1
+          fi
+
+  package:
+    name: package (${{ matrix.name }})
+    needs: verify-version
+    if: ${{ !cancelled() && (needs.verify-version.result == 'success' || needs.verify-version.result == 'skipped') }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest }
+          - { name: macos-arm64, os: macos-14 }
+          - { name: macos-x64, os: macos-15-intel }
+          # AppImage/deb are built on the oldest supported Ubuntu LTS (glibc compatibility).
+          - { name: linux-x64, os: ubuntu-22.04 }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.name }}
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+      - name: cargo xtask package
+        run: cargo xtask package
+      - name: Archive
+        shell: bash
+        run: |
+          cd dist
+          dir="$(ls -d orpheus-*/ | head -n1)"; dir="${dir%/}"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a -tzip "$dir.zip" "$dir"
+          else
+            tar -czf "$dir.tar.gz" "$dir"
+          fi
+          ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  sbom:
+    name: SBOM (CycloneDX)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
+      - name: Install cargo-cyclonedx
+        run: cargo install --locked cargo-cyclonedx
+      - name: Generate SBOM
+        run: |
+          cargo cyclonedx --format json
+          mkdir -p sbom
+          find . -name '*.cdx.json' -not -path './target/*' -not -path './sbom/*' -exec cp {} sbom/ \;
+          ls -l sbom
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom/*.cdx.json
+          if-no-files-found: error
+
+  release:
+    name: Draft GitHub Release
+    needs: [package, sbom]
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Collect files and checksums
+        run: |
+          cp THIRD_PARTY_NOTICES.md LICENSE out/
+          (cd out && zip -q "orpheus-${GITHUB_REF_NAME#v}-sbom.zip" *.cdx.json && rm -f *.cdx.json)
+          (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
+          files: out/*

@@ -1,9 +1,16 @@
 [package]
 name = "xtask"
 version = "0.0.0"
+description = "Orpheus build automation: bootstrap, build, run, test, check, check-deps, gen-schemas, package."
 edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 publish = false
 
+# Keep this dependency-light: std + anyhow + serde_json only.
 [dependencies]
 anyhow.workspace = true
 serde_json.workspace = true
+
+[lints]
+workspace = true

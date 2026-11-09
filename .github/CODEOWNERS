@@ -1,0 +1,42 @@
+# CODEOWNERS (DOCS-01): reviewers per crate / area.
+#
+# PLACEHOLDER — every rule below is commented out on purpose: the GitHub organization and
+# teams do not exist yet. When they do, replace `@orpheus-show/maintainers` with the real
+# team(s) and uncomment the lines (remove the leading "# "). Use teams, not personal accounts.
+
+# *                          @orpheus-show/maintainers
+
+# Core and data model — format/API changes need careful review (DAT-03, ARC-16)
+# /crates/sd-model/          @orpheus-show/maintainers
+# /crates/sd-core/           @orpheus-show/maintainers
+# /crates/sd-storage/        @orpheus-show/maintainers
+
+# Engines
+# /crates/sd-engine/         @orpheus-show/maintainers
+# /crates/sd-audio/          @orpheus-show/maintainers
+# /crates/sd-video/          @orpheus-show/maintainers
+# /crates/sd-docs/           @orpheus-show/maintainers
+# /crates/sd-io-control/     @orpheus-show/maintainers
+
+# Plugins
+# /crates/sd-plugin-api/     @orpheus-show/maintainers
+# /crates/sd-plugin-host/    @orpheus-show/maintainers
+# /sdk/                      @orpheus-show/maintainers
+# /plugins/                  @orpheus-show/maintainers
+
+# UI and app
+# /crates/sd-ui/             @orpheus-show/maintainers
+# /qml/                      @orpheus-show/maintainers
+# /crates/sd-app/            @orpheus-show/maintainers
+# /crates/sd-cli/            @orpheus-show/maintainers
+
+# Build, CI, supply chain, licensing
+# /xtask/                    @orpheus-show/maintainers
+# /.github/                  @orpheus-show/maintainers
+# /deny.toml                 @orpheus-show/maintainers
+# /packaging/                @orpheus-show/maintainers
+# /LICENSE                   @orpheus-show/maintainers
+# /THIRD_PARTY_NOTICES.md    @orpheus-show/maintainers
+
+# Architecture decisions
+# /docs/adr/                 @orpheus-show/maintainers

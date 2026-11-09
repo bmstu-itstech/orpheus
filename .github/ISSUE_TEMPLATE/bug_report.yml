@@ -1,0 +1,78 @@
+name: Ошибка / Bug report
+description: Что-то работает не так / Something does not work as expected
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за отчёт! Пожалуйста, **не** публикуйте здесь уязвимости — см. SECURITY.md.
+        Thanks for the report! Please do **not** report security issues here — see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: Что произошло / What happened
+      description: Кратко и по шагам. / Short, step by step.
+      placeholder: |
+        1. Открыл проект …
+        2. Нажал GO на cue 3 …
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что ожидалось / Expected behaviour
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: ОС / OS
+      multiple: true
+      options:
+        - Windows 10/11 (x64)
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Ubuntu / Debian
+        - Fedora
+        - Другая Linux / Other Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия Orpheus / Orpheus version
+      description: «О программе» или `sd-cli --version`; для сборки из исходников — хэш коммита.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Область / Area
+      options:
+        - Аудио / Audio (AUD)
+        - Видео и экраны / Video & screens (VID)
+        - Документы / Documents (DOC)
+        - Cue / Show Runner (CUE, RUN)
+        - Управление / Control: OSC, MIDI, HTTP (CTL)
+        - Плагины / Plugins (PLG)
+        - Интерфейс / UI
+        - Проект и хранение / Project & storage (DAT)
+        - Сборка / Build (BLD)
+        - Другое / Other
+  - type: input
+    id: requirement
+    attributes:
+      label: ID требования (если знаете) / Requirement ID (if known)
+      placeholder: AUD-12
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Оборудование / Hardware
+      description: Звуковая карта, мониторы/проекторы, контроллеры (если относится к делу).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Логи и отчёты о сбое / Logs and crash reports
+      description: Файлы из каталога логов или `crash/`. Уберите личные данные. / Remove personal data.
+      render: text

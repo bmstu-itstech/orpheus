@@ -1,0 +1,91 @@
+# CI (BLD-10, QA-01): lint → test → build on Windows / macOS (arm64 + x64) / Ubuntu (oldest
+# supported LTS for glibc compatibility + current LTS).
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+
+jobs:
+  lint:
+    name: rustfmt + check-deps
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      # Reads the channel and components from rust-toolchain.toml.
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+      - name: cargo xtask check-deps (§8.8)
+        run: cargo xtask check-deps
+
+  test:
+    name: test (${{ matrix.name }})
+    needs: lint
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest }
+          - { name: macos-arm64, os: macos-14 }
+          # macos-13 runners were retired by GitHub; macos-15-intel is the x64 macOS image.
+          - { name: macos-x64, os: macos-15-intel }
+          - { name: ubuntu-22.04, os: ubuntu-22.04 }
+          - { name: ubuntu-24.04, os: ubuntu-24.04 }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          # cpal (ALSA) and midir need these. Qt 6 / libmpv / PDFium will be added together
+          # with sd-ui / sd-video / sd-docs (spikes S-1, S-2, S-4).
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+      - name: Clippy (-D warnings)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked
+      - name: Build
+        run: cargo build --locked
+      - name: check-deps
+        run: cargo xtask check-deps
+
+  supply-chain:
+    name: cargo-deny + cargo-audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit
+      - name: cargo deny check (licenses, advisories, bans, sources)
+        run: cargo deny check
+      - name: cargo audit
+        run: cargo audit

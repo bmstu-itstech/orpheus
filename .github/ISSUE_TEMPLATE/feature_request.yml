@@ -1,0 +1,34 @@
+name: Предложение / Feature request
+description: Идея новой возможности / Suggest an idea
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую проблему это решает? / What problem does it solve?
+      description: Опишите ситуацию на мероприятии/репетиции. / Describe the real show situation.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Предлагаемое решение / Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Альтернативы / Alternatives considered
+      description: Можно ли сделать это плагином? (принцип «сначала плагин, потом ядро», §15.1)
+  - type: input
+    id: requirement
+    attributes:
+      label: Связанные требования ТЗ / Related spec IDs
+      placeholder: CUE-04, P2
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Проверка / Checks
+      options:
+        - label: Я поискал(а) похожие issue / I searched for existing issues
+          required: true

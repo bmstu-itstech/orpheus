@@ -1,0 +1,13 @@
+[book]
+title = "Orpheus"
+description = "Руководство пользователя и разработчика плагинов Orpheus — открытого контроллера сценических шоу."
+authors = ["Orpheus contributors"]
+language = "ru"
+src = "src"
+
+[build]
+# Собранная книга появляется в docs/book/book/ (не коммитится).
+build-dir = "book"
+
+[output.html]
+git-repository-url = "https://github.com/orpheus-show/orpheus"

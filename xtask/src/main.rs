@@ -1,1 +1,74 @@
-fn main() {}
+//! `cargo xtask <command>` — one implementation of the project's automation for all three
+//! operating systems (§7.1, BLD-01/02, §8.8 rule 7). Dependency-light on purpose:
+//! std + anyhow + serde_json, no argument-parsing crate.
+
+mod bootstrap;
+mod deps;
+mod qt;
+mod tasks;
+mod util;
+
+use std::process::ExitCode;
+
+use anyhow::Result;
+
+const HELP: &str = "\
+Orpheus build automation
+
+USAGE:
+    cargo xtask <COMMAND> [OPTIONS]
+
+COMMANDS:
+    bootstrap [--yes] [--strict]   Check prerequisites (Rust, C++ compiler, CMake, Ninja, Qt 6,
+                                   libmpv, PDFium; optional LibreOffice, cargo-deny/audit,
+                                   qmllint, mdBook) and print per-OS instructions. Installs
+                                   nothing unless --yes is given.
+    build [--release] [ARGS]       cargo build of the application crates
+    run [--release] [-- ARGS]      Build and run the sd-app binary
+    test [ARGS]                    cargo test --workspace
+    check [--strict]               fmt --check, clippy -D warnings, tests, check-deps,
+                                   cargo deny, cargo audit, qmllint (missing tools = skipped,
+                                   or failures with --strict)
+    check-deps                     Enforce module dependency rules (§8.8)
+    gen-schemas                    Generate JSON schemas into docs/api (ARC-16)
+    package                        Release build staged into dist/orpheus-<ver>-<platform>/
+    help                           Show this message
+";
+
+fn dispatch(args: &[String]) -> Result<()> {
+    let Some((cmd, rest)) = args.split_first() else {
+        print!("{HELP}");
+        return Ok(());
+    };
+    match cmd.as_str() {
+        "bootstrap" => bootstrap::run_bootstrap(rest),
+        "build" => tasks::build(rest),
+        "run" => tasks::run_app(rest),
+        "test" => tasks::test(rest),
+        "check" => tasks::check(rest),
+        "check-deps" => {
+            if let Some(bad) = rest.first() {
+                anyhow::bail!("check-deps takes no options (got `{bad}`)");
+            }
+            deps::run()
+        }
+        "gen-schemas" => tasks::gen_schemas(rest),
+        "package" => tasks::package_dist(rest),
+        "help" | "-h" | "--help" => {
+            print!("{HELP}");
+            Ok(())
+        }
+        other => anyhow::bail!("unknown command `{other}`; run `cargo xtask help`"),
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match dispatch(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("xtask: error: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -1,0 +1,295 @@
+//! `build`, `run`, `test`, `check`, `gen-schemas`, `package` (BLD-02, QA-01, BLD-11).
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+
+use crate::util::{
+    cargo, cargo_subcommand_available, host_platform, metadata, package, run, target_names,
+    workspace_root,
+};
+
+/// Split `args` at the first `--`: (our args, passthrough args).
+pub fn split_passthrough(args: &[String]) -> (Vec<String>, Vec<String>) {
+    match args.iter().position(|a| a == "--") {
+        Some(i) => (args[..i].to_vec(), args[i + 1..].to_vec()),
+        None => (args.to_vec(), Vec::new()),
+    }
+}
+
+/// `cargo xtask build [--release] [extra cargo args]`
+pub fn build(args: &[String]) -> Result<()> {
+    run(cargo().arg("build").args(args))
+}
+
+/// `cargo xtask run [--release] [-- app args]` — runs the `sd-app` binary.
+pub fn run_app(args: &[String]) -> Result<()> {
+    let (ours, app) = split_passthrough(args);
+    let mut cmd = cargo();
+    cmd.args(["run", "-p", "sd-app"]).args(&ours);
+    if !app.is_empty() {
+        cmd.arg("--").args(&app);
+    }
+    run(&mut cmd)
+}
+
+/// `cargo xtask test [extra cargo args]`
+pub fn test(args: &[String]) -> Result<()> {
+    run(cargo().args(["test", "--workspace"]).args(args))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Outcome {
+    Passed,
+    Failed(String),
+    Skipped(String),
+}
+
+fn step(name: &str, f: impl FnOnce() -> Result<Outcome>) -> (String, Outcome) {
+    println!("\n━━ {name} ━━");
+    let outcome = f().unwrap_or_else(|e| Outcome::Failed(format!("{e:#}")));
+    (name.to_owned(), outcome)
+}
+
+fn cmd_outcome(cmd: &mut Command) -> Result<Outcome> {
+    Ok(match run(cmd) {
+        Ok(()) => Outcome::Passed,
+        Err(e) => Outcome::Failed(format!("{e:#}")),
+    })
+}
+
+/// All `*.qml` files under `dir` (recursive).
+fn qml_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(qml_files(&p));
+        } else if p.extension().is_some_and(|x| x == "qml") {
+            out.push(p);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// `cargo xtask check [--strict]` — everything CI runs (QA-01). Missing optional tools are
+/// reported as skipped unless `--strict`.
+pub fn check(args: &[String]) -> Result<()> {
+    let strict = args.iter().any(|a| a == "--strict");
+    if let Some(bad) = args.iter().find(|a| a.as_str() != "--strict") {
+        bail!("unknown check option `{bad}` (expected --strict)");
+    }
+    let mut results = vec![
+        step("rustfmt", || {
+            cmd_outcome(cargo().args(["fmt", "--all", "--", "--check"]))
+        }),
+        step("clippy", || {
+            cmd_outcome(cargo().args([
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ]))
+        }),
+        step("tests", || {
+            cmd_outcome(cargo().args(["test", "--workspace"]))
+        }),
+        step("check-deps", || {
+            crate::deps::run()?;
+            Ok(Outcome::Passed)
+        }),
+    ];
+    results.push(step("cargo deny", || {
+        if !cargo_subcommand_available("deny") {
+            return Ok(Outcome::Skipped(
+                "cargo-deny not installed (cargo install --locked cargo-deny)".into(),
+            ));
+        }
+        cmd_outcome(cargo().args(["deny", "check"]))
+    }));
+    results.push(step("cargo audit", || {
+        if !cargo_subcommand_available("audit") {
+            return Ok(Outcome::Skipped(
+                "cargo-audit not installed (cargo install --locked cargo-audit)".into(),
+            ));
+        }
+        cmd_outcome(cargo().arg("audit"))
+    }));
+    results.push(step("qmllint", || {
+        let files = qml_files(&workspace_root().join("qml"));
+        if files.is_empty() {
+            return Ok(Outcome::Passed); // nothing to lint yet — not a skip
+        }
+        let Some(qmllint) = crate::qt::find_qmllint() else {
+            return Ok(Outcome::Skipped(
+                "qmllint not found (part of Qt 6 declarative tools)".into(),
+            ));
+        };
+        cmd_outcome(
+            Command::new(qmllint)
+                .args(&files)
+                .current_dir(workspace_root()),
+        )
+    }));
+
+    println!("\n━━ summary ━━");
+    let mut failed = Vec::new();
+    for (name, outcome) in &results {
+        match outcome {
+            Outcome::Passed => println!("  [pass] {name}"),
+            Outcome::Skipped(why) => {
+                println!("  [skip] {name}: {why}");
+                if strict {
+                    failed.push(format!("{name} (skipped under --strict)"));
+                }
+            }
+            Outcome::Failed(why) => {
+                println!("  [FAIL] {name}: {why}");
+                failed.push(name.clone());
+            }
+        }
+    }
+    if failed.is_empty() {
+        println!("check: OK");
+        Ok(())
+    } else {
+        bail!("check failed: {}", failed.join(", "))
+    }
+}
+
+/// `cargo xtask gen-schemas` — ARC-16. Runs `cargo run -p sd-model --example gen-schemas --
+/// <out-dir>` when that example exists; the example receives the output directory
+/// (`docs/api`) as its first argument.
+pub fn gen_schemas(args: &[String]) -> Result<()> {
+    let meta = metadata()?;
+    let has_example = package(&meta, "sd-model").is_some_and(|p| {
+        target_names(p, "example")
+            .iter()
+            .any(|n| n == "gen-schemas")
+    });
+    if !has_example {
+        println!(
+            "gen-schemas: the `gen-schemas` example of sd-model does not exist yet \
+             (crates/sd-model/examples/gen-schemas.rs). Nothing to do."
+        );
+        return Ok(());
+    }
+    let out = workspace_root().join("docs").join("api");
+    std::fs::create_dir_all(&out).with_context(|| format!("creating {}", out.display()))?;
+    run(cargo()
+        .args(["run", "-p", "sd-model", "--example", "gen-schemas", "--"])
+        .arg(&out)
+        .args(args))
+}
+
+/// `cargo xtask package` — release build + staging directory `dist/orpheus-<ver>-<platform>/`.
+pub fn package_dist(args: &[String]) -> Result<()> {
+    if let Some(bad) = args.first() {
+        bail!("unknown package option `{bad}`");
+    }
+    run(cargo().args(["build", "--release"]))?;
+
+    let meta = metadata()?;
+    let target_dir = meta["target_directory"]
+        .as_str()
+        .map(PathBuf::from)
+        .context("cargo metadata has no target_directory")?;
+    let version = package(&meta, "sd-app")
+        .and_then(|p| p["version"].as_str())
+        .unwrap_or("0.0.0")
+        .to_owned();
+    let root = workspace_root();
+    let name = format!("orpheus-{version}-{}", host_platform());
+    let dist = root.join("dist").join(&name);
+    if dist.exists() {
+        std::fs::remove_dir_all(&dist).with_context(|| format!("cleaning {}", dist.display()))?;
+    }
+    std::fs::create_dir_all(dist.join("bin"))?;
+
+    let mut copied = Vec::new();
+    for pkg_name in ["sd-app", "sd-cli"] {
+        let Some(pkg) = package(&meta, pkg_name) else {
+            continue;
+        };
+        for bin in target_names(pkg, "bin") {
+            let file = format!("{bin}{}", std::env::consts::EXE_SUFFIX);
+            let src = target_dir.join("release").join(&file);
+            if !src.is_file() {
+                bail!("expected binary not found: {}", src.display());
+            }
+            std::fs::copy(&src, dist.join("bin").join(&file))
+                .with_context(|| format!("copying {}", src.display()))?;
+            copied.push(format!("bin/{file}"));
+        }
+    }
+    for doc in [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md",
+        "README.md",
+        "CHANGELOG.md",
+    ] {
+        let src = root.join(doc);
+        if src.is_file() {
+            std::fs::copy(&src, dist.join(doc)).with_context(|| format!("copying {doc}"))?;
+            copied.push(doc.to_owned());
+        } else if doc == "LICENSE" || doc == "THIRD_PARTY_NOTICES.md" {
+            bail!("{doc} is required in every package (§18.5) but is missing");
+        }
+    }
+
+    println!(
+        "\npackage: staged {} → {}",
+        copied.join(", "),
+        dist.display()
+    );
+    println!("\nTODO (platform-specific steps, not automated yet — §18.3):");
+    match std::env::consts::OS {
+        "windows" => println!(
+            "  - windeployqt the app (Qt DLLs + QML imports); add libmpv-2.dll and pdfium.dll\n  \
+             - build the NSIS/WiX installer from packaging/windows/; portable ZIP\n  \
+             - optional code signing"
+        ),
+        "macos" => println!(
+            "  - assemble Orpheus.app; macdeployqt -qmldir=qml; bundle libmpv + libpdfium\n  \
+             - create the .dmg (packaging/macos/); sign + notarize if an Apple Developer \
+             account is available (Q-3)"
+        ),
+        _ => println!(
+            "  - linuxdeploy + linuxdeploy-plugin-qt → AppImage (build on the oldest supported \
+             Ubuntu LTS)\n  - .deb and Flatpak manifest (packaging/linux/)"
+        ),
+    }
+    println!(
+        "  (archives, SHA-256 checksums and the SBOM are produced by .github/workflows/release.yml)"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_passthrough_args() {
+        let v = |s: &[&str]| s.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            split_passthrough(&v(&["--release", "--", "show.sdshow"])),
+            (v(&["--release"]), v(&["show.sdshow"]))
+        );
+        assert_eq!(
+            split_passthrough(&v(&["--release"])),
+            (v(&["--release"]), vec![])
+        );
+        assert_eq!(
+            split_passthrough(&v(&["--", "--", "x"])),
+            (vec![], v(&["--", "x"]))
+        );
+    }
+}

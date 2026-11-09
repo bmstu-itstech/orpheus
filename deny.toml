@@ -1,0 +1,91 @@
+# cargo-deny configuration (§7.3, §18.5, QA-01).
+# Docs: https://embarkstudios.github.io/cargo-deny/  — run with `cargo deny check`.
+#
+# Orpheus is GPL-3.0-or-later. Every allowed license below must be compatible with
+# distributing the combined work under GPL-3.0-or-later. Adding a license here requires an
+# ADR (§7.3 rule 1/3). Known INCOMPATIBLE licenses that must never be added: GPL-2.0-only,
+# LGPL-2.0-only without the "or later" clause applied to GPL-2.0-only code, AGPL-* (by policy,
+# see §7.1 MuPDF note), SSPL, BUSL, "non-commercial" licenses, OpenSSL/SSLeay (GPL-incompatible
+# advertising clause), CDDL, EPL-1.0.
+
+[graph]
+# Check the graph for all three desktop platforms (NFR-09), not only the host.
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+]
+all-features = false
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+[advisories]
+# RustSec advisory DB. Vulnerability, unsound and notice advisories are always errors.
+db-urls = ["https://github.com/rustsec/advisory-db"]
+yanked = "deny"
+unmaintained = "workspace"
+# Each ignored advisory needs a reason and, ideally, an issue link.
+ignore = []
+
+[licenses]
+allow = [
+    # Permissive
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unlicense",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    # Weak copyleft (compatible with GPL-3.0)
+    "MPL-2.0",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0-only",
+    "LGPL-3.0-or-later",
+    # Strong copyleft (compatible with GPL-3.0-or-later; GNU ids are matched literally)
+    "GPL-2.0-or-later",
+    "GPL-3.0",
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+]
+confidence-threshold = 0.8
+# We list compatible licenses up front, so unused entries are expected.
+unused-allowed-license = "allow"
+# Per-crate exceptions: { allow = ["LICENSE-ID"], crate = "name" } — each needs an ADR.
+exceptions = []
+
+[licenses.private]
+# Our own crates are licensed GPL-3.0-or-later (allowed above); still check them.
+ignore = false
+registries = []
+
+[bans]
+multiple-versions = "warn"
+# Workspace crates use `path` dependencies without versions; they are not published yet,
+# so wildcards are allowed for now (revisit before publishing to crates.io).
+wildcards = "allow"
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow = []
+deny = [
+    # Telemetry/auto-update style crates would violate NFR-10; add entries here as found.
+]
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
