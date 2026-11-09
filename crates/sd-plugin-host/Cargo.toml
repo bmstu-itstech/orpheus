@@ -1,5 +1,6 @@
 [package]
 name = "sd-plugin-host"
+description = "Orpheus plugin host: discovery, lifecycle, Luau sandbox, process supervisor, core bridge."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,6 +8,30 @@ license.workspace = true
 
 [dependencies]
 sd-model.workspace = true
+sd-core.workspace = true
+sd-plugin-api = { path = "../sd-plugin-api" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+crossbeam-channel.workspace = true
+# Luau script plugins (MIT). 0.11.x: 0.12 needs rustc 1.88 > workspace MSRV 1.85.
+# Luau is always built from vendored sources (luau0-src).
+mlua = { version = "0.11.6", features = ["luau", "serialize"] }
+# `.sdplugin` archives (MIT); same version/features as sd-docs
+zip = { version = "7.3.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+semver = "1.0.28"
+
+[dev-dependencies]
+tempfile = "3.27.0"
 
 [lints]
 workspace = true
+
+# Test fixture: a tiny process plugin speaking the JSON-RPC protocol (used by tests/process.rs).
+[[bin]]
+name = "orpheus-echo-plugin"
+path = "tests/bin/echo_plugin.rs"
+test = false
+doc = false
+bench = false

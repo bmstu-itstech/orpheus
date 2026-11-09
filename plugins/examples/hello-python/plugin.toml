@@ -1,0 +1,24 @@
+# Example process plugin: a Python script speaking JSON-RPC 2.0 over stdio with
+# `Content-Length` framing (Appendix B.2). Registers the `pydemo.say` cue kind.
+#
+# WARNING (PLG-03): process plugins are not OS-sandboxed in v1 and run with your user rights.
+[plugin]
+id          = "org.orpheus.examples.hello-python"
+name        = "Hello (Python)"
+version     = "0.1.0"
+api_version = "1.0"
+kind        = "process"
+license     = "GPL-3.0-or-later"
+authors     = ["Orpheus contributors"]
+description = "Adds a «Python: log a message» cue — a minimal process plugin."
+
+# Interpreted plugin: `[program, args…]`; `python3` is looked up in PATH. `any` is the
+# fallback for platforms without their own entry.
+[plugin.entry]
+windows-x86_64 = ["python", "plugin.py"]
+any            = ["python3", "plugin.py"]
+
+[capabilities]
+
+[contributes]
+cue_kinds = [{ id = "pydemo.say", title = "Python: log a message", schema = "schemas/say.json" }]

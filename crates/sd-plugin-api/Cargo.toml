@@ -1,5 +1,6 @@
 [package]
 name = "sd-plugin-api"
+description = "Orpheus public plugin contract: manifest, capabilities, JSON-RPC protocol, declarative UI schema."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,6 +8,17 @@ license.workspace = true
 
 [dependencies]
 sd-model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+# plugin.toml parsing (MIT OR Apache-2.0); same version as sd-storage
+toml = "1.2.1"
+# SemVer validation of `version` / `version_req` (MIT OR Apache-2.0)
+semver = "1.0.28"
+
+[dev-dependencies]
+proptest.workspace = true
 
 [lints]
 workspace = true

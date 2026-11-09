@@ -1,0 +1,18 @@
+# Example script plugin (Appendix B.3): registers the `demo.say` cue kind that writes a
+# message to the plugin log.
+[plugin]
+id          = "org.orpheus.examples.hello-lua"
+name        = "Hello (Luau)"
+version     = "0.1.0"
+api_version = "1.0"
+kind        = "script"
+license     = "GPL-3.0-or-later"
+authors     = ["Orpheus contributors"]
+description = "Adds a «Log a message» cue — the smallest possible script plugin."
+entry       = "main.luau"
+
+# No capabilities needed: logging and cue kinds are always allowed.
+[capabilities]
+
+[contributes]
+cue_kinds = [{ id = "demo.say", title = "Log a message", schema = "schemas/demo-say.json" }]
