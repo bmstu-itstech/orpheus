@@ -1,0 +1,347 @@
+//! One playing file instance on the RT thread (§11.1 "Voice"): source + gain + fades +
+//! scheduled start + loop-aware position.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use rtrb::Producer;
+use sd_core::engines::VoiceId;
+use sd_model::entities::Curve;
+
+use super::source::{Source, VoiceShared};
+use super::{EngineShared, Garbage, UNKNOWN_FRAMES, dispose};
+use crate::dsp::Env;
+
+/// Construction parameters (all times already converted to engine frames).
+#[derive(Debug, Clone, Copy)]
+pub struct VoiceParams {
+    pub id: VoiceId,
+    pub bus_slot: u16,
+    pub gain: f32,
+    pub fade_in: (u32, Curve),
+    /// Automatic fade-out before the end (AUD-30).
+    pub fade_out: (u32, Curve),
+    /// Absolute engine frame to start at (CLK-03), `None` = as soon as ready.
+    pub start_at: Option<u64>,
+    /// Trim start in engine frames (position base).
+    pub trim_start: u64,
+    /// Micro fade for seek / hard stop (AUD-23).
+    pub micro_fade: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Waiting,
+    Playing,
+    Paused,
+    AwaitSource,
+    Finished,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum After {
+    None,
+    Pause,
+    Stop,
+    Swap,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Alive,
+    Finished,
+    Failed,
+}
+
+/// Per-render context handed down by the mixer.
+pub(crate) struct Ctx<'a> {
+    pub garbage: &'a mut Producer<Garbage>,
+    pub shared: &'a EngineShared,
+}
+
+#[derive(Debug)]
+pub struct Voice {
+    pub id: VoiceId,
+    pub bus_slot: u16,
+    source: Box<Source>,
+    pending: Option<Box<Source>>,
+    shared: Arc<VoiceShared>,
+    gain: Env,
+    fade: Env,
+    auto: Env,
+    state: State,
+    after: After,
+    started: bool,
+    p: VoiceParams,
+    auto_started: bool,
+    /// Frames played from the current source.
+    played: u64,
+    pub(crate) reported: bool,
+}
+
+impl Voice {
+    pub fn new(p: VoiceParams, source: Box<Source>, shared: Arc<VoiceShared>) -> Self {
+        Self {
+            id: p.id,
+            bus_slot: p.bus_slot,
+            source,
+            pending: None,
+            shared,
+            gain: Env::new(p.gain),
+            fade: Env::new(1.0),
+            auto: Env::new(1.0),
+            state: State::Waiting,
+            after: After::None,
+            started: false,
+            p,
+            auto_started: false,
+            played: 0,
+            reported: false,
+        }
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.state == State::Finished
+    }
+
+    pub fn stop(&mut self, frames: u32, curve: Curve) {
+        match self.state {
+            State::Playing => {
+                let frames = frames.max(self.p.micro_fade);
+                // never lengthen a fade that is already shorter
+                if !(self.after == After::Stop && self.fade.remaining() <= frames) {
+                    self.fade.ramp_to(0.0, frames, curve);
+                }
+                self.after = After::Stop;
+            }
+            State::Finished => {}
+            _ => self.state = State::Finished,
+        }
+    }
+
+    pub fn pause(&mut self, frames: u32, curve: Curve) {
+        match self.state {
+            State::Playing if self.after != After::Stop => {
+                self.fade.ramp_to(0.0, frames.max(self.p.micro_fade), curve);
+                self.after = After::Pause;
+            }
+            State::Waiting => self.state = State::Paused,
+            _ => {}
+        }
+    }
+
+    pub fn resume(&mut self, frames: u32, curve: Curve) {
+        let frames = frames.max(self.p.micro_fade);
+        match self.state {
+            State::Paused => {
+                self.state = if self.started {
+                    State::Playing
+                } else {
+                    State::Waiting
+                };
+                if self.started {
+                    self.fade.set(0.0);
+                    self.fade.ramp_to(1.0, frames, curve);
+                }
+            }
+            State::Playing if self.after == After::Pause => {
+                self.after = After::None;
+                self.fade.ramp_to(1.0, frames, curve);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn set_gain(&mut self, gain: f32, frames: u32, curve: Curve) {
+        self.gain.ramp_to(gain, frames, curve);
+    }
+
+    /// Seek = swap to a new source after a micro fade-out (AUD-23).
+    pub(crate) fn seek(&mut self, src: Box<Source>, fade: u32, ctx: &mut Ctx<'_>) {
+        if let Some(old) = self.pending.replace(src) {
+            dispose(ctx.garbage, Garbage::Source(old), ctx.shared);
+        }
+        match self.state {
+            State::Playing if self.after != After::Stop => {
+                self.fade.ramp_to(0.0, fade.max(1), Curve::Linear);
+                self.after = After::Swap;
+            }
+            State::Playing | State::Finished => {}
+            State::Waiting | State::Paused | State::AwaitSource => self.swap_now(ctx),
+        }
+    }
+
+    fn swap_now(&mut self, ctx: &mut Ctx<'_>) {
+        let Some(new) = self.pending.take() else {
+            return;
+        };
+        let old = std::mem::replace(&mut self.source, new);
+        dispose(ctx.garbage, Garbage::Source(old), ctx.shared);
+        self.played = 0;
+        self.auto_started = false;
+        self.auto.set(1.0);
+        if self.started {
+            // resume with a micro fade-in at the new position
+            self.p.fade_in = (self.p.micro_fade, Curve::Linear);
+        }
+        if self.state != State::Paused {
+            self.state = State::Waiting;
+        }
+        self.p.start_at = None;
+    }
+
+    fn begin(&mut self) {
+        self.state = State::Playing;
+        self.started = true;
+        self.shared.started.store(true, Ordering::Relaxed);
+        let (len, curve) = self.p.fade_in;
+        if len > 0 {
+            self.fade.set(0.0);
+            self.fade.ramp_to(1.0, len, curve);
+        } else {
+            self.fade.set(1.0);
+        }
+    }
+
+    fn publish_position(&self) {
+        let mut rel = self.source.origin + self.played;
+        let loop_len = self.source.shared.loop_frames.load(Ordering::Relaxed);
+        if loop_len > 0 {
+            rel %= loop_len;
+        }
+        self.shared
+            .position
+            .store(self.p.trim_start + rel, Ordering::Relaxed);
+    }
+
+    /// Index (within the next `got` frames) at which the automatic fade-out starts.
+    fn auto_trigger(&self, got: usize) -> Option<usize> {
+        let (len, _) = self.p.fade_out;
+        if self.auto_started || len == 0 {
+            return None;
+        }
+        let total = self.source.shared.total_frames.load(Ordering::Relaxed);
+        if total == UNKNOWN_FRAMES {
+            return None;
+        }
+        let at = total.saturating_sub(u64::from(len));
+        (self.played + got as u64 > at).then(|| at.saturating_sub(self.played) as usize)
+    }
+
+    fn mix(&mut self, bus: &mut [f32], scratch: &[f32], at: usize, got: usize) {
+        let trig = self.auto_trigger(got);
+        for k in 0..got {
+            if trig == Some(k) {
+                let total = self.source.shared.total_frames.load(Ordering::Relaxed);
+                let left = total.saturating_sub(self.played + k as u64).max(1);
+                let (len, curve) = self.p.fade_out;
+                self.auto
+                    .ramp_to(0.0, left.min(u64::from(len)) as u32, curve);
+                self.auto_started = true;
+            }
+            let g = self.gain.next_value() * self.fade.next_value() * self.auto.next_value();
+            let o = (at + k) * 2;
+            bus[o] += scratch[k * 2] * g;
+            bus[o + 1] += scratch[k * 2 + 1] * g;
+        }
+    }
+
+    /// Render up to `n` frames additively into `bus`. RT-safe.
+    pub(crate) fn render(
+        &mut self,
+        bus: &mut [f32],
+        scratch: &mut [f32],
+        n: usize,
+        block_start: u64,
+        ctx: &mut Ctx<'_>,
+    ) -> Outcome {
+        let out = self.render_inner(bus, scratch, n, block_start, ctx);
+        if out == Outcome::Alive {
+            self.publish_position();
+        } else {
+            self.state = State::Finished;
+            self.shared.finished.store(true, Ordering::Release);
+        }
+        out
+    }
+
+    fn render_inner(
+        &mut self,
+        bus: &mut [f32],
+        scratch: &mut [f32],
+        n: usize,
+        block_start: u64,
+        ctx: &mut Ctx<'_>,
+    ) -> Outcome {
+        let mut i = 0usize;
+        match self.state {
+            State::Finished => return Outcome::Finished,
+            State::Paused | State::AwaitSource => return Outcome::Alive,
+            State::Waiting => {
+                if self.source.failed() {
+                    return Outcome::Failed;
+                }
+                if !self.source.ready() {
+                    return Outcome::Alive;
+                }
+                if let Some(at) = self.p.start_at {
+                    if at >= block_start + n as u64 {
+                        return Outcome::Alive;
+                    }
+                    i = at.saturating_sub(block_start) as usize;
+                }
+                self.begin();
+            }
+            State::Playing => {}
+        }
+        while i < n {
+            let mut want = n - i;
+            if self.after != After::None {
+                want = want.min(self.fade.remaining() as usize);
+            }
+            let got = if want == 0 {
+                0
+            } else {
+                self.source.read(&mut scratch[..want * 2])
+            };
+            self.mix(bus, scratch, i, got);
+            i += got;
+            self.played += got as u64;
+            if self.after != After::None && !self.fade.is_active() {
+                return self.finish_fade(ctx);
+            }
+            if got < want {
+                if self.source.exhausted() {
+                    return if self.source.failed() {
+                        Outcome::Failed
+                    } else {
+                        Outcome::Finished
+                    };
+                }
+                ctx.shared.underruns.fetch_add(1, Ordering::Relaxed);
+                return Outcome::Alive;
+            }
+        }
+        Outcome::Alive
+    }
+
+    fn finish_fade(&mut self, ctx: &mut Ctx<'_>) -> Outcome {
+        let after = std::mem::replace(&mut self.after, After::None);
+        match after {
+            After::Stop => Outcome::Finished,
+            After::Pause => {
+                self.state = State::Paused;
+                Outcome::Alive
+            }
+            After::Swap => {
+                if self.pending.is_some() {
+                    self.swap_now(ctx);
+                } else {
+                    self.state = State::AwaitSource;
+                }
+                Outcome::Alive
+            }
+            After::None => Outcome::Alive,
+        }
+    }
+}

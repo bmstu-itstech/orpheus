@@ -1,5 +1,6 @@
 [package]
 name = "sd-audio"
+description = "Orpheus audio engine: decoding, voices, buses, limiter, meters, device I/O (AudioEngine impl)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,6 +8,21 @@ license.workspace = true
 
 [dependencies]
 sd-model.workspace = true
+sd-core.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+crossbeam-channel.workspace = true
+# Device I/O (AUD-06 `AudioBackend`), Apache-2.0
+cpal = "0.18.2"
+# Lock-free SPSC queues between control and RT threads (RT-01), MIT OR Apache-2.0
+rtrb = "0.4.1"
+# Resampler on voice input (§11.1), MIT OR Apache-2.0
+rubato = "4.0.0"
+# Pure-Rust decoders (AUD-01), MPL-2.0
+symphonia = { version = "0.6.1", features = ["mp3", "aac", "isomp4", "alac", "aiff"] }
+
+[dev-dependencies]
+proptest.workspace = true
 
 [lints]
 workspace = true
