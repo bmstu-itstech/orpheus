@@ -41,7 +41,10 @@ impl Document {
             players: vec![Arc::new(player)],
             outputs: Arc::new(Outputs::default()),
             screens: vec![Arc::new(screen)],
-            sequences: vec![Arc::new(Sequence::new("Main", crate::cue::SequenceKind::CueList))],
+            sequences: vec![Arc::new(Sequence::new(
+                "Main",
+                crate::cue::SequenceKind::CueList,
+            ))],
             mappings: Arc::new(Mappings::default()),
             plugin_settings: BTreeMap::new(),
         }
@@ -65,7 +68,9 @@ impl Document {
     }
     /// First Cue List — the default target of GO.
     pub fn main_cue_list(&self) -> Option<&Arc<Sequence>> {
-        self.sequences.iter().find(|s| s.kind == crate::cue::SequenceKind::CueList)
+        self.sequences
+            .iter()
+            .find(|s| s.kind == crate::cue::SequenceKind::CueList)
     }
     pub fn asset(&self, id: &AssetId) -> Option<&Asset> {
         self.library.get(id)

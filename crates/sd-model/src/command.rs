@@ -96,7 +96,12 @@ pub struct Command {
 
 impl Command {
     pub fn new(source: CommandSource, payload: CommandPayload) -> Self {
-        Self { id: CommandId::new(), source, ts: TimeUs::ZERO, payload }
+        Self {
+            id: CommandId::new(),
+            source,
+            ts: TimeUs::ZERO,
+            payload,
+        }
     }
     pub fn ui(payload: CommandPayload) -> Self {
         Self::new(CommandSource::Ui, payload)
@@ -128,7 +133,9 @@ impl CueRef {
         Self::Id { id }
     }
     pub fn number(n: &str) -> Self {
-        Self::Number { number: n.to_owned() }
+        Self::Number {
+            number: n.to_owned(),
+        }
     }
 }
 
@@ -168,7 +175,10 @@ pub enum CommandPayload {
     ProjectSettingsSet { settings: ProjectSettings },
     /// Several edits as one undo step (ARC-17).
     #[serde(rename = "edit.batch")]
-    Batch { label: String, commands: Vec<CommandPayload> },
+    Batch {
+        label: String,
+        commands: Vec<CommandPayload>,
+    },
 
     // ─── edit: library ───
     #[serde(rename = "asset.add")]
@@ -192,10 +202,17 @@ pub enum CommandPayload {
     #[serde(rename = "player.remove")]
     PlayerRemove { id: PlayerId },
     #[serde(rename = "playlist.add")]
-    PlaylistAdd { player: PlayerId, playlist: Playlist, index: Option<usize> },
+    PlaylistAdd {
+        player: PlayerId,
+        playlist: Playlist,
+        index: Option<usize>,
+    },
     /// Replaces playlist metadata (name, mode, crossfade, …); `items` are ignored.
     #[serde(rename = "playlist.update")]
-    PlaylistUpdate { player: PlayerId, playlist: Playlist },
+    PlaylistUpdate {
+        player: PlayerId,
+        playlist: Playlist,
+    },
     #[serde(rename = "playlist.remove")]
     PlaylistRemove { player: PlayerId, id: PlaylistId },
     #[serde(rename = "playlist.items.insert")]
@@ -206,7 +223,11 @@ pub enum CommandPayload {
         items: Vec<PlaylistItem>,
     },
     #[serde(rename = "playlist.items.remove")]
-    PlaylistItemsRemove { player: PlayerId, playlist: PlaylistId, ids: Vec<PlaylistItemId> },
+    PlaylistItemsRemove {
+        player: PlayerId,
+        playlist: PlaylistId,
+        ids: Vec<PlaylistItemId>,
+    },
     /// Move items (possibly to another playlist of the same player).
     #[serde(rename = "playlist.items.move")]
     PlaylistItemsMove {
@@ -216,7 +237,11 @@ pub enum CommandPayload {
         index: Option<usize>,
     },
     #[serde(rename = "playlist.item.update")]
-    PlaylistItemUpdate { player: PlayerId, playlist: PlaylistId, item: PlaylistItem },
+    PlaylistItemUpdate {
+        player: PlayerId,
+        playlist: PlaylistId,
+        item: PlaylistItem,
+    },
 
     // ─── edit: outputs / screens ───
     #[serde(rename = "output.add")]
@@ -240,14 +265,24 @@ pub enum CommandPayload {
     #[serde(rename = "sequence.remove")]
     SequenceRemove { id: SequenceId },
     #[serde(rename = "cue.insert")]
-    CueInsert { sequence: SequenceId, parent: Option<CueId>, index: Option<usize>, cue: Cue },
+    CueInsert {
+        sequence: SequenceId,
+        parent: Option<CueId>,
+        index: Option<usize>,
+        cue: Cue,
+    },
     /// Replaces a cue's fields; its existing `children` are kept.
     #[serde(rename = "cue.update")]
     CueUpdate { sequence: SequenceId, cue: Cue },
     #[serde(rename = "cue.remove")]
     CueRemove { sequence: SequenceId, id: CueId },
     #[serde(rename = "cue.move")]
-    CueMove { sequence: SequenceId, id: CueId, parent: Option<CueId>, index: usize },
+    CueMove {
+        sequence: SequenceId,
+        id: CueId,
+        parent: Option<CueId>,
+        index: usize,
+    },
 
     // ─── edit: mappings / plugins ───
     #[serde(rename = "mapping.add")]
@@ -259,7 +294,10 @@ pub enum CommandPayload {
     #[serde(rename = "plugin.remove")]
     PluginRemove { id: String },
     #[serde(rename = "plugin.settings")]
-    PluginSettingsSet { id: String, value: serde_json::Value },
+    PluginSettingsSet {
+        id: String,
+        value: serde_json::Value,
+    },
 
     // ─── runtime: transport / show ───
     #[serde(rename = "transport.go")]
@@ -280,7 +318,10 @@ pub enum CommandPayload {
     #[serde(rename = "transport.prev")]
     StandbyPrev,
     #[serde(rename = "transport.standby")]
-    SetStandby { sequence: Option<SequenceId>, cue: CueRef },
+    SetStandby {
+        sequence: Option<SequenceId>,
+        cue: CueRef,
+    },
     #[serde(rename = "show.mode")]
     SetRunMode { mode: RunMode },
     #[serde(rename = "app.mode")]
@@ -310,9 +351,16 @@ pub enum CommandPayload {
 
     // ─── runtime: player ───
     #[serde(rename = "player.play")]
-    PlayerPlay { target: String, playlist: Option<String>, item: Option<PlaylistItemId> },
+    PlayerPlay {
+        target: String,
+        playlist: Option<String>,
+        item: Option<PlaylistItemId>,
+    },
     #[serde(rename = "player.pause")]
-    PlayerPause { target: String, fade_us: Option<TimeUs> },
+    PlayerPause {
+        target: String,
+        fade_us: Option<TimeUs>,
+    },
     #[serde(rename = "player.resume")]
     PlayerResume { target: String },
     #[serde(rename = "player.stop")]
@@ -323,13 +371,23 @@ pub enum CommandPayload {
         hard: bool,
     },
     #[serde(rename = "player.next")]
-    PlayerNext { target: String, mode: Option<SwitchMode> },
+    PlayerNext {
+        target: String,
+        mode: Option<SwitchMode>,
+    },
     #[serde(rename = "player.prev")]
-    PlayerPrev { target: String, mode: Option<SwitchMode> },
+    PlayerPrev {
+        target: String,
+        mode: Option<SwitchMode>,
+    },
     #[serde(rename = "player.seek")]
     PlayerSeek { target: String, position_us: TimeUs },
     #[serde(rename = "player.mode")]
-    PlayerMode { target: String, playlist: Option<String>, mode: PlaylistMode },
+    PlayerMode {
+        target: String,
+        playlist: Option<String>,
+        mode: PlaylistMode,
+    },
     #[serde(rename = "player.queue.add")]
     QueueAdd {
         target: String,
@@ -341,7 +399,11 @@ pub enum CommandPayload {
     #[serde(rename = "player.queue.remove")]
     QueueRemove { target: String, index: usize },
     #[serde(rename = "player.queue.move")]
-    QueueMove { target: String, from: usize, to: usize },
+    QueueMove {
+        target: String,
+        from: usize,
+        to: usize,
+    },
     #[serde(rename = "player.queue.clear")]
     QueueClear { target: String },
     #[serde(rename = "player.stop_after_current")]
@@ -349,7 +411,11 @@ pub enum CommandPayload {
 
     // ─── runtime: buses ───
     #[serde(rename = "bus.gain")]
-    BusGain { target: String, db: f32, ramp_us: Option<TimeUs> },
+    BusGain {
+        target: String,
+        db: f32,
+        ramp_us: Option<TimeUs>,
+    },
     #[serde(rename = "bus.mute")]
     BusMute { target: String, on: bool },
     #[serde(rename = "bus.solo")]
@@ -364,13 +430,22 @@ pub enum CommandPayload {
 
     // ─── runtime: screens ───
     #[serde(rename = "screen.blackout")]
-    ScreenBlackout { target: String, on: bool, fade_us: Option<TimeUs> },
+    ScreenBlackout {
+        target: String,
+        on: bool,
+        fade_us: Option<TimeUs>,
+    },
     #[serde(rename = "screen.freeze")]
     ScreenFreeze { target: String, on: bool },
     #[serde(rename = "screen.test_pattern")]
     ScreenTestPattern { target: String, on: bool },
     #[serde(rename = "layer.opacity")]
-    LayerOpacity { screen: String, layer: String, value: f32, fade_us: Option<TimeUs> },
+    LayerOpacity {
+        screen: String,
+        layer: String,
+        value: f32,
+        fade_us: Option<TimeUs>,
+    },
 
     // ─── runtime: documents (DOC-12) — target `presenter` = document under control ───
     #[serde(rename = "doc.next")]
@@ -478,19 +553,33 @@ mod tests {
     #[test]
     fn arc_11_classification() {
         assert_eq!(CommandPayload::Go.class(), CommandClass::Runtime);
-        assert_eq!(CommandPayload::ProjectRename { name: "x".into() }.class(), CommandClass::Edit);
+        assert_eq!(
+            CommandPayload::ProjectRename { name: "x".into() }.class(),
+            CommandClass::Edit
+        );
         assert_eq!(CommandPayload::Undo.class(), CommandClass::Meta);
     }
 
     #[test]
     fn appendix_a4_mapping_commands_parse() {
-        let v: CommandPayload = serde_json::from_str(r#"{"kind":"doc.next","target":"presenter"}"#).unwrap();
-        assert_eq!(v, CommandPayload::DocNext { target: "presenter".into() });
+        let v: CommandPayload =
+            serde_json::from_str(r#"{"kind":"doc.next","target":"presenter"}"#).unwrap();
+        assert_eq!(
+            v,
+            CommandPayload::DocNext {
+                target: "presenter".into()
+            }
+        );
         let v: CommandPayload = serde_json::from_str(r#"{"kind":"transport.panic"}"#).unwrap();
         assert_eq!(v, CommandPayload::Panic { hard: false });
         let v: CommandPayload =
             serde_json::from_str(r#"{"kind":"cue.start","cue":{"number":"12"}}"#).unwrap();
-        assert_eq!(v, CommandPayload::CueStart { cue: CueRef::number("12") });
+        assert_eq!(
+            v,
+            CommandPayload::CueStart {
+                cue: CueRef::number("12")
+            }
+        );
     }
 
     #[test]

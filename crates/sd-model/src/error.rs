@@ -35,7 +35,11 @@ pub struct CommandError {
 
 impl CommandError {
     pub fn new(code: ErrorCode, message: impl Into<String>, hint: impl Into<String>) -> Self {
-        Self { code, message: message.into(), hint: hint.into() }
+        Self {
+            code,
+            message: message.into(),
+            hint: hint.into(),
+        }
     }
     pub fn not_found(what: &str, key: &str) -> Self {
         Self::new(
@@ -45,10 +49,18 @@ impl CommandError {
         )
     }
     pub fn invalid(message: impl Into<String>) -> Self {
-        Self::new(ErrorCode::InvalidArgument, message, "Fix the command arguments and retry.")
+        Self::new(
+            ErrorCode::InvalidArgument,
+            message,
+            "Fix the command arguments and retry.",
+        )
     }
     pub fn conflict(message: impl Into<String>) -> Self {
-        Self::new(ErrorCode::Conflict, message, "Use a different id or remove the existing object.")
+        Self::new(
+            ErrorCode::Conflict,
+            message,
+            "Use a different id or remove the existing object.",
+        )
     }
     pub fn forbidden_in_show(kind: &str) -> Self {
         Self::new(
@@ -65,6 +77,10 @@ impl CommandError {
         )
     }
     pub fn unavailable(message: impl Into<String>) -> Self {
-        Self::new(ErrorCode::Unavailable, message, "The subsystem is not running; check Diagnostics.")
+        Self::new(
+            ErrorCode::Unavailable,
+            message,
+            "The subsystem is not running; check Diagnostics.",
+        )
     }
 }

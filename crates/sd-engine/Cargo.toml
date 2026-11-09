@@ -1,5 +1,6 @@
 [package]
 name = "sd-engine"
+description = "Orpheus Show Runner: cue execution, scheduler, player logic, chase, pre-show checklist."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,6 +8,14 @@ license.workspace = true
 
 [dependencies]
 sd-model.workspace = true
+sd-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
 
 [lints]
 workspace = true

@@ -14,7 +14,9 @@ pub struct Slot<T> {
 
 impl<T> Default for Slot<T> {
     fn default() -> Self {
-        Self { value: ArcSwapOption::empty() }
+        Self {
+            value: ArcSwapOption::empty(),
+        }
     }
 }
 
@@ -92,7 +94,10 @@ mod tests {
         s.set(serde_json::json!(1));
         s.set(serde_json::json!(2));
         assert_eq!(hub.snapshot_values()["pos"], 2);
-        hub.meter("Master").set(MeterReading { clipped: true, ..Default::default() });
+        hub.meter("Master").set(MeterReading {
+            clipped: true,
+            ..Default::default()
+        });
         assert!(hub.snapshot_meters()["Master"].clipped);
     }
 }

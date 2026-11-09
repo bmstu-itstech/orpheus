@@ -110,7 +110,8 @@ impl Core {
     }
     pub fn mark_saved(&mut self) {
         self.dirty = false;
-        self.bus.publish(Event::RuntimeChanged(RuntimeEvent::Saved { dirty: false }));
+        self.bus
+            .publish(Event::RuntimeChanged(RuntimeEvent::Saved { dirty: false }));
     }
     pub fn undo_stack(&self) -> &UndoStack {
         &self.undo
@@ -134,7 +135,8 @@ impl Core {
 
     /// Execute one command (ARC-10..15). Events are both returned and published.
     pub fn execute(&mut self, cmd: Command) -> Result<Vec<Event>, CommandError> {
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.execute_inner(&cmd)));
+        let res =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.execute_inner(&cmd)));
         match res {
             Ok(r) => r,
             Err(_) => {
@@ -146,7 +148,11 @@ impl Core {
                 )
                 .with_source("core");
                 self.bus.publish(Event::Alert(alert));
-                Err(CommandError::new(ErrorCode::Internal, "internal error", "See the crash report."))
+                Err(CommandError::new(
+                    ErrorCode::Internal,
+                    "internal error",
+                    "See the crash report.",
+                ))
             }
         }
     }
@@ -160,7 +166,12 @@ impl Core {
                 let changes = apply_edit(&mut next, &cmd.payload)?;
                 let before = Arc::clone(&self.doc);
                 let after = Arc::new(next);
-                self.undo.push(&label_for(&cmd.payload), before, Arc::clone(&after), changes.clone());
+                self.undo.push(
+                    &label_for(&cmd.payload),
+                    before,
+                    Arc::clone(&after),
+                    changes.clone(),
+                );
                 self.doc = after;
                 self.dirty = true;
                 if let Some(o) = self.observer.as_mut() {
@@ -253,12 +264,13 @@ impl Core {
     }
 
     fn publish_undo_state(&self) {
-        self.bus.publish(Event::RuntimeChanged(RuntimeEvent::UndoState {
-            can_undo: self.undo.can_undo(),
-            can_redo: self.undo.can_redo(),
-            undo_label: self.undo.undo_label(),
-            redo_label: self.undo.redo_label(),
-        }));
+        self.bus
+            .publish(Event::RuntimeChanged(RuntimeEvent::UndoState {
+                can_undo: self.undo.can_undo(),
+                can_redo: self.undo.can_redo(),
+                undo_label: self.undo.undo_label(),
+                redo_label: self.undo.redo_label(),
+            }));
     }
 }
 
@@ -276,7 +288,10 @@ mod tests {
     use sd_model::entities::*;
 
     fn core() -> Core {
-        Core::new(Document::new_default("Test", "2026-01-01T00:00:00Z", "0.1.0"), EventBus::new())
+        Core::new(
+            Document::new_default("Test", "2026-01-01T00:00:00Z", "0.1.0"),
+            EventBus::new(),
+        )
     }
 
     fn rename(n: &str) -> Command {
@@ -299,7 +314,9 @@ mod tests {
         let e = c.execute(Command::ui(CommandPayload::Redo)).unwrap();
         assert!(!e.is_empty());
         assert_eq!(
-            c.execute(Command::ui(CommandPayload::Redo)).unwrap_err().code,
+            c.execute(Command::ui(CommandPayload::Redo))
+                .unwrap_err()
+                .code,
             ErrorCode::NothingToRedo
         );
     }
@@ -317,13 +334,20 @@ mod tests {
         }
         c.end_undo_group();
         c.execute(Command::ui(CommandPayload::Undo)).unwrap();
-        assert_eq!(c.document().project.name, "n249", "a drag is one undo record");
+        assert_eq!(
+            c.document().project.name,
+            "n249",
+            "a drag is one undo record"
+        );
     }
 
     #[test]
     fn safe_01_edits_blocked_in_show_runtime_allowed_list_works() {
         let mut c = core();
-        c.execute(Command::ui(CommandPayload::SetAppMode { mode: AppMode::Show })).unwrap();
+        c.execute(Command::ui(CommandPayload::SetAppMode {
+            mode: AppMode::Show,
+        }))
+        .unwrap();
         let err = c.execute(rename("X")).unwrap_err();
         assert_eq!(err.code, ErrorCode::ForbiddenInShow);
         assert!(!err.hint.is_empty());
@@ -335,7 +359,10 @@ mod tests {
     fn dat_04_read_only_blocks_edits() {
         let mut c = core();
         c.set_read_only(true);
-        assert_eq!(c.execute(rename("X")).unwrap_err().code, ErrorCode::ReadOnly);
+        assert_eq!(
+            c.execute(rename("X")).unwrap_err().code,
+            ErrorCode::ReadOnly
+        );
     }
 
     #[test]
@@ -343,7 +370,9 @@ mod tests {
         let mut c = core();
         let before = Arc::clone(c.document());
         let err = c
-            .execute(Command::ui(CommandPayload::AssetRemove { id: sd_model::ids::AssetId::from_raw("nope") }))
+            .execute(Command::ui(CommandPayload::AssetRemove {
+                id: sd_model::ids::AssetId::from_raw("nope"),
+            }))
             .unwrap_err();
         assert_eq!(err.code, ErrorCode::NotFound);
         assert!(Arc::ptr_eq(&before, c.document()));
@@ -353,7 +382,10 @@ mod tests {
     #[test]
     fn runtime_without_engine_is_unavailable() {
         let mut c = core();
-        assert_eq!(c.execute(Command::ui(CommandPayload::Go)).unwrap_err().code, ErrorCode::Unavailable);
+        assert_eq!(
+            c.execute(Command::ui(CommandPayload::Go)).unwrap_err().code,
+            ErrorCode::Unavailable
+        );
     }
 
     #[test]
@@ -379,7 +411,10 @@ mod tests {
         .unwrap();
         assert_eq!(cell.load().sequences[0].children.len(), 1);
         let got: Vec<_> = rx.try_iter().collect();
-        assert!(got.iter().any(|e| matches!(&**e, Event::DocumentChanged { .. })));
+        assert!(
+            got.iter()
+                .any(|e| matches!(&**e, Event::DocumentChanged { .. }))
+        );
     }
 
     #[test]
@@ -388,8 +423,11 @@ mod tests {
         let player = c.document().players[0].clone();
         let mut pl = player.playlists[0].clone();
         pl.locked = true;
-        c.execute(Command::ui(CommandPayload::PlaylistUpdate { player: player.id.clone(), playlist: pl.clone() }))
-            .unwrap();
+        c.execute(Command::ui(CommandPayload::PlaylistUpdate {
+            player: player.id.clone(),
+            playlist: pl.clone(),
+        }))
+        .unwrap();
         let err = c
             .execute(Command::ui(CommandPayload::PlaylistItemsInsert {
                 player: player.id.clone(),

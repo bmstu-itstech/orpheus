@@ -197,7 +197,11 @@ impl Asset {
         if let Some(n) = &self.name {
             return n;
         }
-        self.media_ref.path_rel.rsplit('/').next().unwrap_or(&self.media_ref.path_rel)
+        self.media_ref
+            .path_rel
+            .rsplit('/')
+            .next()
+            .unwrap_or(&self.media_ref.path_rel)
     }
 }
 
@@ -284,15 +288,18 @@ impl Buses {
         for n in ["Music", "Speech", "SFX"] {
             buses.push(Bus::new(n, parent.clone()));
         }
-        Self { buses, extra: Extra::new() }
+        Self {
+            buses,
+            extra: Extra::new(),
+        }
     }
     pub fn master(&self) -> Option<&Bus> {
         self.buses.iter().find(|b| b.parent.is_none())
     }
     pub fn by_name_or_id(&self, key: &str) -> Option<&Bus> {
-        self.buses
-            .iter()
-            .find(|b| b.id.as_str() == key || b.name.eq_ignore_ascii_case(key) || slug(&b.name) == key)
+        self.buses.iter().find(|b| {
+            b.id.as_str() == key || b.name.eq_ignore_ascii_case(key) || slug(&b.name) == key
+        })
     }
 }
 
@@ -400,7 +407,9 @@ pub enum EndAction {
     Stop,
     NextPlaylist,
     Repeat,
-    Cue { cue: CueId },
+    Cue {
+        cue: CueId,
+    },
 }
 
 /// AUD-33: how manual track switches sound.
@@ -472,7 +481,9 @@ impl Player {
         }
     }
     pub fn playlist(&self, key: &str) -> Option<&Playlist> {
-        self.playlists.iter().find(|p| p.id.as_str() == key || p.name == key || slug(&p.name) == key)
+        self.playlists
+            .iter()
+            .find(|p| p.id.as_str() == key || p.name == key || slug(&p.name) == key)
     }
     pub fn find_item(&self, id: &PlaylistItemId) -> Option<(&Playlist, &PlaylistItem)> {
         self.playlists
@@ -621,7 +632,12 @@ pub struct Rect {
 }
 
 impl Rect {
-    pub const UNIT: Self = Self { x: 0.0, y: 0.0, w: 1.0, h: 1.0 };
+    pub const UNIT: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        w: 1.0,
+        h: 1.0,
+    };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
@@ -889,7 +905,10 @@ mod tests {
         let b = Buses::default_set();
         let m = b.master().unwrap();
         assert_eq!(m.name, "Master");
-        assert!(m.limiter.as_ref().is_some_and(|l| l.enabled), "AUD-41 limiter on by default");
+        assert!(
+            m.limiter.as_ref().is_some_and(|l| l.enabled),
+            "AUD-41 limiter on by default"
+        );
         assert_eq!(b.buses.len(), 4);
         assert!(b.by_name_or_id("music").is_some());
     }

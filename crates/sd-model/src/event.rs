@@ -29,7 +29,9 @@ pub enum DocChange {
     All,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum AlertLevel {
     Info,
@@ -52,8 +54,19 @@ pub struct Alert {
 }
 
 impl Alert {
-    pub fn new(level: AlertLevel, code: &str, message: impl Into<String>, hint: impl Into<String>) -> Self {
-        Self { level, code: code.to_owned(), message: message.into(), hint: hint.into(), source: String::new() }
+    pub fn new(
+        level: AlertLevel,
+        code: &str,
+        message: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Self {
+        Self {
+            level,
+            code: code.to_owned(),
+            message: message.into(),
+            hint: hint.into(),
+            source: String::new(),
+        }
     }
     pub fn with_source(mut self, s: &str) -> Self {
         self.source = s.to_owned();
@@ -73,25 +86,71 @@ pub enum DeviceStatus {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RuntimeEvent {
-    CueState { cue: CueId, state: CueState },
-    Standby { sequence: SequenceId, cue: Option<CueId> },
-    RunMode { mode: RunMode },
-    AppMode { mode: AppMode },
-    GlobalPause { paused: bool },
-    Panic { hard: bool },
-    PlayerTrack { player: PlayerId, playlist: Option<PlaylistId>, item: Option<PlaylistItemId>, playing: bool },
-    PlayerQueue { player: PlayerId, queue: Vec<PlaylistItemId> },
-    DocPage { target: String, asset: Option<AssetId>, page: u32, total: u32, black: bool, white: bool },
-    OutputStatus { output: OutputId, status: DeviceStatus },
-    ScreenState { screen: ScreenId, blackout: bool, freeze: bool, test_pattern: bool },
-    UndoState { can_undo: bool, can_redo: bool, undo_label: Option<String>, redo_label: Option<String> },
-    Saved { dirty: bool },
+    CueState {
+        cue: CueId,
+        state: CueState,
+    },
+    Standby {
+        sequence: SequenceId,
+        cue: Option<CueId>,
+    },
+    RunMode {
+        mode: RunMode,
+    },
+    AppMode {
+        mode: AppMode,
+    },
+    GlobalPause {
+        paused: bool,
+    },
+    Panic {
+        hard: bool,
+    },
+    PlayerTrack {
+        player: PlayerId,
+        playlist: Option<PlaylistId>,
+        item: Option<PlaylistItemId>,
+        playing: bool,
+    },
+    PlayerQueue {
+        player: PlayerId,
+        queue: Vec<PlaylistItemId>,
+    },
+    DocPage {
+        target: String,
+        asset: Option<AssetId>,
+        page: u32,
+        total: u32,
+        black: bool,
+        white: bool,
+    },
+    OutputStatus {
+        output: OutputId,
+        status: DeviceStatus,
+    },
+    ScreenState {
+        screen: ScreenId,
+        blackout: bool,
+        freeze: bool,
+        test_pattern: bool,
+    },
+    UndoState {
+        can_undo: bool,
+        can_redo: bool,
+        undo_label: Option<String>,
+        redo_label: Option<String>,
+    },
+    Saved {
+        dirty: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
-    DocumentChanged { changes: Vec<DocChange> },
+    DocumentChanged {
+        changes: Vec<DocChange>,
+    },
     RuntimeChanged(RuntimeEvent),
     JobProgress {
         job: JobId,

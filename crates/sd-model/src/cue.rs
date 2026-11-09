@@ -66,13 +66,28 @@ pub struct Timing {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Trigger {
     Manual,
-    Hotkey { key: String },
-    Midi { channel: Option<u8>, note: Option<u8>, controller: Option<u8> },
-    Osc { address: String },
-    Http { path: String },
+    Hotkey {
+        key: String,
+    },
+    Midi {
+        channel: Option<u8>,
+        note: Option<u8>,
+        controller: Option<u8>,
+    },
+    Osc {
+        address: String,
+    },
+    Http {
+        path: String,
+    },
     /// Time of day `HH:MM[:SS]`, optional ISO date `YYYY-MM-DD`.
-    TimeOfDay { time: String, date: Option<String> },
-    CueFinished { cue: CueId },
+    TimeOfDay {
+        time: String,
+        date: Option<String>,
+    },
+    CueFinished {
+        cue: CueId,
+    },
     ShowStart,
     #[serde(untagged)]
     Unknown(serde_json::Value),
@@ -224,7 +239,13 @@ pub struct Sequence {
 
 impl Sequence {
     pub fn new(name: &str, kind: SequenceKind) -> Self {
-        Self { id: SequenceId::new(), kind, name: name.to_owned(), children: Vec::new(), extra: Extra::new() }
+        Self {
+            id: SequenceId::new(),
+            kind,
+            name: name.to_owned(),
+            children: Vec::new(),
+            extra: Extra::new(),
+        }
     }
 
     /// All cues, depth first.

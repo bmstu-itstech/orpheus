@@ -23,7 +23,10 @@ impl<T> Id<T> {
     /// Wraps an existing string. Empty strings are allowed here; [`crate::validate`]
     /// reports them as errors.
     pub fn from_raw(raw: impl Into<String>) -> Self {
-        Self { raw: raw.into(), _marker: PhantomData }
+        Self {
+            raw: raw.into(),
+            _marker: PhantomData,
+        }
     }
 
     pub fn as_str(&self) -> &str {

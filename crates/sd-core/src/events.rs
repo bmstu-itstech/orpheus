@@ -20,7 +20,10 @@ impl EventBus {
 
     pub fn subscribe(&self) -> EventReceiver {
         let (tx, rx) = unbounded();
-        self.subscribers.lock().unwrap_or_else(|e| e.into_inner()).push(tx);
+        self.subscribers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(tx);
         rx
     }
 
@@ -37,7 +40,10 @@ impl EventBus {
     }
 
     pub fn subscriber_count(&self) -> usize {
-        self.subscribers.lock().unwrap_or_else(|e| e.into_inner()).len()
+        self.subscribers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len()
     }
 }
 
@@ -52,7 +58,9 @@ mod tests {
         let a = bus.subscribe();
         let b = bus.subscribe();
         drop(b);
-        bus.publish(Event::DocumentChanged { changes: vec![DocChange::Project] });
+        bus.publish(Event::DocumentChanged {
+            changes: vec![DocChange::Project],
+        });
         assert!(a.try_recv().is_ok());
         assert_eq!(bus.subscriber_count(), 1);
     }

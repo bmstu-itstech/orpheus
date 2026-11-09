@@ -40,12 +40,18 @@ pub struct Ramp {
 }
 
 impl Ramp {
-    pub const INSTANT: Self = Self { duration: TimeUs::ZERO, curve: Curve::Linear };
+    pub const INSTANT: Self = Self {
+        duration: TimeUs::ZERO,
+        curve: Curve::Linear,
+    };
     pub fn new(duration: TimeUs, curve: Curve) -> Self {
         Self { duration, curve }
     }
     pub fn linear(duration: TimeUs) -> Self {
-        Self { duration, curve: Curve::Linear }
+        Self {
+            duration,
+            curve: Curve::Linear,
+        }
     }
 }
 
@@ -103,10 +109,22 @@ pub enum AudioEvent {
     VoiceFinished(VoiceId),
     VoiceFailed(VoiceId, String),
     /// Preload of `path` completed (P-5 / CUE-05).
-    Preloaded { path: PathBuf, ok: bool, error: Option<String> },
-    Device { output: Option<OutputId>, status: DeviceStatus, message: String },
-    Xrun { count: u64 },
-    VoiceLimit { stolen: VoiceId },
+    Preloaded {
+        path: PathBuf,
+        ok: bool,
+        error: Option<String>,
+    },
+    Device {
+        output: Option<OutputId>,
+        status: DeviceStatus,
+        message: String,
+    },
+    Xrun {
+        count: u64,
+    },
+    VoiceLimit {
+        stolen: VoiceId,
+    },
 }
 
 /// AUD-* engine. Implemented by `sd-audio`.
@@ -184,10 +202,17 @@ pub enum LayerContent {
         volume_db: f32,
         mute: bool,
     },
-    Image { path: PathBuf },
-    Raster { image: RgbaImage, key: String },
+    Image {
+        path: PathBuf,
+    },
+    Raster {
+        image: RgbaImage,
+        key: String,
+    },
     /// `#rrggbb` or `#rrggbbaa`
-    Color { rgba: String },
+    Color {
+        rgba: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -207,18 +232,38 @@ pub struct LayerProps {
 
 impl Default for LayerProps {
     fn default() -> Self {
-        Self { opacity: 1.0, blend: BlendMode::Normal, transform: Transform::default(), fit: FitMode::Fit }
+        Self {
+            opacity: 1.0,
+            blend: BlendMode::Normal,
+            transform: Transform::default(),
+            fit: FitMode::Fit,
+        }
     }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum VideoEvent {
     /// Content on the slot finished (non-looping video reached its out point).
-    ContentFinished { slot: LayerSlot },
-    ContentFailed { slot: LayerSlot, error: String },
-    Prepared { slot: LayerSlot, ok: bool },
-    Output { output: OutputId, status: DeviceStatus, message: String },
-    DroppedFrames { output: OutputId, total: u64 },
+    ContentFinished {
+        slot: LayerSlot,
+    },
+    ContentFailed {
+        slot: LayerSlot,
+        error: String,
+    },
+    Prepared {
+        slot: LayerSlot,
+        ok: bool,
+    },
+    Output {
+        output: OutputId,
+        status: DeviceStatus,
+        message: String,
+    },
+    DroppedFrames {
+        output: OutputId,
+        total: u64,
+    },
 }
 
 /// VID-* engine. Implemented by `sd-video`.
@@ -226,7 +271,12 @@ pub trait VideoEngine: Send {
     fn configure(&mut self, screens: &[Arc<Screen>], outputs: &Outputs) -> Result<(), EngineError>;
     /// Arm: decode and upload the first frame without showing it (VID-30).
     fn prepare(&mut self, slot: &LayerSlot, content: &LayerContent) -> Result<(), EngineError>;
-    fn show(&mut self, slot: &LayerSlot, content: LayerContent, transition: Transition) -> Result<(), EngineError>;
+    fn show(
+        &mut self,
+        slot: &LayerSlot,
+        content: LayerContent,
+        transition: Transition,
+    ) -> Result<(), EngineError>;
     fn clear(&mut self, slot: &LayerSlot, transition: Transition);
     fn pause(&mut self, slot: &LayerSlot);
     fn resume(&mut self, slot: &LayerSlot);
@@ -256,22 +306,45 @@ pub struct DocInfo {
 #[derive(Debug, Clone, PartialEq)]
 pub enum DocEvent {
     /// Document became ready (after PPTX conversion etc.).
-    Opened { asset: AssetId, info: DocInfo },
-    Failed { asset: AssetId, error: String, hint: String },
+    Opened {
+        asset: AssetId,
+        info: DocInfo,
+    },
+    Failed {
+        asset: AssetId,
+        error: String,
+        hint: String,
+    },
     /// Background conversion progress 0..1.
-    Progress { asset: AssetId, progress: f32 },
-    PageReady { asset: AssetId, page: u32 },
+    Progress {
+        asset: AssetId,
+        progress: f32,
+    },
+    PageReady {
+        asset: AssetId,
+        page: u32,
+    },
 }
 
 /// DOC-* engine. Implemented by `sd-docs`. Pages are 1-based.
 pub trait DocumentEngine: Send {
     /// Start opening (PDF: fast; PPTX: background conversion). Result via `poll()`; returns
     /// `Some(info)` immediately if cached.
-    fn open(&mut self, asset: &AssetId, path: &std::path::Path) -> Result<Option<DocInfo>, EngineError>;
+    fn open(
+        &mut self,
+        asset: &AssetId,
+        path: &std::path::Path,
+    ) -> Result<Option<DocInfo>, EngineError>;
     fn close(&mut self, asset: &AssetId);
     fn info(&self, asset: &AssetId) -> Option<DocInfo>;
     /// Render (or fetch from cache) a page fitted inside `max_w × max_h` pixels.
-    fn render_page(&mut self, asset: &AssetId, page: u32, max_w: u32, max_h: u32) -> Result<RgbaImage, EngineError>;
+    fn render_page(
+        &mut self,
+        asset: &AssetId,
+        page: u32,
+        max_w: u32,
+        max_h: u32,
+    ) -> Result<RgbaImage, EngineError>;
     /// Hint: render these pages in the background (DOC-10 ±3 prefetch).
     fn prefetch(&mut self, asset: &AssetId, pages: &[u32], max_w: u32, max_h: u32);
     fn poll(&mut self) -> Vec<DocEvent>;

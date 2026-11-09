@@ -15,7 +15,7 @@ use crate::events::{EventBus, EventReceiver};
 type Reply = Sender<Result<Vec<Event>, CommandError>>;
 
 enum Msg {
-    Command(Command, Option<Reply>),
+    Command(Box<Command>, Option<Reply>),
     With(Box<dyn FnOnce(&mut Core) + Send>),
     Shutdown,
 }
@@ -41,26 +41,41 @@ impl CoreHandle {
         let (tx, rx) = unbounded::<Msg>();
         let snapshot = core.snapshot_cell();
         let bus = core.bus().clone();
-        let th = std::thread::Builder::new().name("orpheus-core".into()).spawn(move || run(core, rx, tick_every))?;
-        Ok(Self { tx, snapshot, bus, thread: Arc::new(std::sync::Mutex::new(Some(th))) })
+        let th = std::thread::Builder::new()
+            .name("orpheus-core".into())
+            .spawn(move || run(core, rx, tick_every))?;
+        Ok(Self {
+            tx,
+            snapshot,
+            bus,
+            thread: Arc::new(std::sync::Mutex::new(Some(th))),
+        })
     }
 
     /// Fire-and-forget.
     pub fn send(&self, cmd: Command) {
-        let _ = self.tx.send(Msg::Command(cmd, None));
+        let _ = self.tx.send(Msg::Command(Box::new(cmd), None));
     }
 
     /// Send and wait for the result.
     pub fn request(&self, cmd: Command) -> Result<Vec<Event>, CommandError> {
         let (rtx, rrx) = bounded(1);
-        if self.tx.send(Msg::Command(cmd, Some(rtx))).is_err() {
+        if self
+            .tx
+            .send(Msg::Command(Box::new(cmd), Some(rtx)))
+            .is_err()
+        {
             return Err(CommandError::unavailable("core is shut down"));
         }
-        rrx.recv().unwrap_or_else(|_| Err(CommandError::unavailable("core is shut down")))
+        rrx.recv()
+            .unwrap_or_else(|_| Err(CommandError::unavailable("core is shut down")))
     }
 
     /// Run a closure on the core thread with exclusive access and wait for its result.
-    pub fn with_core<T: Send + 'static>(&self, f: impl FnOnce(&mut Core) -> T + Send + 'static) -> Option<T> {
+    pub fn with_core<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Core) -> T + Send + 'static,
+    ) -> Option<T> {
         let (rtx, rrx) = bounded(1);
         let msg = Msg::With(Box::new(move |c: &mut Core| {
             let _ = rtx.send(f(c));
@@ -96,7 +111,7 @@ fn run(mut core: Core, rx: Receiver<Msg>, tick_every: Duration) {
         select! {
             recv(rx) -> msg => match msg {
                 Ok(Msg::Command(cmd, reply)) => {
-                    let r = core.execute(cmd);
+                    let r = core.execute(*cmd);
                     if let Some(reply) = reply {
                         let _ = reply.send(r);
                     }
@@ -116,11 +131,16 @@ mod tests {
 
     #[test]
     fn request_and_snapshot_from_other_threads() {
-        let core = Core::new(Document::new_default("T", "2026-01-01T00:00:00Z", "0"), EventBus::new());
+        let core = Core::new(
+            Document::new_default("T", "2026-01-01T00:00:00Z", "0"),
+            EventBus::new(),
+        );
         let h = CoreHandle::spawn(core, Duration::from_millis(5)).unwrap();
         let h2 = h.clone();
         let t = std::thread::spawn(move || {
-            h2.request(Command::ui(CommandPayload::ProjectRename { name: "From thread".into() }))
+            h2.request(Command::ui(CommandPayload::ProjectRename {
+                name: "From thread".into(),
+            }))
         });
         t.join().unwrap().unwrap();
         assert_eq!(h.snapshot().project.name, "From thread");

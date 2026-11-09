@@ -38,7 +38,13 @@ impl Default for UndoStack {
 
 impl UndoStack {
     pub fn new(depth: usize) -> Self {
-        Self { undo: VecDeque::new(), redo: Vec::new(), depth: depth.max(1), group: None, group_started: false }
+        Self {
+            undo: VecDeque::new(),
+            redo: Vec::new(),
+            depth: depth.max(1),
+            group: None,
+            group_started: false,
+        }
     }
 
     pub fn begin_group(&mut self, label: &str) {
@@ -51,7 +57,13 @@ impl UndoStack {
         self.group_started = false;
     }
 
-    pub fn push(&mut self, label: &str, before: Snapshot, after: Snapshot, changes: Vec<DocChange>) {
+    pub fn push(
+        &mut self,
+        label: &str,
+        before: Snapshot,
+        after: Snapshot,
+        changes: Vec<DocChange>,
+    ) {
         self.redo.clear();
         if let Some(glabel) = &self.group {
             if self.group_started {
@@ -67,9 +79,19 @@ impl UndoStack {
             }
             self.group_started = true;
             let label = glabel.clone();
-            self.undo.push_back(UndoRecord { label, before, after, changes });
+            self.undo.push_back(UndoRecord {
+                label,
+                before,
+                after,
+                changes,
+            });
         } else {
-            self.undo.push_back(UndoRecord { label: label.to_owned(), before, after, changes });
+            self.undo.push_back(UndoRecord {
+                label: label.to_owned(),
+                before,
+                after,
+                changes,
+            });
         }
         while self.undo.len() > self.depth {
             self.undo.pop_front();

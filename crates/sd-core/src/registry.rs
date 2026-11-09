@@ -28,7 +28,9 @@ pub struct Registry<T> {
 
 impl<T> Default for Registry<T> {
     fn default() -> Self {
-        Self { entries: RwLock::new(BTreeMap::new()) }
+        Self {
+            entries: RwLock::new(BTreeMap::new()),
+        }
     }
 }
 
@@ -48,11 +50,19 @@ impl<T> Registry<T> {
     }
 
     pub fn contains(&self, id: &str) -> bool {
-        self.entries.read().unwrap_or_else(|e| e.into_inner()).contains_key(id)
+        self.entries
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(id)
     }
 
     pub fn ids(&self) -> Vec<String> {
-        self.entries.read().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect()
+        self.entries
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .cloned()
+            .collect()
     }
 
     pub fn entries(&self) -> Vec<(String, Origin, Arc<T>)> {
@@ -171,7 +181,11 @@ impl Registries {
             let _ = r.cue_kinds.register(
                 id,
                 Origin::Builtin,
-                CueKindInfo { title: title.to_owned(), params_schema: obj(), accepts_assets: accepts },
+                CueKindInfo {
+                    title: title.to_owned(),
+                    params_schema: obj(),
+                    accepts_assets: accepts,
+                },
             );
         }
         for (id, title) in [
@@ -184,12 +198,23 @@ impl Registries {
             ("cue_finished", "When cue finishes"),
             ("show_start", "When show starts"),
         ] {
-            let _ = r
-                .trigger_kinds
-                .register(id, Origin::Builtin, TriggerKindInfo { title: title.to_owned(), schema: obj() });
+            let _ = r.trigger_kinds.register(
+                id,
+                Origin::Builtin,
+                TriggerKindInfo {
+                    title: title.to_owned(),
+                    schema: obj(),
+                },
+            );
         }
         for id in ["osc", "midi", "http", "keyboard"] {
-            let _ = r.control_surfaces.register(id, Origin::Builtin, ControlSurfaceInfo { title: id.to_uppercase() });
+            let _ = r.control_surfaces.register(
+                id,
+                Origin::Builtin,
+                ControlSurfaceInfo {
+                    title: id.to_uppercase(),
+                },
+            );
         }
         r
     }
@@ -222,8 +247,17 @@ mod tests {
     #[test]
     fn cue_12_kind_from_asset() {
         let r = Registries::with_builtins();
-        assert_eq!(r.cue_kind_for_asset(AssetKind::Audio).as_deref(), Some("audio"));
-        assert_eq!(r.cue_kind_for_asset(AssetKind::Image).as_deref(), Some("media"));
-        assert_eq!(r.cue_kind_for_asset(AssetKind::Pptx).as_deref(), Some("document"));
+        assert_eq!(
+            r.cue_kind_for_asset(AssetKind::Audio).as_deref(),
+            Some("audio")
+        );
+        assert_eq!(
+            r.cue_kind_for_asset(AssetKind::Image).as_deref(),
+            Some("media")
+        );
+        assert_eq!(
+            r.cue_kind_for_asset(AssetKind::Pptx).as_deref(),
+            Some("document")
+        );
     }
 }
