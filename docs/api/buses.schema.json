@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Buses",
+  "type": "object",
+  "properties": {
+    "buses": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Bus"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "AudioRoute": {
+      "type": "object",
+      "properties": {
+        "first_channel": {
+          "description": "First channel (0-based) of the stereo pair on that device (AUD-64).",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "output": {
+          "description": "Audio output id (see `outputs.json`).",
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "output"
+      ]
+    },
+    "Bus": {
+      "type": "object",
+      "properties": {
+        "eq": {
+          "description": "AUD-44: 10 band gains (dB), 31 Hz … 16 kHz. Empty = flat.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          }
+        },
+        "gain_db": {
+          "type": "number",
+          "format": "float"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "limiter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LimiterSettings"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mute": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pan": {
+          "type": "number",
+          "format": "float"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "route": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AudioRoute"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "solo": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "Id": {
+      "type": "string"
+    },
+    "LimiterSettings": {
+      "type": "object",
+      "properties": {
+        "ceiling_db": {
+          "type": "number",
+          "format": "float",
+          "default": -1.0
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "lookahead_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 5000
+        },
+        "release_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 100000
+        }
+      }
+    },
+    "TimeUs": {
+      "description": "Signed duration or timestamp in microseconds.",
+      "type": "integer",
+      "format": "int64"
+    }
+  }
+}

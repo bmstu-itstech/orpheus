@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Project",
+  "type": "object",
+  "properties": {
+    "app_version": {
+      "type": "string"
+    },
+    "created": {
+      "description": "RFC 3339 UTC timestamp.",
+      "type": "string"
+    },
+    "id": {
+      "$ref": "#/$defs/Id"
+    },
+    "name": {
+      "type": "string"
+    },
+    "plugins": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PluginRef"
+      }
+    },
+    "schema_version": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "settings": {
+      "$ref": "#/$defs/ProjectSettings",
+      "default": {
+        "arm_lookahead": 3,
+        "clicker_debounce_us": 150000,
+        "default_fade_us": 1500000,
+        "panic_hold_us": 500000,
+        "run_mode": "semi_auto"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "id",
+    "name",
+    "created",
+    "app_version"
+  ],
+  "$defs": {
+    "Id": {
+      "type": "string"
+    },
+    "PluginRef": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "default": null
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "granted": {
+          "description": "PLG-01: capabilities the user approved for this project.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "version_req": {
+          "type": "string",
+          "default": "*"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id"
+      ]
+    },
+    "ProjectSettings": {
+      "type": "object",
+      "properties": {
+        "arm_lookahead": {
+          "description": "CUE-05 / VID-30: how many upcoming cues are armed automatically.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "clicker_debounce_us": {
+          "description": "DOC-32: clicker debounce window.",
+          "$ref": "#/$defs/TimeUs",
+          "default": 150000
+        },
+        "default_fade_us": {
+          "description": "AUD-23: default fade for Pause/Stop/Next.",
+          "$ref": "#/$defs/TimeUs",
+          "default": 1500000
+        },
+        "panic_hold_us": {
+          "description": "SAFE-02: panic hold duration.",
+          "$ref": "#/$defs/TimeUs",
+          "default": 500000
+        },
+        "run_mode": {
+          "$ref": "#/$defs/RunMode",
+          "default": "semi_auto"
+        }
+      },
+      "additionalProperties": true
+    },
+    "RunMode": {
+      "oneOf": [
+        {
+          "description": "RUN-01: only manual triggers fire.",
+          "type": "string",
+          "const": "manual"
+        },
+        {
+          "description": "RUN-02: auto-continue/follow active, stops at holds.",
+          "type": "string",
+          "const": "semi_auto"
+        },
+        {
+          "description": "RUN-03: runs to the end without intervention.",
+          "type": "string",
+          "const": "auto"
+        }
+      ]
+    },
+    "TimeUs": {
+      "description": "Signed duration or timestamp in microseconds.",
+      "type": "integer",
+      "format": "int64"
+    }
+  }
+}

@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Library",
+  "type": "object",
+  "properties": {
+    "assets": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Asset"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "Asset": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/AssetKind"
+        },
+        "media_ref": {
+          "$ref": "#/$defs/MediaRef"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "probe": {
+          "$ref": "#/$defs/Probe",
+          "default": {}
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "kind",
+        "media_ref"
+      ]
+    },
+    "AssetKind": {
+      "type": "string",
+      "enum": [
+        "audio",
+        "video",
+        "image",
+        "pdf",
+        "pptx",
+        "other"
+      ]
+    },
+    "Id": {
+      "type": "string"
+    },
+    "MediaRef": {
+      "description": "Reference to a media file (DAT-05/06). `path_rel` always uses forward slashes and is either\nrelative to the project folder or starts with `{MEDIA}/`.",
+      "type": "object",
+      "properties": {
+        "mtime": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path_abs_hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path_rel": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "path_rel"
+      ]
+    },
+    "Probe": {
+      "description": "Result of probing a media file. All fields optional; unknown ones kept in `extra`.",
+      "type": "object",
+      "properties": {
+        "artist": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "channels": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "codec": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "duration_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fps": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "height": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "lufs": {
+          "description": "AUD-42: integrated loudness, if analysed.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "pages": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "replay_gain_db": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "sample_rate": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": true
+    },
+    "TimeUs": {
+      "description": "Signed duration or timestamp in microseconds.",
+      "type": "integer",
+      "format": "int64"
+    }
+  }
+}

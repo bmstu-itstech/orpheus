@@ -1,0 +1,321 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Player",
+  "type": "object",
+  "properties": {
+    "active_playlist": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "bus": {
+      "description": "Bus id (or name for hand-written projects).",
+      "type": "string"
+    },
+    "id": {
+      "$ref": "#/$defs/Id"
+    },
+    "name": {
+      "type": "string"
+    },
+    "playlists": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Playlist"
+      }
+    },
+    "queue": {
+      "description": "AUD-14: persisted queue (items referenced by playlist item id).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Id"
+      }
+    },
+    "settings": {
+      "$ref": "#/$defs/PlayerSettings",
+      "default": {
+        "fade_in_us": 0,
+        "fade_out_us": 0,
+        "fade_us": 1500000,
+        "switch_mode": "crossfade"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "required": [
+    "id",
+    "name",
+    "bus"
+  ],
+  "$defs": {
+    "Curve": {
+      "description": "Fade / crossfade curve (AUD-32). Shared by audio engine, fade cues and transitions.",
+      "type": "string",
+      "enum": [
+        "linear",
+        "equal_power",
+        "s_curve",
+        "log"
+      ]
+    },
+    "EndAction": {
+      "description": "AUD-22: what happens when the end of a playlist is reached.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stop"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "next_playlist"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "repeat"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cue": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "cue"
+            }
+          },
+          "required": [
+            "kind",
+            "cue"
+          ]
+        }
+      ]
+    },
+    "Id": {
+      "type": "string"
+    },
+    "Marker": {
+      "type": "object",
+      "properties": {
+        "at_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "at_us"
+      ]
+    },
+    "PlayerSettings": {
+      "type": "object",
+      "properties": {
+        "fade_in_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 0
+        },
+        "fade_out_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 0
+        },
+        "fade_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 1500000
+        },
+        "switch_mode": {
+          "$ref": "#/$defs/SwitchMode",
+          "default": "crossfade"
+        }
+      },
+      "additionalProperties": true
+    },
+    "Playlist": {
+      "type": "object",
+      "properties": {
+        "crossfade_curve": {
+          "$ref": "#/$defs/Curve",
+          "default": "equal_power"
+        },
+        "crossfade_us": {
+          "description": "AUD-31: crossfade length; 0 = gapless.",
+          "$ref": "#/$defs/TimeUs",
+          "default": 0
+        },
+        "end_action": {
+          "$ref": "#/$defs/EndAction",
+          "default": {
+            "kind": "stop"
+          }
+        },
+        "fade_in_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fade_out_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gap_us": {
+          "description": "AUD-34: silence between tracks.",
+          "$ref": "#/$defs/TimeUs"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "items": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PlaylistItem"
+          }
+        },
+        "locked": {
+          "description": "AUD-16",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/PlaylistMode",
+          "default": "sequential"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "PlaylistItem": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/Id"
+        },
+        "end_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fade_in_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fade_out_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gain_db": {
+          "type": "number",
+          "format": "float"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "markers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Marker"
+          }
+        },
+        "start_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "stop_after": {
+          "description": "AUD-19: stop after this track.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "asset"
+      ]
+    },
+    "PlaylistMode": {
+      "type": "string",
+      "enum": [
+        "sequential",
+        "repeat_one",
+        "repeat_all",
+        "shuffle"
+      ]
+    },
+    "SwitchMode": {
+      "description": "AUD-33: how manual track switches sound.",
+      "type": "string",
+      "enum": [
+        "cut",
+        "fade_then_next",
+        "crossfade"
+      ]
+    },
+    "TimeUs": {
+      "description": "Signed duration or timestamp in microseconds.",
+      "type": "integer",
+      "format": "int64"
+    }
+  }
+}

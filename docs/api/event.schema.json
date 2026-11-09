@@ -1,0 +1,693 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Event",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DocChange"
+          }
+        },
+        "event": {
+          "type": "string",
+          "const": "document_changed"
+        }
+      },
+      "required": [
+        "event",
+        "changes"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string",
+          "const": "runtime_changed"
+        }
+      },
+      "$ref": "#/$defs/RuntimeEvent",
+      "required": [
+        "event"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "done": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "event": {
+          "type": "string",
+          "const": "job_progress"
+        },
+        "job": {
+          "$ref": "#/$defs/Id"
+        },
+        "label": {
+          "type": "string"
+        },
+        "progress": {
+          "description": "0.0 ..= 1.0, or negative if indeterminate.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "required": [
+        "event",
+        "job",
+        "label",
+        "progress",
+        "done"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string",
+          "const": "alert"
+        }
+      },
+      "$ref": "#/$defs/Alert",
+      "required": [
+        "event"
+      ]
+    }
+  ],
+  "$defs": {
+    "Alert": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "Stable machine code, e.g. `audio.device_lost`.",
+          "type": "string"
+        },
+        "hint": {
+          "type": "string",
+          "default": ""
+        },
+        "level": {
+          "$ref": "#/$defs/AlertLevel"
+        },
+        "message": {
+          "type": "string"
+        },
+        "source": {
+          "description": "Subsystem or plugin id that raised it.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "level",
+        "code",
+        "message"
+      ]
+    },
+    "AlertLevel": {
+      "type": "string",
+      "enum": [
+        "info",
+        "warning",
+        "error",
+        "critical"
+      ]
+    },
+    "AppMode": {
+      "description": "App-level mode (SAFE-01).",
+      "type": "string",
+      "enum": [
+        "edit",
+        "show"
+      ]
+    },
+    "CueState": {
+      "description": "CUE-06 state machine.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "idle",
+            "arming",
+            "armed",
+            "running",
+            "paused",
+            "finished",
+            "stopped",
+            "failed"
+          ]
+        },
+        {
+          "description": "Media missing / unknown kind: skipped with an alert.",
+          "type": "string",
+          "const": "broken"
+        }
+      ]
+    },
+    "DeviceStatus": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "missing",
+        "fallback",
+        "error"
+      ]
+    },
+    "DocChange": {
+      "description": "Which part of the document changed. Enough for UI models to refresh selectively.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string",
+              "const": "project"
+            }
+          },
+          "required": [
+            "scope"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "scope": {
+              "type": "string",
+              "const": "library"
+            }
+          },
+          "required": [
+            "scope",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string",
+              "const": "buses"
+            }
+          },
+          "required": [
+            "scope"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "scope": {
+              "type": "string",
+              "const": "player"
+            }
+          },
+          "required": [
+            "scope",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string",
+              "const": "players"
+            }
+          },
+          "required": [
+            "scope"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string",
+              "const": "outputs"
+            }
+          },
+          "required": [
+            "scope"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "scope": {
+              "type": "string",
+              "const": "screen"
+            }
+          },
+          "required": [
+            "scope",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string",
+              "const": "screens"
+            }
+          },
+          "required": [
+            "scope"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "scope": {
+              "type": "string",
+              "const": "sequence"
+            }
+          },
+          "required": [
+            "scope",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string",
+              "const": "sequences"
+            }
+          },
+          "required": [
+            "scope"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string",
+              "const": "mappings"
+            }
+          },
+          "required": [
+            "scope"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string",
+              "const": "plugins"
+            }
+          },
+          "required": [
+            "scope"
+          ]
+        },
+        {
+          "description": "Whole document replaced (open, undo across many scopes).",
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string",
+              "const": "all"
+            }
+          },
+          "required": [
+            "scope"
+          ]
+        }
+      ]
+    },
+    "Id": {
+      "type": "string"
+    },
+    "RunMode": {
+      "oneOf": [
+        {
+          "description": "RUN-01: only manual triggers fire.",
+          "type": "string",
+          "const": "manual"
+        },
+        {
+          "description": "RUN-02: auto-continue/follow active, stops at holds.",
+          "type": "string",
+          "const": "semi_auto"
+        },
+        {
+          "description": "RUN-03: runs to the end without intervention.",
+          "type": "string",
+          "const": "auto"
+        }
+      ]
+    },
+    "RuntimeEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "cue": {
+              "$ref": "#/$defs/Id"
+            },
+            "state": {
+              "$ref": "#/$defs/CueState"
+            },
+            "type": {
+              "type": "string",
+              "const": "cue_state"
+            }
+          },
+          "required": [
+            "type",
+            "cue",
+            "state"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cue": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sequence": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "type": "string",
+              "const": "standby"
+            }
+          },
+          "required": [
+            "type",
+            "sequence"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/RunMode"
+            },
+            "type": {
+              "type": "string",
+              "const": "run_mode"
+            }
+          },
+          "required": [
+            "type",
+            "mode"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/AppMode"
+            },
+            "type": {
+              "type": "string",
+              "const": "app_mode"
+            }
+          },
+          "required": [
+            "type",
+            "mode"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "paused": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "global_pause"
+            }
+          },
+          "required": [
+            "type",
+            "paused"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "hard": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "panic"
+            }
+          },
+          "required": [
+            "type",
+            "hard"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "item": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "player": {
+              "$ref": "#/$defs/Id"
+            },
+            "playing": {
+              "type": "boolean"
+            },
+            "playlist": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "player_track"
+            }
+          },
+          "required": [
+            "type",
+            "player",
+            "playing"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "player": {
+              "$ref": "#/$defs/Id"
+            },
+            "queue": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Id"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "player_queue"
+            }
+          },
+          "required": [
+            "type",
+            "player",
+            "queue"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "asset": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "black": {
+              "type": "boolean"
+            },
+            "page": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "target": {
+              "type": "string"
+            },
+            "total": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "doc_page"
+            },
+            "white": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "target",
+            "page",
+            "total",
+            "black",
+            "white"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "output": {
+              "$ref": "#/$defs/Id"
+            },
+            "status": {
+              "$ref": "#/$defs/DeviceStatus"
+            },
+            "type": {
+              "type": "string",
+              "const": "output_status"
+            }
+          },
+          "required": [
+            "type",
+            "output",
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "blackout": {
+              "type": "boolean"
+            },
+            "freeze": {
+              "type": "boolean"
+            },
+            "screen": {
+              "$ref": "#/$defs/Id"
+            },
+            "test_pattern": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "screen_state"
+            }
+          },
+          "required": [
+            "type",
+            "screen",
+            "blackout",
+            "freeze",
+            "test_pattern"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "can_redo": {
+              "type": "boolean"
+            },
+            "can_undo": {
+              "type": "boolean"
+            },
+            "redo_label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "undo_state"
+            },
+            "undo_label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "can_undo",
+            "can_redo"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "dirty": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "saved"
+            }
+          },
+          "required": [
+            "type",
+            "dirty"
+          ]
+        }
+      ]
+    }
+  }
+}

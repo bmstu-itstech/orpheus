@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Outputs",
+  "type": "object",
+  "properties": {
+    "outputs": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Output"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "Id": {
+      "type": "string"
+    },
+    "Output": {
+      "type": "object",
+      "properties": {
+        "device_id": {
+          "description": "Platform device identifier (monitor name+position / audio device name). Empty = default.",
+          "type": "string",
+          "default": ""
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "fallback_to_default": {
+          "description": "AUD-62: fall back to the system default device if this one disappears.",
+          "type": "boolean"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/OutputKind"
+        },
+        "latency_ms": {
+          "description": "CLK-04 latency compensation.",
+          "type": "number",
+          "format": "float"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "kind",
+        "name"
+      ]
+    },
+    "OutputKind": {
+      "type": "string",
+      "enum": [
+        "display",
+        "audio"
+      ]
+    }
+  }
+}

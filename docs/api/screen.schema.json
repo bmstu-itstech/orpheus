@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Screen",
+  "type": "object",
+  "properties": {
+    "background": {
+      "description": "`#rrggbb`",
+      "type": "string",
+      "default": "#000000"
+    },
+    "fps": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "height": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "id": {
+      "$ref": "#/$defs/Id"
+    },
+    "layers": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Layer"
+      }
+    },
+    "mappings": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ScreenMapping"
+      }
+    },
+    "name": {
+      "type": "string"
+    },
+    "width": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": true,
+  "required": [
+    "id",
+    "name",
+    "width",
+    "height",
+    "fps"
+  ],
+  "$defs": {
+    "BlendMode": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "add",
+        "multiply",
+        "screen"
+      ]
+    },
+    "FitMode": {
+      "type": "string",
+      "enum": [
+        "fit",
+        "fill",
+        "stretch",
+        "original"
+      ]
+    },
+    "Id": {
+      "type": "string"
+    },
+    "Layer": {
+      "type": "object",
+      "properties": {
+        "blend": {
+          "$ref": "#/$defs/BlendMode",
+          "default": "normal"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "independent": {
+          "description": "VID-16: does not follow Board columns.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "opacity": {
+          "type": "number",
+          "format": "float",
+          "default": 1.0
+        },
+        "transform": {
+          "$ref": "#/$defs/Transform",
+          "default": {
+            "anchor_x": 0.5,
+            "anchor_y": 0.5,
+            "fit": "fit",
+            "rotation_deg": 0.0,
+            "scale_x": 1.0,
+            "scale_y": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          }
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "Rect": {
+      "type": "object",
+      "properties": {
+        "h": {
+          "type": "number",
+          "format": "float"
+        },
+        "w": {
+          "type": "number",
+          "format": "float"
+        },
+        "x": {
+          "type": "number",
+          "format": "float"
+        },
+        "y": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    "ScreenMapping": {
+      "description": "VID-04: Screen → Output with source/destination rectangles (normalised 0..1).",
+      "type": "object",
+      "properties": {
+        "dst": {
+          "$ref": "#/$defs/Rect",
+          "default": {
+            "h": 1.0,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          }
+        },
+        "fit": {
+          "$ref": "#/$defs/FitMode",
+          "default": "fit"
+        },
+        "output": {
+          "$ref": "#/$defs/Id"
+        },
+        "src": {
+          "$ref": "#/$defs/Rect",
+          "default": {
+            "h": 1.0,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          }
+        },
+        "warp": {
+          "description": "VID-08 (P2): corner-pin / mesh warp data, opaque for now."
+        }
+      },
+      "required": [
+        "output"
+      ]
+    },
+    "Transform": {
+      "type": "object",
+      "properties": {
+        "anchor_x": {
+          "type": "number",
+          "format": "float",
+          "default": 0.5
+        },
+        "anchor_y": {
+          "type": "number",
+          "format": "float",
+          "default": 0.5
+        },
+        "fit": {
+          "$ref": "#/$defs/FitMode",
+          "default": "fit"
+        },
+        "rotation_deg": {
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "scale_x": {
+          "type": "number",
+          "format": "float",
+          "default": 1.0
+        },
+        "scale_y": {
+          "type": "number",
+          "format": "float",
+          "default": 1.0
+        },
+        "x": {
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "y": {
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    }
+  }
+}

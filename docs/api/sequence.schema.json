@@ -1,0 +1,311 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sequence",
+  "type": "object",
+  "properties": {
+    "children": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Cue"
+      }
+    },
+    "id": {
+      "$ref": "#/$defs/Id"
+    },
+    "kind": {
+      "$ref": "#/$defs/SequenceKind",
+      "default": "cue_list"
+    },
+    "name": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": true,
+  "required": [
+    "id",
+    "name"
+  ],
+  "$defs": {
+    "ContinueMode": {
+      "oneOf": [
+        {
+          "description": "Wait for the next GO.",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "Start the next cue `post_wait` after this one starts.",
+          "type": "string",
+          "const": "auto_continue"
+        },
+        {
+          "description": "Start the next cue when this one finishes (+ `post_wait`).",
+          "type": "string",
+          "const": "auto_follow"
+        }
+      ]
+    },
+    "Cue": {
+      "type": "object",
+      "properties": {
+        "children": {
+          "description": "Children of a `group` cue.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Cue"
+          }
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "continue_mode": {
+          "$ref": "#/$defs/ContinueMode",
+          "default": "none"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "hold": {
+          "description": "CUE-03: semi-auto stops before this cue.",
+          "type": "boolean"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "notes": {
+          "type": "string"
+        },
+        "number": {
+          "description": "User-visible number, e.g. `\"1\"`, `\"1.5\"` (CUE-04). May be empty.",
+          "type": "string",
+          "default": ""
+        },
+        "params": {
+          "default": {}
+        },
+        "timing": {
+          "$ref": "#/$defs/Timing"
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Trigger"
+          }
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "kind"
+      ]
+    },
+    "Id": {
+      "type": "string"
+    },
+    "SequenceKind": {
+      "type": "string",
+      "enum": [
+        "cue_list",
+        "board",
+        "timeline"
+      ]
+    },
+    "TimeUs": {
+      "description": "Signed duration or timestamp in microseconds.",
+      "type": "integer",
+      "format": "int64"
+    },
+    "Timing": {
+      "type": "object",
+      "properties": {
+        "duration_us": {
+          "description": "Fixed duration; `None` = derived from media / params.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "post_wait_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 0
+        },
+        "pre_wait_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 0
+        }
+      }
+    },
+    "Trigger": {
+      "description": "Trigger that starts a cue or runs a command (TRG-01/02).",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "manual"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "hotkey"
+            }
+          },
+          "required": [
+            "kind",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "channel": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "controller": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "midi"
+            },
+            "note": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "osc"
+            }
+          },
+          "required": [
+            "kind",
+            "address"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "http"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ]
+        },
+        {
+          "description": "Time of day `HH:MM[:SS]`, optional ISO date `YYYY-MM-DD`.",
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "time_of_day"
+            },
+            "time": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "time"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cue": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "cue_finished"
+            }
+          },
+          "required": [
+            "kind",
+            "cue"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "show_start"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        true
+      ]
+    }
+  }
+}

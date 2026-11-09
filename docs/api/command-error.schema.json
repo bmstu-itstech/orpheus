@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CommandError",
+  "type": "object",
+  "properties": {
+    "code": {
+      "$ref": "#/$defs/ErrorCode"
+    },
+    "hint": {
+      "description": "What the operator can do about it.",
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "message",
+    "hint"
+  ],
+  "$defs": {
+    "ErrorCode": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "not_found",
+            "invalid_argument",
+            "conflict",
+            "unsupported",
+            "nothing_to_undo",
+            "nothing_to_redo",
+            "unavailable",
+            "internal"
+          ]
+        },
+        {
+          "description": "Blocked by Show mode (SAFE-01).",
+          "type": "string",
+          "const": "forbidden_in_show"
+        },
+        {
+          "description": "Project opened read-only (DAT-04: newer schema).",
+          "type": "string",
+          "const": "read_only"
+        },
+        {
+          "description": "Playlist is locked (AUD-16).",
+          "type": "string",
+          "const": "locked"
+        },
+        {
+          "description": "Plugin lacks a capability (§15.4).",
+          "type": "string",
+          "const": "permission_denied"
+        }
+      ]
+    }
+  }
+}
