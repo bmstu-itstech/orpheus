@@ -383,3 +383,39 @@ pub trait PluginCueEngine: Send + Sync {
     fn resume(&self, cue: &sd_model::ids::CueId);
     fn poll(&self) -> Vec<PluginCueEvent>;
 }
+
+// ───────────────────────────── Video outputs (UI side) ─────────────────────────────
+
+/// A finished frame for one output window (§12.2).
+#[derive(Debug, Clone)]
+pub struct OutputFrame {
+    pub image: RgbaImage,
+    pub screen: ScreenId,
+    /// Frame number of the screen.
+    pub seq: u64,
+    /// Render clock time the frame was composed for.
+    pub time: TimeUs,
+}
+
+/// Implemented by the window owner (UI). Called from render threads: must not block —
+/// store the frame in a "latest wins" slot and request a repaint.
+pub trait OutputSink: Send + Sync {
+    fn present(&self, output: &OutputId, frame: OutputFrame);
+}
+
+/// Sink that drops everything (headless runs).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NullSink;
+
+impl OutputSink for NullSink {
+    fn present(&self, _output: &OutputId, _frame: OutputFrame) {}
+}
+
+/// UI-facing handle of the video engine: report monitors appearing/disappearing and window
+/// sizes (VID-03/04), read downscaled previews (VID-06). Cloneable, thread-safe, non-blocking.
+pub trait VideoOutputs: Send + Sync {
+    fn set_output_present(&self, output: &OutputId, present: bool, message: &str);
+    fn set_output_size(&self, output: &OutputId, width: u32, height: u32);
+    /// Latest downscaled preview of a screen.
+    fn preview(&self, screen: &ScreenId) -> Option<RgbaImage>;
+}

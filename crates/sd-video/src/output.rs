@@ -13,30 +13,7 @@ use crate::compositor::Compositor;
 use crate::plan::{is_identity_output, output_plan};
 use crate::texture::{Texture, TextureSet};
 
-/// A finished frame for one output window.
-#[derive(Debug, Clone)]
-pub struct OutputFrame {
-    pub image: RgbaImage,
-    pub screen: ScreenId,
-    /// Frame number of the screen.
-    pub seq: u64,
-    /// Render clock time the frame was composed for.
-    pub time: TimeUs,
-}
-
-/// Implemented by the window owner (UI). Called from screen render threads: must not block —
-/// typically store the frame in a "latest wins" slot and request a repaint at the next vsync.
-pub trait OutputSink: Send + Sync {
-    fn present(&self, output: &OutputId, frame: OutputFrame);
-}
-
-/// Sink that drops everything (headless runs).
-#[derive(Debug, Default)]
-pub struct NullSink;
-
-impl OutputSink for NullSink {
-    fn present(&self, _output: &OutputId, _frame: OutputFrame) {}
-}
+pub use sd_core::engines::{NullSink, OutputFrame, OutputSink};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputState {

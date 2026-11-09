@@ -160,6 +160,15 @@ impl SdVideoEngine {
         }
     }
 
+    /// Cloneable UI handle (presence, sizes, previews) — see `sd_core::engines::VideoOutputs`.
+    pub fn outputs_handle(&self) -> Arc<dyn sd_core::engines::VideoOutputs> {
+        Arc::new(OutputsHandle {
+            registry: Arc::clone(&self.registry),
+            hub: Arc::clone(&self.hub),
+            events_tx: self.events_tx.clone(),
+        })
+    }
+
     /// Window size of an output in pixels (frames are produced at this size, VID-04).
     pub fn set_output_size(&self, output: &OutputId, width: u32, height: u32) {
         self.registry.set_size(output, width, height);
@@ -352,5 +361,35 @@ impl Drop for SdVideoEngine {
         for h in self.screens.values_mut() {
             h.shutdown();
         }
+    }
+}
+
+/// Implementation of [`sd_core::engines::VideoOutputs`] shared with the UI.
+struct OutputsHandle {
+    registry: Arc<OutputRegistry>,
+    hub: Arc<PreviewHub>,
+    events_tx: Sender<VideoEvent>,
+}
+
+impl sd_core::engines::VideoOutputs for OutputsHandle {
+    fn set_output_present(&self, output: &OutputId, present: bool, message: &str) {
+        if self.registry.set_present(output, present) {
+            let status = if present {
+                DeviceStatus::Ok
+            } else {
+                DeviceStatus::Missing
+            };
+            let _ = self.events_tx.send(VideoEvent::Output {
+                output: output.clone(),
+                status,
+                message: message.to_owned(),
+            });
+        }
+    }
+    fn set_output_size(&self, output: &OutputId, width: u32, height: u32) {
+        self.registry.set_size(output, width, height);
+    }
+    fn preview(&self, screen: &sd_model::ids::ScreenId) -> Option<sd_core::engines::RgbaImage> {
+        self.hub.preview(screen).map(|p| p.image.clone())
     }
 }
