@@ -820,3 +820,167 @@ fn plg_23_plugin_cue_runs_and_finishes_auto_follow_continues() {
         "auto-follow after plugin cue"
     );
 }
+
+#[test]
+fn cue_06_cue_07_states_and_manual_control() {
+    let mut r = Rig::new(|d| push(d, vec![audio_cue("1", "a1.wav")]));
+    let id = r.doc.sequences[0].children[0].id.clone();
+    assert_eq!(r.state("1"), CueState::Armed);
+    r.cmd(C::CueStart {
+        cue: CueRef::number("1"),
+    })
+    .unwrap();
+    assert_eq!(r.state("1"), CueState::Running);
+    r.cmd(C::CuePause {
+        cue: CueRef::number("1"),
+    })
+    .unwrap();
+    assert_eq!(r.state("1"), CueState::Paused);
+    r.cmd(C::CueResume {
+        cue: CueRef::number("1"),
+    })
+    .unwrap();
+    assert_eq!(r.state("1"), CueState::Running);
+    r.cmd(C::CueStop {
+        cue: CueRef::id(id),
+        fade_us: None,
+        hard: true,
+    })
+    .unwrap();
+    assert_eq!(r.state("1"), CueState::Stopped);
+    assert_eq!(CueState::Running.symbol(), "▶");
+}
+
+#[test]
+fn trg_01_trg_02_cue_finished_trigger_starts_another_cue() {
+    let mut r = Rig::new(|d| {
+        let c1 = audio_cue("1", "a1.wav");
+        let mut c9 = audio_cue("9", "a2.wav");
+        c9.triggers
+            .push(sd_model::cue::Trigger::CueFinished { cue: c1.id.clone() });
+        push(d, vec![c1, c9]);
+    });
+    r.cmd(C::Go).unwrap();
+    r.advance(TimeUs::from_millis(10_050));
+    assert_eq!(
+        r.state("9"),
+        CueState::Running,
+        "started by the cue-finished trigger"
+    );
+}
+
+#[test]
+fn run_02_semi_auto_runs_auto_follow_chain() {
+    let mut r = Rig::new(|d| {
+        let mut c1 = audio_cue("1", "a1.wav");
+        c1.continue_mode = ContinueMode::AutoFollow;
+        let mut c2 = audio_cue("2", "a2.wav");
+        c2.continue_mode = ContinueMode::AutoFollow;
+        let mut c3 = audio_cue("3", "a3.wav");
+        c3.hold = true;
+        push(d, vec![c1, c2, c3]);
+    });
+    assert_eq!(r.runner.run_mode(), RunMode::SemiAuto, "default run mode");
+    r.cmd(C::Go).unwrap();
+    r.advance(TimeUs::from_secs(25));
+    assert_eq!(r.starts(), vec!["a1.wav", "a2.wav"]);
+    assert_eq!(r.standby_number().as_deref(), Some("3"));
+}
+
+#[test]
+fn clk_03_gapless_start_is_scheduled_at_a_clock_time() {
+    // The player schedules the successor with an absolute engine-clock time (`at`).
+    let mut r = Rig::new(|d| {
+        let pl = &mut Arc::make_mut(&mut d.players[0]).playlists[0];
+        pl.items
+            .push(PlaylistItem::new(AssetId::from_raw("a1.wav")));
+        pl.items
+            .push(PlaylistItem::new(AssetId::from_raw("a2.wav")));
+    });
+    r.cmd(C::PlayerPlay {
+        target: "Main".into(),
+        playlist: None,
+        item: None,
+    })
+    .unwrap();
+    r.advance(TimeUs::from_millis(9_800));
+    assert!(
+        r.calls()
+            .iter()
+            .any(|c| matches!(c, Call::Start { at: Some(t), .. } if *t == TimeUs::from_secs(10)))
+    );
+}
+
+#[test]
+fn doc_31_document_under_control_follows_last_document_cue() {
+    let mut r = Rig::new(|d| {
+        push(
+            d,
+            vec![
+                Cue::new(kinds::DOCUMENT, "a")
+                    .with_number("1")
+                    .with_params(json!({"asset":"deck.pdf","layer":1,"action":"open"})),
+                Cue::new(kinds::DOCUMENT, "b")
+                    .with_number("2")
+                    .with_params(json!({"asset":"deck.pdf","layer":2,"action":"open","page":3})),
+            ],
+        );
+    });
+    r.cmd(C::Go).unwrap();
+    r.cmd(C::Go).unwrap();
+    assert_eq!(
+        r.runner.presenter_doc().map(|d| d.page),
+        Some(3),
+        "clicker controls the most recent document"
+    );
+}
+
+/// RT-06 / spike S-6: scheduler jitter with real time and a 1 ms tick.
+#[test]
+fn rt_06_scheduler_start_jitter_with_real_time_ticks() {
+    let mut r = Rig::new(|d| {
+        let mut cues = Vec::new();
+        for i in 0..20 {
+            let mut c = audio_cue(&format!("{}", i + 1), "a1.wav");
+            c.timing.pre_wait_us = TimeUs::from_millis(37 + i * 13);
+            cues.push(c);
+        }
+        push(d, cues);
+    });
+    let origin = std::time::Instant::now();
+    let now = |o: std::time::Instant| TimeUs(o.elapsed().as_micros() as i64);
+    for i in 0..20 {
+        r.cmd(C::CueStart {
+            cue: CueRef::number(&format!("{}", i + 1)),
+        })
+        .unwrap();
+    }
+    let scheduled: Vec<TimeUs> = (0..20).map(|i| TimeUs::from_millis(37 + i * 13)).collect();
+    let mut fired = vec![None; 20];
+    while origin.elapsed() < std::time::Duration::from_millis(400) {
+        r.clock.set(now(origin));
+        r.runner.tick(&r.doc);
+        for (i, c) in r
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, Call::Start { .. }))
+            .enumerate()
+        {
+            if let (Call::Start { .. }, None) = (c, fired[i]) {
+                fired[i] = Some(r.clock.now());
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_micros(500));
+    }
+    let worst = fired
+        .iter()
+        .zip(&scheduled)
+        .map(|(f, s)| (f.unwrap() - *s).as_micros())
+        .max()
+        .unwrap();
+    eprintln!("RT-06 worst start lateness: {worst} µs");
+    assert!(
+        worst <= 3_000,
+        "start jitter {worst} µs (target ≤ 1 ms on a quiet machine; 3 ms CI bound)"
+    );
+}

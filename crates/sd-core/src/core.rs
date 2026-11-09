@@ -411,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn events_published_and_snapshot_updated() {
+    fn arc_13_snapshot_published_and_arc_14_events_emitted() {
         let mut c = core();
         let rx = c.bus().subscribe();
         let cell = c.snapshot_cell();

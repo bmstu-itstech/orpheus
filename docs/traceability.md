@@ -47,3 +47,142 @@ DOCS-01/02) проверяются наличием артефактов и CI, 
 | SEC-04 | `SECURITY.md` |
 | DOCS-01/02 | `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, шаблоны `.github/`, `docs/adr/0000-template.md` |
 | REP-02 | `crates/*/README.md` |
+
+## Автоматическая сводка (сгенерировано по именам тестов)
+
+Требований ТЗ, упомянутых в именах тестов: **126**. P0-требований в ТЗ: **210**, из них без теста с ID в имени: **90**.
+
+| ID | Crate | Тесты |
+|---|---|---|
+| ARC-03 | sd-app, sd-cli | `arc_03_open_edit_save_reopen_headless`, `arc_03_run_headless_and_render_audio` |
+| ARC-10 | sd-model | `arc_10_command_json_shape` |
+| ARC-11 | sd-model | `arc_11_classification` |
+| ARC-12 | sd-video | `arc_12_engine_calls_are_non_blocking` |
+| ARC-15 | sd-core | `arc_15_errors_are_typed_and_state_unchanged` |
+| ARC-17 | sd-core | `arc_17_depth_at_least_200_and_grouping`, `arc_17_undo_redo_round_trip` |
+| AUD-01 | sd-audio | `aud_01_05_decode_probe_and_play_common_formats` |
+| AUD-03 | sd-audio | `aud_03_mono_is_upmixed_and_multichannel_keeps_front_pair` |
+| AUD-04 | sd-audio | `aud_04_output_rate_adapter_preserves_pitch_and_clock`, `aud_04_resampled_file_keeps_duration`, `aud_04_resamples_44k1_to_48k_with_expected_length_and_frequency` |
+| AUD-05 | sd-audio | `aud_05_missing_file_is_a_typed_error_not_a_panic`, `aud_05_missing_file_is_a_typed_error` |
+| AUD-14 | sd-engine | `player_aud_14_queue_has_priority_and_aud_19_stop_after` |
+| AUD-16 | sd-core | `aud_16_locked_playlist_rejects_edits` |
+| AUD-19 | sd-engine | `player_aud_14_queue_has_priority_and_aud_19_stop_after` |
+| AUD-20 | sd-engine | `aud_20_new_round_does_not_start_with_last`, `aud_20_shuffle_no_repeats_until_exhausted`, `player_aud_20_repeat_one_and_aud_22_next_playlist` |
+| AUD-22 | sd-engine | `player_aud_20_repeat_one_and_aud_22_next_playlist` |
+| AUD-23 | sd-engine | `player_aud_23_pause_stop_with_fade_and_hard_stop` |
+| AUD-31 | sd-audio, sd-engine | `aud_31_gapless_scheduling_is_sample_exact`, `player_aud_31_crossfade_starts_before_end`, `player_aud_31_gapless_schedules_sample_accurate_start_and_aud_34_gap` |
+| AUD-32 | sd-audio | `aud_32_curve_shapes`, `aud_32_curves_are_monotonic`, `aud_32_curves_hit_endpoints_exactly`, `aud_32_equal_power_crossfade_keeps_rms_constant`, `aud_32_equal_power_keeps_power_constant` |
+| AUD-34 | sd-engine | `player_aud_31_gapless_schedules_sample_accurate_start_and_aud_34_gap` |
+| AUD-37 | sd-audio | `aud_37_fades_gain_changes_seek_and_stop_are_click_free`, `aud_37_hard_stop_uses_micro_fade` |
+| AUD-40 | sd-audio | `aud_40_65_bus_mute_solo_gain_and_test_signal`, `aud_40_db_conversions`, `aud_40_solo_mutes_siblings_but_not_path` |
+| AUD-41 | sd-audio | `aud_41_master_limiter_keeps_peaks_below_ceiling`, `aud_41_peaks_never_exceed_ceiling_and_clamp_rarely_engages` |
+| AUD-50 | sd-audio | `aud_50_peaks_are_cancellable`, `aud_50_peaks_roundtrip_and_reject_garbage` |
+| AUD-52 | sd-audio | `aud_52_meter_ballistics`, `aud_52_meters_are_published_to_telemetry` |
+| AUD-55 | sd-audio | `aud_55_tap_take_resets` |
+| AUD-62 | sd-audio | `aud_62_unplug_goes_silent_then_reconnects` |
+| AUD-63 | sd-audio | `aud_63_delay_line_delays_by_exact_frames` |
+| AUD-65 | sd-audio | `aud_65_pink_noise_is_bounded_and_nonzero`, `aud_65_sine_has_expected_period` |
+| AUD-66 | sd-audio | `aud_66_voice_limit_event_is_emitted`, `aud_66_voice_limit_steals_oldest_with_fade` |
+| CLK-01 | sd-model | `clk_01_sample_conversion_is_exact_for_whole_seconds`, `clk_01_samples_round_trip_within_one_sample` |
+| CLK-02 | sd-audio | `clk_02_position_duration_seek_and_loops` |
+| CTL-01 | sd-io-control | `ctl_01_core_handle_is_a_sink` |
+| CTL-02 | sd-io-control | `ctl_02_independent_start_stop` |
+| CTL-03 | sd-io-control | `ctl_03_ctl_04_udp_roundtrip_on_loopback`, `ctl_03_ctl_32_config_rules` |
+| CTL-04 | sd-io-control | `ctl_03_ctl_04_udp_roundtrip_on_loopback`, `ctl_04_status_counts_errors` |
+| CTL-10 | sd-io-control | `ctl_10_ctl_11_appendix_c_table`, `ctl_10_datagram_to_command_with_osc_source`, `ctl_10_errors_never_panic`, `ctl_10_unknown_and_garbage_count_errors` |
+| CTL-11 | sd-io-control | `ctl_10_ctl_11_appendix_c_table` |
+| CTL-12 | sd-app, sd-io-control | `ctl_12_osc_send_to_local_socket`, `ctl_12_send_reaches_listener` |
+| CTL-20 | sd-io-control | `ctl_20_ctl_22_feed_to_command_under_10ms`, `ctl_20_filter_by_device_and_channel`, `ctl_20_filter`, `ctl_20_learn_mode_returns_source`, `ctl_20_parse_voice_messages` … |
+| CTL-21 | sd-app, sd-io-control | `ctl_21_midi_message_mapping`, `ctl_21_output_bytes` |
+| CTL-22 | sd-io-control | `ctl_20_ctl_22_feed_to_command_under_10ms` |
+| CTL-30 | sd-io-control | `ctl_30_rest_endpoints`, `ctl_30_state_tracks_runtime_events` |
+| CTL-31 | sd-io-control | `ctl_31_websocket_events_and_throttled_telemetry` |
+| CTL-32 | sd-io-control | `ctl_03_ctl_32_config_rules`, `ctl_32_cors_when_configured`, `ctl_32_lan_bind_without_token_is_refused`, `ctl_32_rate_limit`, `ctl_32_token_required_and_checked` |
+| CTL-40 | sd-io-control | `ctl_40_conflicts_same_context_only`, `ctl_40_context_beats_global_and_project_beats_defaults`, `ctl_40_profile_export_import_roundtrip` |
+| CUE-01 | sd-engine | `cue_01_pre_wait_delays_execution` |
+| CUE-02 | sd-engine | `cue_02_auto_continue_and_auto_follow_with_post_wait` |
+| CUE-03 | sd-engine | `cue_03_hold_stops_semi_auto_but_not_auto` |
+| CUE-04 | sd-model | `cue_04_number_between` |
+| CUE-05 | sd-engine | `cue_05_upcoming_cues_are_preloaded` |
+| CUE-10 | sd-engine | `cue_10_go_runs_standby_and_advances_pointer` |
+| CUE-12 | sd-core | `cue_12_kind_from_asset` |
+| CUE-15 | sd-io-control | `cue_15_escape_is_stop_not_panic` |
+| DAT-01 | sd-storage | `dat_01_bom_tolerated`, `dat_01_deterministic_two_space_trailing_newline`, `dat_01_maps_are_sorted`, `dat_01_save_load_save_is_byte_identical`, `dat_01_two_space_indent_and_trailing_newline` |
+| DAT-02 | sd-storage | `dat_02_atomic_write_failure_keeps_old_content`, `dat_02_atomic_write_replaces_and_leaves_no_temp_files`, `dat_02_backups_rotate_and_keep_five` |
+| DAT-03 | sd-storage | `dat_03_current_version_is_identity`, `dat_03_golden_projects_round_trip_byte_identical`, `dat_03_missing_step_is_an_error_with_hint`, `dat_03_old_project_is_migrated_on_load`, `dat_03_runs_steps_and_stamps_version` … |
+| DAT-04 | sd-core, sd-model, sd-storage | `dat_04_newer_schema_opens_read_only_and_refuses_save`, `dat_04_read_only_blocks_edits`, `dat_04_unknown_fields_are_preserved`, `dat_04_unknown_fields_round_trip_everywhere` |
+| DAT-05 | sd-storage | `dat_05_external_and_backslashes`, `dat_05_media_ref_for_fills_size_and_mtime`, `dat_05_media_root_form`, `dat_05_media_root_resolves_to_first_existing_root`, `dat_05_project_relative_with_forward_slashes` |
+| DAT-06 | sd-storage | `dat_06_hash_disambiguates_same_name_and_size`, `dat_06_media_roots_are_searched_and_stored_as_media_form`, `dat_06_search_order`, `dat_06_sha256_streaming_matches_known_vector` |
+| DAT-07 | sd-storage | `dat_07_autosave_every_interval_only_when_dirty_and_changed`, `dat_07_journal_lines_are_commands`, `dat_07_recover_from_autosave_when_journal_is_missing`, `dat_07_save_truncates_journal_and_stale_journal_is_ignored` |
+| DAT-08 | sd-storage | `dat_08_collect_copies_media_and_plugins_with_relative_paths` |
+| DAT-09 | sd-storage | `dat_09_key_depends_on_content_and_handler_version`, `dat_09_lru_eviction_keeps_recently_used`, `dat_09_put_get_clear` |
+| DAT-10 | sd-storage | `dat_10_2_layout_matches_spec`, `dat_10_broken_file_reports_error_with_hint_and_defaults`, `dat_10_default_path_is_settings_toml`, `dat_10_missing_file_gives_defaults`, `dat_10_round_trip_partial_and_unknown_keys` |
+| DAT-11 | sd-storage | `dat_11_force_breaks_stale_lock`, `dat_11_second_lock_fails_with_owner_and_drop_releases` |
+| DOC-02 | sd-docs | `doc_02_override_is_the_only_candidate_and_missing_is_typed`, `doc_02_version_parsing` |
+| DOC-03 | sd-docs | `doc_03_libreoffice_not_found_hint_mentions_install_and_pdf_alternative`, `doc_03_missing_libreoffice_fails_with_hint` |
+| DOC-04 | sd-docs | `doc_04_05_07_21_pptx_converts_with_progress_notes_warning_and_cache`, `doc_04_close_cancels_running_conversion`, `doc_04_conversion_args`, `doc_04_conversions_run_one_at_a_time`, `doc_04_profile_file_urls_per_os` … |
+| DOC-05 | sd-docs | `doc_05_cached_conversion_used_when_libreoffice_disappears`, `doc_05_corrupt_cache_entry_is_a_miss`, `doc_05_store_and_lookup_by_sha_and_versions` |
+| DOC-09 | sd-docs | `doc_09_page_count_change_keeps_page_clamped` |
+| DOC-10 | sd-docs | `doc_10_cache_hit_does_not_render_again`, `doc_10_explicit_prefetch_hint`, `doc_10_fit_preserves_aspect_and_stays_inside`, `doc_10_large_document_opens_without_rendering_pages`, `doc_10_lru_evicts_least_recently_used_within_budget` … |
+| DOC-11 | sd-docs | `doc_11_landscape_and_portrait_pages_fit_the_same_box`, `doc_11_pdf_opens_via_poll_and_renders_mixed_sizes_fitted` |
+| DOC-12 | sd-docs, sd-engine | `doc_12_14_document_navigation_and_end_behaviour`, `doc_12_black_white_toggles_are_exclusive_and_navigation_unblanks`, `doc_12_next_prev_first_last_goto` |
+| DOC-14 | sd-docs | `doc_14_end_of_document_behaviours` |
+| DOC-16 | sd-docs | `doc_16_state_round_trips_through_json_and_is_clamped_on_restore` |
+| DOC-17 | sd-docs | `doc_17_documents_are_independent` |
+| DOC-21 | sd-docs | `doc_21_hidden_slides_are_skipped_in_visible_notes`, `doc_21_notes_follow_presentation_order_via_relationships` |
+| DOC-22 | sd-docs | `doc_22_load_notes_md_from_disk`, `doc_22_notes_md_headings_map_to_pages`, `doc_22_pdf_notes_from_sidecar_markdown` |
+| DOC-30 | sd-io-control | `doc_30_clicker_pages_in_presenter_context`, `doc_30_presentation_profile` |
+| DOC-32 | sd-docs, sd-engine, sd-io-control | `doc_32_clicker_debounce`, `doc_32_debounce_ignores_repeats_within_window`, `doc_32_debounce_window` |
+| DOC-41 | sd-docs | `doc_41_corrupt_missing_oversized_and_unsupported_files_are_typed_errors`, `doc_41_page_count_limit`, `doc_41_real_pdfium_rejects_corrupt_file`, `doc_41_render_box_is_clamped`, `doc_41_render_timeout_returns_instead_of_hanging` … |
+| NFR-01 | sd-audio | `nfr_01_go_to_first_sample_of_preloaded_voice_within_30ms` |
+| NFR-02 | sd-audio | `nfr_02_buffer_is_clamped_to_64_2048`, `nfr_02_proxy_32_stereo_voices_with_fades_render_faster_than_real_time` |
+| NFR-03 | sd-video | `vid_30_nfr_03_prepared_video_is_on_screen_in_the_first_frame_after_show`, `vid_30_nfr_03_show_after_prepare_is_visible_on_the_next_frame` |
+| NFR-04 | sd-video | `nfr_04_decodes_every_frame_in_order_without_drops` |
+| NFR-06 | sd-app, sd-storage | `nfr_06_crash_without_save_is_fully_recovered_from_journal`, `nfr_06_torn_last_line_is_ignored`, `nfr_06_unsaved_edits_recovered_after_crash` |
+| NFR-07 | sd-storage | `nfr_07_open_500_cue_project_fast` |
+| NFR-13 | xtask | `nfr_13_backends_must_not_depend_on_each_other`, `nfr_13_clean_workspace_passes`, `nfr_13_composition_roots_may_depend_on_everything`, `nfr_13_duplicate_kinds_reported_once`, `nfr_13_engine_and_ui_and_storage_are_restricted` … |
+| NFR-14 | sd-core | `nfr_14_job_reports_progress_and_can_be_cancelled` |
+| PLG-01 | sd-plugin-api, sd-plugin-host | `plg_01_needs_approval_until_granted`, `plg_01_restrict_to_granted` |
+| PLG-02 | sd-plugin-host | `plg_02_bytecode_is_rejected`, `plg_02_memory_bomb_is_stopped`, `plg_02_sandbox_escapes_are_blocked` |
+| PLG-10 | sd-plugin-host | `plg_10_extracts_and_reuses`, `plg_10_project_local_wins_and_version_req` |
+| PLG-11 | sd-plugin-host | `plg_11_crash_after_init_fails_running_cue_and_removes_contributions`, `plg_11_crash_restarts_three_times_then_failed`, `plg_11_hang_is_detected_and_killed` |
+| PLG-12 | sd-plugin-host | `plg_12_safe_mode_and_plg_13_missing_and_disabled` |
+| PLG-13 | sd-plugin-host | `plg_12_safe_mode_and_plg_13_missing_and_disabled` |
+| PLG-15 | sd-storage | `plg_15_plugin_settings_round_trip_and_removed_on_delete` |
+| PLG-20 | sd-plugin-api, sd-plugin-host | `plg_20_api_compat`, `plg_20_incompatible_api_version` |
+| PLG-21 | sd-plugin-api, sd-plugin-host | `plg_21_burst_then_refill`, `plg_21_garbage_output_is_an_error_not_a_crash`, `plg_21_rejects_malformed`, `plg_21_too_large_is_skipped_and_reader_recovers` |
+| PLG-22 | sd-plugin-api | `plg_22_all_components_parse_and_validate` |
+| PLG-23 | sd-app, sd-engine, sd-plugin-host | `plg_23_cue_start_finishes_and_stop_is_routed`, `plg_23_plugin_cue_runs_and_finishes_auto_follow_continues`, `plg_23_project_local_lua_plugin_cue_runs`, `plg_23_running_cue_finishes_via_timer_and_stop_is_routed` |
+| PRE-01 | sd-engine | `pre_01_04_10_checklist` |
+| RT-01 | sd-audio | `rt_01_callback_does_not_allocate_with_many_voices_and_fades` |
+| RT-02 | sd-audio | `rt_02_ramp_reaches_target_exactly_and_is_smooth` |
+| RT-05 | sd-audio | `rt_05_panic_in_callback_mutes_alerts_and_recovers` |
+| RUN-01 | sd-engine | `run_01_manual_mode_ignores_auto_continue` |
+| RUN-04 | sd-engine | `run_04_global_pause_keeps_relative_timing` |
+| RUN-05 | sd-engine | `run_05_panic_soft_fades_and_blacks_out_hard_is_immediate` |
+| RUN-06 | sd-engine | `run_06_chase_restores_layers_pages_and_players` |
+| RUN-08 | sd-engine | `run_08_show_log_records_source` |
+| SAFE-01 | sd-core | `safe_01_edits_blocked_in_show_runtime_allowed_list_works` |
+| SEC-01 | sd-docs | `sec_01_child_is_killed_on_timeout_and_cancel`, `sec_01_garbage_and_missing_parts_are_typed_errors` |
+| TRG-04 | sd-io-control | `trg_04_learn_slot_one_shot` |
+| VID-03 | sd-video | `vid_03_04_one_screen_to_many_outputs_skips_missing`, `vid_03_missing_output_stops_receiving_frames_and_reports` |
+| VID-04 | sd-video | `vid_04_fill_mapping_is_clipped_to_destination`, `vid_04_frames_reach_all_mapped_outputs_and_previews`, `vid_04_output_fit_letterboxes_with_black`, `vid_04_split_screen_across_two_outputs` |
+| VID-05 | sd-video | `vid_05_blackout_fades_and_recovers`, `vid_05_blackout_fill`, `vid_05_freeze_holds_the_last_frame`, `vid_05_test_pattern_overrides_content`, `vid_05_test_pattern_renders_bars_grid_and_text` |
+| VID-06 | sd-video | `vid_06_downscale_averages` |
+| VID-10 | sd-video | `vid_10_fit_letterbox_pixels`, `vid_10_fit_modes`, `vid_10_layer_transform_default_is_centred_fit`, `vid_10_layer_transform_scale_rotate_anchor_position`, `vid_10_plan_fit_modes_place_content` … |
+| VID-12 | sd-video | `vid_12_loop_modes`, `vid_12_loop_n_times_finishes_after_last_iteration`, `vid_12_loops_restart_at_the_in_point` |
+| VID-13 | sd-video | `vid_13_content_finished_and_clear_on_end`, `vid_13_on_end_clear_removes_content`, `vid_13_on_end_fade_out_ends_at_black`, `vid_13_on_end_hold_keeps_last_frame_and_reports_once` |
+| VID-14 | sd-video | `vid_14_frame_timing_and_in_point`, `vid_14_in_out_points` |
+| VID-15 | sd-video | `vid_15_blend_modes` |
+| VID-22 | sd-video | `vid_22_gif_animation_frames_follow_the_clock`, `vid_22_still_formats_decode` |
+| VID-24 | sd-video | `vid_24_broken_and_missing_files_fail_with_typed_errors`, `vid_24_errors_have_hints_and_map_to_engine_errors`, `vid_24_parses_video_with_audio`, `vid_24_probe_reports_stream_facts_and_friendly_errors`, `vid_24_rejects_files_without_streams` |
+| VID-30 | sd-video | `vid_30_nfr_03_prepared_video_is_on_screen_in_the_first_frame_after_show`, `vid_30_nfr_03_show_after_prepare_is_visible_on_the_next_frame` |
+| VID-31 | sd-video | `vid_31_dissolve_items_form_a_group_whose_opacities_sum_to_layer_opacity`, `vid_31_dissolve_progression_on_screen`, `vid_31_dissolve_starts_when_incoming_is_ready_and_weights_sum_to_one`, `vid_31_group_crossfade_has_no_background_dip` |
+| VID-32 | sd-video | `vid_32_skipped_frames_are_counted_as_dropped` |
+| VID-34 | sd-video | `vid_34_lru_budget_evicts_least_recently_used` |
+
+### P0 без теста с ID в имени
+
+Часть покрыта косвенно (сценарные тесты, CI-конфигурация, документы), часть относится к UI (в работе) или ручной проверке на 3 ОС:
+
+ARC-01, ARC-02, ARC-13, ARC-14, AUD-06, AUD-10, AUD-11, AUD-12, AUD-13, AUD-21, AUD-30, AUD-33, AUD-60, AUD-61, BLD-01, BLD-02, BLD-03, BLD-04, BLD-10, BLD-11, CLK-03, CLK-04, CTL-41, CUE-06, CUE-07, CUE-11, CUE-13, CUE-14, DOC-01, DOC-07, DOC-13, DOC-20, DOC-23, DOC-24, DOC-31, DOC-34, DOC-40, DOCS-01, DOCS-02, DOCS-05, GL-01, NFR-05, NFR-09, NFR-10, OBS-01, OBS-02, OBS-03, PLG-03, PLG-30, PRE-02, PRE-03, PRE-04, PRE-05, PRE-10, QA-01, QA-02, QA-03, REP-01, REP-02, REP-03, RT-03, RT-04, RT-06, RUN-02, SAFE-02, SAFE-03, SEC-02, SEC-03, SEC-04, TRG-01, TRG-02, UI-01, UI-02, UI-03, UI-04, UI-06, UI-07, UI-10, UI-11, UI-12, UI-13, UI-15, UI-16, VID-01, VID-02, VID-09, VID-11, VID-20, VID-33, VID-40

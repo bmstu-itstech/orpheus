@@ -295,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn pre_01_04_10_checklist() {
+    fn pre_01_pre_02_pre_04_pre_10_checklist() {
         let mut d = Document::new_default("t", "2026-01-01T00:00:00Z", "0");
         let a = asset(AssetKind::Audio, "a.wav");
         let p = asset(AssetKind::Pptx, "talk.pptx");
@@ -329,5 +329,86 @@ mod tests {
         );
         assert!(!may_start_auto(&items, false));
         assert!(may_start_auto(&items, true));
+    }
+}
+
+#[cfg(test)]
+mod more_tests {
+    use super::*;
+    use crate::testing::FakeResolver;
+    use sd_model::entities::{FitMode, Output, OutputKind, PluginRef, Rect, ScreenMapping};
+    use std::sync::Arc;
+
+    #[test]
+    fn pre_03_display_missing_or_wrong_resolution_and_pre_05_plugins() {
+        let mut d = Document::new_default("t", "2026-01-01T00:00:00Z", "0");
+        let out = Output {
+            id: sd_model::ids::OutputId::from_raw("o1"),
+            kind: OutputKind::Display,
+            device_id: "HDMI".into(),
+            name: "Projector".into(),
+            latency_ms: 0.0,
+            enabled: true,
+            fallback_to_default: false,
+            extra: Default::default(),
+        };
+        Arc::make_mut(&mut d.outputs).outputs.push(out.clone());
+        Arc::make_mut(&mut d.screens[0])
+            .mappings
+            .push(ScreenMapping {
+                output: out.id.clone(),
+                src: Rect::UNIT,
+                dst: Rect::UNIT,
+                fit: FitMode::Fit,
+                warp: None,
+            });
+        Arc::make_mut(&mut d.project).plugins.push(PluginRef {
+            id: "x.y".into(),
+            version_req: "*".into(),
+            enabled: true,
+            config: serde_json::Value::Null,
+            granted: vec![],
+            extra: Default::default(),
+        });
+        let base = Environment {
+            audio_device_ok: true,
+            sample_rate: 48_000,
+            buffer_frames: 512,
+            ..Default::default()
+        };
+        let items = run(&d, &FakeResolver::default(), &base);
+        assert!(
+            items
+                .iter()
+                .any(|i| i.id == "PRE-03" && i.status == Status::Error),
+            "missing display"
+        );
+        assert!(
+            items
+                .iter()
+                .any(|i| i.id == "PRE-05" && i.status == Status::Error),
+            "missing plugin"
+        );
+        let env = Environment {
+            displays: vec![DisplayInfo {
+                name: "Projector".into(),
+                present: true,
+                resolution: Some((1280, 720)),
+            }],
+            plugins: vec![("x.y".into(), true, String::new())],
+            ..base
+        };
+        let items = run(&d, &FakeResolver::default(), &env);
+        assert!(
+            items
+                .iter()
+                .any(|i| i.id == "PRE-03" && i.status == Status::Warning),
+            "resolution differs"
+        );
+        assert!(
+            items
+                .iter()
+                .any(|i| i.id == "PRE-05" && i.status == Status::Ok)
+        );
     }
 }
