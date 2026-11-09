@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orpheus Remote</title>
+<style>
+:root{--bg:#111;--fg:#eee;--mut:#888;--go:#1f9d55;--pan:#c0392b;--btn:#2a2a2a}
+*{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--fg);padding:12px}
+.row{display:flex;gap:8px;margin:8px 0}button{flex:1;border:0;border-radius:10px;padding:18px 8px;font-size:18px;background:var(--btn);color:var(--fg)}
+#go{background:var(--go);font-size:32px;padding:36px}#panic{background:var(--pan)}#panic.hold{outline:4px solid #fff}
+.card{background:#1b1b1b;border-radius:10px;padding:10px;margin:8px 0}.lbl{color:var(--mut);font-size:12px}
+#st{color:var(--mut);font-size:12px}
+</style>
+</head>
+<body>
+<div id="st">connecting…</div>
+<div class="card"><div class="lbl">CURRENT</div><div id="cur">—</div></div>
+<div class="card"><div class="lbl">NEXT (STANDBY)</div><div id="next">—</div></div>
+<button id="go">GO</button>
+<div class="row"><button data-t="prev">◀ Prev</button><button data-t="next">Next ▶</button></div>
+<div class="row"><button data-d="doc.prev">Slide ◀</button><button data-d="doc.next">Slide ▶</button></div>
+<div class="row"><button data-t="pause">Pause</button><button data-t="resume">Resume</button><button data-t="stop">Stop</button></div>
+<div class="row"><button id="panic">PANIC (hold)</button></div>
+<script>
+(function(){
+  const q=new URLSearchParams(location.hash.slice(1));
+  let tok=q.get('token')||localStorage.getItem('orpheus.token')||'';
+  if(q.get('token'))localStorage.setItem('orpheus.token',tok);
+  const H=()=>Object.assign({'Content-Type':'application/json'},tok?{Authorization:'Bearer '+tok}:{});
+  const $=id=>document.getElementById(id), st=$('st');
+  const label=c=>c?((c.number?c.number+' · ':'')+c.name):'—';
+  async function post(path,body){
+    const r=await fetch('/api/v1/'+path,{method:'POST',headers:H(),body:body?JSON.stringify(body):''});
+    if(r.status===401){tok=prompt('Access token')||'';localStorage.setItem('orpheus.token',tok);return}
+    if(!r.ok){const e=await r.json().catch(()=>({}));st.textContent='⚠ '+(e.message||r.status)}
+    refresh();
+  }
+  async function refresh(){
+    const r=await fetch('/api/v1/state',{headers:H()});if(!r.ok)return;
+    const s=await r.json();$('cur').textContent=label(s.current);$('next').textContent=label(s.standby);
+    st.textContent=s.project.name+' · '+s.app_mode+' · '+s.run_mode+(s.paused?' · PAUSED':'');
+  }
+  $('go').onclick=()=>post('transport/go');
+  document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>post('transport/'+b.dataset.t));
+  document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>post('commands',{kind:b.dataset.d,target:'presenter'}));
+  // Panic needs a hold (SAFE-02), default 500 ms.
+  const p=$('panic');let t=null;
+  const down=e=>{e.preventDefault();p.classList.add('hold');t=setTimeout(()=>{post('transport/panic');t=null},500)};
+  const up=()=>{p.classList.remove('hold');if(t){clearTimeout(t);t=null}};
+  p.addEventListener('pointerdown',down);['pointerup','pointerleave','pointercancel'].forEach(n=>p.addEventListener(n,up));
+  function ws(){
+    const w=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/api/v1/events'+(tok?'?access_token='+encodeURIComponent(tok):''));
+    w.onopen=()=>w.send(JSON.stringify({subscribe:['events']}));
+    w.onmessage=m=>{try{const d=JSON.parse(m.data);if(d.type==='event'&&d.data.event==='runtime_changed')refresh()}catch(_){}};
+    w.onclose=()=>{st.textContent='disconnected, retrying…';setTimeout(ws,2000)};
+  }
+  refresh();ws();
+})();
+</script>
+</body>
+</html>

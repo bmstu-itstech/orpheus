@@ -1,5 +1,6 @@
 [package]
 name = "sd-io-control"
+description = "Orpheus control surfaces: OSC, MIDI, HTTP/WebSocket API, hotkey mappings (§16)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,6 +8,29 @@ license.workspace = true
 
 [dependencies]
 sd-model.workspace = true
+sd-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+crossbeam-channel.workspace = true
+arc-swap.workspace = true
+# OSC encoding/decoding (MIT OR Apache-2.0)
+rosc = "0.11.4"
+# MIDI I/O (MIT)
+midir = "0.11.1"
+# HTTP/WebSocket API (MIT)
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "ws", "query"] }
+# async runtime for the HTTP server only (MIT)
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "net", "sync", "time", "macros"] }
+# optional CORS (MIT)
+tower-http = { version = "0.7.1", default-features = false, features = ["cors"] }
+
+[dev-dependencies]
+proptest.workspace = true
+reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
+tokio-tungstenite = "0.30.0"
+futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 
 [lints]
 workspace = true
