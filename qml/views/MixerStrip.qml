@@ -1,0 +1,109 @@
+import QtQuick
+import QtQuick.Layouts
+import org.orpheus.ui
+
+// One bus strip (AUD-52): stereo peak/RMS meters with peak hold and clip LED, fader with log
+// law (−∞…+12 dB, bus.gain), mute, solo. Gain/mute/solo are runtime commands.
+Rectangle {
+    id: strip
+    required property string uid
+    required property string name
+    required property real pos
+    required property bool mute
+    required property bool solo
+    required property bool master
+    property var meter: null
+    property real userPos: -1
+    property bool userMute: mute
+    property bool userSolo: solo
+    readonly property real shownPos: userPos >= 0 ? userPos : pos
+
+    width: 92
+    radius: Theme.r.md
+    color: master ? Theme.c.raised : Theme.c.panelAlt
+    border.color: Theme.c.border
+
+    function send(o) { Backend.send(JSON.stringify(o)) }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: Theme.sp.xs + 2
+        spacing: Theme.sp.xs
+        RowLayout {
+            Layout.fillWidth: true
+            Label {
+                Layout.fillWidth: true
+                text: strip.name
+                font.pixelSize: Theme.f.sm
+                font.weight: strip.master ? Font.DemiBold : Font.Medium
+                horizontalAlignment: Text.AlignHCenter
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 3
+            Item { Layout.fillWidth: true }
+            Meter {
+                Layout.fillHeight: true
+                rms: strip.meter ? strip.meter.rmsL : 0
+                peak: strip.meter ? strip.meter.peakL : 0
+                hold: strip.meter ? strip.meter.holdL : 0
+            }
+            Meter {
+                Layout.fillHeight: true
+                rms: strip.meter ? strip.meter.rmsR : 0
+                peak: strip.meter ? strip.meter.peakR : 0
+                hold: strip.meter ? strip.meter.holdR : 0
+            }
+            Fader {
+                Layout.fillHeight: true
+                Layout.leftMargin: 4
+                pos: strip.shownPos
+                onMoved: (p) => { strip.userPos = p; Backend.setBusGain(strip.uid, p) }
+            }
+            Item { Layout.fillWidth: true }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 2
+            Rectangle {   // clip LED
+                implicitWidth: 8; implicitHeight: 8; radius: 4
+                color: strip.meter && strip.meter.clip ? Theme.c.error : Theme.c.bg
+                border.color: Theme.c.border
+                ToolTipLite { text: qsTr("Clip"); shown: false }
+            }
+            Label {
+                Layout.fillWidth: true
+                text: Backend.faderLabel(strip.shownPos) + " dB"
+                font.pixelSize: Theme.f.xs
+                font.family: Theme.f.mono
+                horizontalAlignment: Text.AlignHCenter
+                dim: true
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Btn {
+                Layout.fillWidth: true
+                implicitHeight: 22
+                text: "M"
+                fontSize: Theme.f.xs
+                tint: strip.userMute ? Theme.c.error : Theme.c.raised
+                tip: qsTr("Mute")
+                onClicked: { strip.userMute = !strip.userMute; strip.send({ kind: "bus.mute", target: strip.uid, on: strip.userMute }) }
+            }
+            Btn {
+                Layout.fillWidth: true
+                implicitHeight: 22
+                visible: !strip.master
+                text: "S"
+                fontSize: Theme.f.xs
+                tint: strip.userSolo ? Theme.c.warning : Theme.c.raised
+                tip: qsTr("Solo")
+                onClicked: { strip.userSolo = !strip.userSolo; strip.send({ kind: "bus.solo", target: strip.uid, on: strip.userSolo }) }
+            }
+        }
+    }
+}

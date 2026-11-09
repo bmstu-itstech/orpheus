@@ -20,7 +20,23 @@ pub fn cargo() -> Command {
     let exe = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut cmd = Command::new(exe);
     cmd.current_dir(workspace_root());
+    // cxx-qt finds Qt through QMAKE. On Apple Silicon prefer the native Homebrew Qt when the
+    // user has not chosen one (an x86_64 Qt under /usr/local would fail to link).
+    if std::env::var_os("QMAKE").is_none() {
+        if let Some(q) = default_qmake() {
+            cmd.env("QMAKE", q);
+        }
+    }
     cmd
+}
+
+/// Native Homebrew Qt 6 `qmake6` on macOS arm64, if installed.
+fn default_qmake() -> Option<PathBuf> {
+    if !(cfg!(target_os = "macos") && cfg!(target_arch = "aarch64")) {
+        return None;
+    }
+    let p = PathBuf::from("/opt/homebrew/opt/qt/bin/qmake6");
+    p.exists().then_some(p)
 }
 
 /// Human-readable rendering of a command line, for logs.

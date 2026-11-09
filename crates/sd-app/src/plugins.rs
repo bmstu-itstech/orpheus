@@ -18,7 +18,9 @@ pub struct PluginCues {
 
 impl std::fmt::Debug for PluginCues {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PluginCues").field("attached", &self.host.get().is_some()).finish()
+        f.debug_struct("PluginCues")
+            .field("attached", &self.host.get().is_some())
+            .finish()
     }
 }
 

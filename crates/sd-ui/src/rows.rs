@@ -1,0 +1,730 @@
+//! Row building: document snapshot + runtime view → plain JSON rows for the QML views.
+//! Pure functions (unit tested); the model worker calls them off the UI thread (UI-01).
+
+use serde_json::{Value, json};
+
+use sd_model::cue::{ContinueMode, Cue, CueState, SequenceKind, kinds};
+use sd_model::entities::{AssetKind, OutputKind};
+use sd_model::event::{Alert, AlertLevel, DeviceStatus};
+use sd_model::ids::{CueId, PlayerId, PlaylistId, ScreenId};
+use sd_model::{Document, TimeUs};
+
+use crate::fader;
+use crate::runtime_view::RuntimeView;
+
+/// View parameters chosen in the UI (selected playlist, filters…).
+#[derive(Debug, Clone, Default)]
+pub struct ViewParams {
+    pub player: Option<PlayerId>,
+    pub playlist: Option<PlaylistId>,
+    pub playlist_filter: String,
+    pub library_filter: String,
+    pub screen: Option<ScreenId>,
+    pub selected_cue: Option<CueId>,
+}
+
+/// `m:ss.d` (or `h:mm:ss`) — compact durations for tables; empty for `None`.
+pub fn fmt_dur(t: Option<TimeUs>) -> String {
+    let Some(t) = t else {
+        return String::new();
+    };
+    let us = t.as_micros().max(0);
+    let tenths = (us / 100_000) % 10;
+    let s = us / 1_000_000;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
+    } else {
+        format!("{}:{:02}.{}", s / 60, s % 60, tenths)
+    }
+}
+
+/// Like [`fmt_dur`] but empty for zero (pre/post waits).
+fn fmt_wait(t: TimeUs) -> String {
+    if t == TimeUs::ZERO {
+        String::new()
+    } else {
+        fmt_dur(Some(t))
+    }
+}
+
+/// Library group of an asset kind (Library panel sections).
+pub fn asset_group(kind: AssetKind) -> &'static str {
+    match kind {
+        AssetKind::Audio => "audio",
+        AssetKind::Video => "video",
+        AssetKind::Image => "image",
+        AssetKind::Pdf | AssetKind::Pptx => "document",
+        AssetKind::Other => "other",
+    }
+}
+
+/// CUE-12: cue kind for an asset dropped onto the cue list.
+pub fn cue_kind_for_asset(kind: AssetKind) -> Option<&'static str> {
+    match kind {
+        AssetKind::Audio => Some(kinds::AUDIO),
+        AssetKind::Video | AssetKind::Image => Some(kinds::MEDIA),
+        AssetKind::Pdf | AssetKind::Pptx => Some(kinds::DOCUMENT),
+        AssetKind::Other => None,
+    }
+}
+
+fn state_name(s: CueState) -> &'static str {
+    match s {
+        CueState::Idle => "idle",
+        CueState::Arming => "arming",
+        CueState::Armed => "armed",
+        CueState::Running => "running",
+        CueState::Paused => "paused",
+        CueState::Finished => "finished",
+        CueState::Stopped => "stopped",
+        CueState::Failed => "failed",
+        CueState::Broken => "broken",
+    }
+}
+
+/// Human target of a cue (media name, player, screen, bus…) from its params.
+pub fn cue_target(doc: &Document, cue: &Cue) -> String {
+    let p = &cue.params;
+    let s = |k: &str| p.get(k).and_then(Value::as_str);
+    if let Some(a) = s("asset") {
+        let id = sd_model::ids::AssetId::from_raw(a);
+        return doc
+            .asset(&id)
+            .map(|a| a.display_name().to_owned())
+            .unwrap_or_else(|| format!("? {a}"));
+    }
+    for k in ["player", "target", "screen", "bus", "document", "address"] {
+        if let Some(v) = s(k) {
+            if let Some(pl) = doc.player(v) {
+                return pl.name.clone();
+            }
+            if let Some(sc) = doc.screen(v) {
+                return sc.name.clone();
+            }
+            return v.to_owned();
+        }
+    }
+    if let Some(c) = p.get("cue") {
+        if let Some(n) = c.get("number").and_then(Value::as_str) {
+            return format!("№ {n}");
+        }
+    }
+    String::new()
+}
+
+/// Duration shown in the cue list: explicit timing, else the asset's probed duration.
+fn cue_duration(doc: &Document, cue: &Cue) -> Option<TimeUs> {
+    cue.timing.duration_us.or_else(|| {
+        let a = cue.params.get("asset").and_then(Value::as_str)?;
+        doc.asset(&sd_model::ids::AssetId::from_raw(a))?
+            .probe
+            .duration_us
+    })
+}
+
+fn continue_symbol(c: ContinueMode) -> &'static str {
+    match c {
+        ContinueMode::None => "",
+        ContinueMode::AutoContinue => "↓",
+        ContinueMode::AutoFollow => "↧",
+    }
+}
+
+/// CUE-11 rows of the main Cue List (groups flattened with `depth`).
+pub fn cue_rows(doc: &Document, rt: &RuntimeView, view: &ViewParams) -> Vec<Value> {
+    let Some(seq) = doc.main_cue_list() else {
+        return Vec::new();
+    };
+    let standby = rt.standby.get(&seq.id).cloned().flatten();
+    let mut out = Vec::new();
+    #[allow(clippy::too_many_arguments)] // recursive helper over the same context
+    fn walk(
+        doc: &Document,
+        rt: &RuntimeView,
+        view: &ViewParams,
+        standby: &Option<CueId>,
+        cues: &[Cue],
+        depth: usize,
+        parent: Option<&CueId>,
+        out: &mut Vec<Value>,
+    ) {
+        for (i, c) in cues.iter().enumerate() {
+            let st = rt.cue_state(&c.id);
+            out.push(json!({
+                "id": c.id.as_str(),
+                "parent": parent.map(|p| p.as_str().to_owned()).unwrap_or_default(),
+                "indexInParent": i,
+                "row": out.len(),
+                "number": c.number,
+                "cueColor": c.color.clone().unwrap_or_default(),
+                "name": c.name,
+                "kind": c.kind,
+                "target": cue_target(doc, c),
+                "preWait": fmt_wait(c.timing.pre_wait_us),
+                "duration": fmt_dur(cue_duration(doc, c)),
+                "postWait": fmt_wait(c.timing.post_wait_us),
+                "cont": continue_symbol(c.continue_mode),
+                "cueState": state_name(st),
+                "symbol": st.symbol(),
+                "standby": standby.as_ref() == Some(&c.id),
+                "selected": view.selected_cue.as_ref() == Some(&c.id),
+                "depth": depth,
+                "isEnabled": c.enabled,
+                "hold": c.hold,
+                "isGroup": c.kind == kinds::GROUP,
+                "hasNotes": !c.notes.is_empty(),
+            }));
+            walk(
+                doc,
+                rt,
+                view,
+                standby,
+                &c.children,
+                depth + 1,
+                Some(&c.id),
+                out,
+            );
+        }
+    }
+    walk(doc, rt, view, &standby, &seq.children, 0, None, &mut out);
+    out
+}
+
+/// Library rows (assets) filtered by the search text, sorted by group then name.
+pub fn asset_rows(doc: &Document, filter: &str) -> Vec<Value> {
+    let f = filter.trim().to_lowercase();
+    let mut v: Vec<_> = doc
+        .library
+        .assets
+        .iter()
+        .filter(|a| f.is_empty() || a.display_name().to_lowercase().contains(&f))
+        .collect();
+    let order = |k: AssetKind| match asset_group(k) {
+        "audio" => 0,
+        "video" => 1,
+        "image" => 2,
+        "document" => 3,
+        _ => 4,
+    };
+    v.sort_by(|a, b| {
+        order(a.kind).cmp(&order(b.kind)).then_with(|| {
+            a.display_name()
+                .to_lowercase()
+                .cmp(&b.display_name().to_lowercase())
+        })
+    });
+    v.into_iter()
+        .map(|a| {
+            let p = &a.probe;
+            let info = match a.kind {
+                AssetKind::Audio => fmt_dur(p.duration_us),
+                AssetKind::Video => match (p.width, p.height) {
+                    (Some(w), Some(h)) => format!("{w}×{h} {}", fmt_dur(p.duration_us)),
+                    _ => fmt_dur(p.duration_us),
+                },
+                AssetKind::Image => match (p.width, p.height) {
+                    (Some(w), Some(h)) => format!("{w}×{h}"),
+                    _ => String::new(),
+                },
+                AssetKind::Pdf | AssetKind::Pptx => {
+                    p.pages.map(|n| format!("{n} p.")).unwrap_or_default()
+                }
+                AssetKind::Other => String::new(),
+            };
+            json!({
+                "id": a.id.as_str(),
+                "kind": format!("{:?}", a.kind).to_lowercase(),
+                "group": asset_group(a.kind),
+                "name": a.display_name(),
+                "info": info,
+                "path": a.media_ref.path_rel,
+            })
+        })
+        .collect()
+}
+
+/// The player shown in the Player tab: the chosen one, else the first.
+pub fn current_player<'a>(
+    doc: &'a Document,
+    view: &ViewParams,
+) -> Option<&'a sd_model::entities::Player> {
+    view.player
+        .as_ref()
+        .and_then(|id| doc.player_by_id(id))
+        .or_else(|| doc.players.first())
+        .map(|p| &**p)
+}
+
+fn current_playlist<'a>(
+    player: &'a sd_model::entities::Player,
+    view: &ViewParams,
+) -> Option<&'a sd_model::entities::Playlist> {
+    view.playlist
+        .as_ref()
+        .and_then(|id| player.playlists.iter().find(|p| &p.id == id))
+        .or_else(|| {
+            player
+                .active_playlist
+                .as_ref()
+                .and_then(|id| player.playlists.iter().find(|p| &p.id == id))
+        })
+        .or_else(|| player.playlists.first())
+}
+
+/// Playlist tabs of the current player (AUD-10).
+pub fn playlist_rows(doc: &Document, view: &ViewParams) -> Vec<Value> {
+    let Some(player) = current_player(doc, view) else {
+        return Vec::new();
+    };
+    let cur = current_playlist(player, view).map(|p| p.id.clone());
+    player
+        .playlists
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id.as_str(),
+                "name": p.name,
+                "count": p.items.len(),
+                "current": Some(&p.id) == cur.as_ref(),
+                "mode": serde_json::to_value(p.mode).unwrap_or(Value::Null),
+                "locked": p.locked,
+            })
+        })
+        .collect()
+}
+
+/// AUD-12 rows of the current playlist, AUD-13 live filter, queue numbers (AUD-14).
+pub fn playlist_item_rows(doc: &Document, rt: &RuntimeView, view: &ViewParams) -> Vec<Value> {
+    let Some(player) = current_player(doc, view) else {
+        return Vec::new();
+    };
+    let Some(pl) = current_playlist(player, view) else {
+        return Vec::new();
+    };
+    let f = view.playlist_filter.trim().to_lowercase();
+    let track = rt.players.get(&player.id);
+    let queue = rt
+        .queues
+        .get(&player.id)
+        .cloned()
+        .unwrap_or_else(|| player.queue.clone());
+    pl.items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, it)| {
+            let asset = doc.asset(&it.asset);
+            let title = asset
+                .map(|a| {
+                    a.probe
+                        .title
+                        .clone()
+                        .unwrap_or_else(|| a.display_name().to_owned())
+                })
+                .unwrap_or_else(|| "?".to_owned());
+            let artist = asset.and_then(|a| a.probe.artist.clone()).unwrap_or_default();
+            if !f.is_empty()
+                && !title.to_lowercase().contains(&f)
+                && !artist.to_lowercase().contains(&f)
+            {
+                return None;
+            }
+            let dur = asset.and_then(|a| a.probe.duration_us).map(|d| {
+                let end = it.end_us.unwrap_or(d);
+                end.saturating_sub(it.start_us)
+            });
+            let current = track.is_some_and(|t| t.item.as_ref() == Some(&it.id));
+            let qpos = queue.iter().position(|q| q == &it.id).map(|p| p + 1);
+            Some(json!({
+                "id": it.id.as_str(),
+                "num": i + 1,
+                "title": title,
+                "artist": artist,
+                "duration": fmt_dur(dur),
+                "gain": if it.gain_db == 0.0 { String::new() } else { format!("{:+.1}", it.gain_db) },
+                "status": if asset.is_some() { "ok" } else { "missing" },
+                "current": current,
+                "playing": current && track.is_some_and(|t| t.playing),
+                "queuePos": qpos.unwrap_or(0),
+                "stopAfter": it.stop_after,
+            }))
+        })
+        .collect()
+}
+
+/// AUD-14 queue panel rows.
+pub fn queue_rows(doc: &Document, rt: &RuntimeView, view: &ViewParams) -> Vec<Value> {
+    let Some(player) = current_player(doc, view) else {
+        return Vec::new();
+    };
+    let queue = rt
+        .queues
+        .get(&player.id)
+        .cloned()
+        .unwrap_or_else(|| player.queue.clone());
+    queue
+        .iter()
+        .enumerate()
+        .map(|(i, id)| {
+            let (title, dur) = player
+                .find_item(id)
+                .and_then(|(_, it)| doc.asset(&it.asset))
+                .map(|a| {
+                    (
+                        a.probe
+                            .title
+                            .clone()
+                            .unwrap_or_else(|| a.display_name().to_owned()),
+                        fmt_dur(a.probe.duration_us),
+                    )
+                })
+                .unwrap_or_else(|| ("?".to_owned(), String::new()));
+            json!({"pos": i + 1, "id": id.as_str(), "title": title, "duration": dur})
+        })
+        .collect()
+}
+
+/// Mixer strips (AUD-52), master last.
+pub fn bus_rows(doc: &Document) -> Vec<Value> {
+    let mut v: Vec<_> = doc.buses.buses.iter().collect();
+    v.sort_by_key(|b| b.parent.is_none());
+    v.into_iter()
+        .map(|b| {
+            let db = f64::from(b.gain_db);
+            json!({
+                "id": b.id.as_str(),
+                "name": b.name,
+                "gainDb": db,
+                "gainLabel": fader::db_label(db),
+                "pos": fader::db_to_pos(db),
+                "mute": b.mute,
+                "solo": b.solo,
+                "master": b.parent.is_none(),
+            })
+        })
+        .collect()
+}
+
+/// Screens (VID-01/05/06).
+pub fn screen_rows(doc: &Document, rt: &RuntimeView) -> Vec<Value> {
+    doc.screens
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let f = rt.screens.get(&s.id).copied().unwrap_or_default();
+            json!({
+                "id": s.id.as_str(),
+                "number": i + 1,
+                "name": s.name,
+                "resolution": format!("{}×{}", s.width, s.height),
+                "fps": s.fps,
+                "aspect": if s.height > 0 { f64::from(s.width) / f64::from(s.height) } else { 16.0 / 9.0 },
+                "blackout": f.blackout,
+                "freeze": f.freeze,
+                "testPattern": f.test_pattern,
+                "layers": s.layers.len(),
+                "outputs": s.mappings.len(),
+            })
+        })
+        .collect()
+}
+
+/// Layers of the selected screen, top layer first (as in Millumin).
+pub fn layer_rows(doc: &Document, view: &ViewParams) -> Vec<Value> {
+    let screen = view
+        .screen
+        .as_ref()
+        .and_then(|id| doc.screens.iter().find(|s| &s.id == id))
+        .or_else(|| doc.screens.first());
+    let Some(s) = screen else {
+        return Vec::new();
+    };
+    s.layers
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(i, l)| {
+            json!({
+                "id": l.id.as_str(),
+                "index": i,
+                "name": l.name,
+                "level": l.opacity,
+                "blend": serde_json::to_value(l.blend).unwrap_or(Value::Null),
+                "screen": s.id.as_str(),
+            })
+        })
+        .collect()
+}
+
+fn status_name(s: DeviceStatus) -> &'static str {
+    match s {
+        DeviceStatus::Ok => "ok",
+        DeviceStatus::Missing => "missing",
+        DeviceStatus::Fallback => "fallback",
+        DeviceStatus::Error => "error",
+    }
+}
+
+/// Outputs (VID-02/03): display outputs carry their screen mapping for the output windows.
+pub fn output_rows(doc: &Document, rt: &RuntimeView) -> Vec<Value> {
+    let mut display_index = 0usize;
+    doc.outputs
+        .outputs
+        .iter()
+        .map(|o| {
+            let screen = doc
+                .screens
+                .iter()
+                .find(|s| s.mappings.iter().any(|m| m.output == o.id));
+            let idx = if o.kind == OutputKind::Display {
+                display_index += 1;
+                display_index
+            } else {
+                0
+            };
+            let status = rt
+                .outputs
+                .get(&o.id)
+                .copied()
+                .map(status_name)
+                .unwrap_or(if o.enabled { "unknown" } else { "disabled" });
+            json!({
+                "id": o.id.as_str(),
+                "name": o.name,
+                "kind": if o.kind == OutputKind::Display { "display" } else { "audio" },
+                "deviceId": o.device_id,
+                "enabled": o.enabled,
+                "displayIndex": idx,
+                "status": status,
+                "screen": screen.map(|s| s.name.clone()).unwrap_or_default(),
+                "screenId": screen.map(|s| s.id.as_str().to_owned()).unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+/// Notification centre row (UI-16).
+pub fn alert_row(a: &Alert, seq: u64, time: &str) -> Value {
+    json!({
+        "seq": seq,
+        "level": format!("{:?}", a.level).to_lowercase(),
+        "critical": a.level >= AlertLevel::Error,
+        "code": a.code,
+        "message": a.message,
+        "hint": a.hint,
+        "source": a.source,
+        "time": time,
+    })
+}
+
+/// Next cue to GO (standby) as `{id, number, name}`.
+pub fn standby_info(doc: &Document, rt: &RuntimeView) -> Value {
+    let Some(seq) = doc.main_cue_list() else {
+        return Value::Null;
+    };
+    let Some(Some(id)) = rt.standby.get(&seq.id) else {
+        return Value::Null;
+    };
+    seq.find(id)
+        .map(|c| json!({"id": c.id.as_str(), "number": c.number, "name": c.name, "kind": c.kind}))
+        .unwrap_or(Value::Null)
+}
+
+/// Running/paused cues of the main list (Show mode "current").
+pub fn active_cues(doc: &Document, rt: &RuntimeView) -> Vec<Value> {
+    let Some(seq) = doc.main_cue_list() else {
+        return Vec::new();
+    };
+    seq.all_cues()
+        .into_iter()
+        .filter(|c| rt.cue_state(&c.id).is_active())
+        .map(|c| {
+            let st = rt.cue_state(&c.id);
+            json!({"id": c.id.as_str(), "number": c.number, "name": c.name, "kind": c.kind,
+                   "symbol": st.symbol(), "state": state_name(st)})
+        })
+        .collect()
+}
+
+/// The selected cue for the Inspector (CUE-14): its fields without children, plus the
+/// kind-specific params as an editable key/value list.
+pub fn inspector_cue(doc: &Document, view: &ViewParams) -> Value {
+    let Some(id) = &view.selected_cue else {
+        return Value::Null;
+    };
+    let Some(seq) = doc.main_cue_list() else {
+        return Value::Null;
+    };
+    let Some(c) = seq.find(id) else {
+        return Value::Null;
+    };
+    let params: Vec<Value> = c
+        .params
+        .as_object()
+        .map(|m| {
+            m.iter()
+                .map(|(k, v)| {
+                    let (ty, text) = match v {
+                        Value::String(s) => ("string", s.clone()),
+                        Value::Number(n) => ("number", n.to_string()),
+                        Value::Bool(b) => ("bool", b.to_string()),
+                        Value::Null => ("null", String::new()),
+                        other => ("json", other.to_string()),
+                    };
+                    json!({"key": k, "type": ty, "value": text})
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let ms = |t: TimeUs| t.as_micros() as f64 / 1_000_000.0;
+    json!({
+        "id": c.id.as_str(),
+        "number": c.number,
+        "name": c.name,
+        "kind": c.kind,
+        "notes": c.notes,
+        "color": c.color.clone().unwrap_or_default(),
+        "enabled": c.enabled,
+        "hold": c.hold,
+        "continueMode": serde_json::to_value(c.continue_mode).unwrap_or(Value::Null),
+        "preWait": ms(c.timing.pre_wait_us),
+        "postWait": ms(c.timing.post_wait_us),
+        "duration": c.timing.duration_us.map(ms),
+        "target": cue_target(doc, c),
+        "params": params,
+    })
+}
+
+/// Sequences of kind Cue List (for a future selector).
+pub fn has_cue_list(doc: &Document) -> bool {
+    doc.sequences
+        .iter()
+        .any(|s| s.kind == SequenceKind::CueList)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sd_model::Cue;
+    use sd_model::entities::{Asset, MediaRef, PlaylistItem, Probe};
+    use sd_model::event::RuntimeEvent;
+    use std::sync::Arc;
+
+    fn doc() -> Document {
+        let mut d = Document::new_default("T", "2026-01-01T00:00:00Z", "0");
+        let asset = Asset {
+            id: sd_model::ids::AssetId::from_raw("a1"),
+            kind: AssetKind::Audio,
+            name: None,
+            media_ref: MediaRef {
+                path_rel: "media/intro.wav".into(),
+                ..Default::default()
+            },
+            probe: Probe {
+                duration_us: Some(TimeUs::from_millis(192_500)),
+                title: Some("Intro".into()),
+                ..Default::default()
+            },
+            tags: vec![],
+            extra: Default::default(),
+        };
+        Arc::make_mut(&mut d.library).assets.push(asset);
+        let seq = Arc::make_mut(&mut d.sequences[0]);
+        let mut g = Cue::new(kinds::GROUP, "Group").with_number("2");
+        g.children
+            .push(Cue::new(kinds::MEMO, "Child").with_number("2.1"));
+        seq.children.push(
+            Cue::new(kinds::AUDIO, "Music")
+                .with_number("1")
+                .with_params(json!({"asset": "a1"})),
+        );
+        seq.children.push(g);
+        let player = Arc::make_mut(&mut d.players[0]);
+        player.playlists[0]
+            .items
+            .push(PlaylistItem::new(sd_model::ids::AssetId::from_raw("a1")));
+        player.playlists[0]
+            .items
+            .push(PlaylistItem::new(sd_model::ids::AssetId::from_raw("gone")));
+        d
+    }
+
+    #[test]
+    fn cue_11_rows_have_columns_state_and_depth() {
+        let d = doc();
+        let mut rt = RuntimeView::default();
+        let first = d.sequences[0].children[0].id.clone();
+        rt.apply(&RuntimeEvent::CueState {
+            cue: first.clone(),
+            state: CueState::Running,
+        });
+        rt.apply(&RuntimeEvent::Standby {
+            sequence: d.sequences[0].id.clone(),
+            cue: Some(d.sequences[0].children[1].id.clone()),
+        });
+        let rows = cue_rows(&d, &rt, &ViewParams::default());
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0]["number"], "1");
+        assert_eq!(rows[0]["target"], "intro.wav");
+        assert_eq!(rows[0]["duration"], "3:12.5", "probed asset duration");
+        assert_eq!(rows[0]["symbol"], "▶");
+        assert_eq!(rows[0]["cueState"], "running");
+        assert_eq!(rows[1]["standby"], true);
+        assert_eq!(rows[1]["isGroup"], true);
+        assert_eq!(rows[2]["depth"], 1);
+        assert_eq!(rows[2]["parent"], rows[1]["id"]);
+        assert_eq!(rows[2]["symbol"], "○");
+        let next = standby_info(&d, &rt);
+        assert_eq!(next["number"], "2");
+        assert_eq!(active_cues(&d, &rt).len(), 1);
+    }
+
+    #[test]
+    fn cue_12_kind_from_asset() {
+        assert_eq!(cue_kind_for_asset(AssetKind::Audio), Some("audio"));
+        assert_eq!(cue_kind_for_asset(AssetKind::Image), Some("media"));
+        assert_eq!(cue_kind_for_asset(AssetKind::Video), Some("media"));
+        assert_eq!(cue_kind_for_asset(AssetKind::Pptx), Some("document"));
+        assert_eq!(cue_kind_for_asset(AssetKind::Other), None);
+    }
+
+    #[test]
+    fn aud_12_13_playlist_rows_status_and_filter() {
+        let d = doc();
+        let rt = RuntimeView::default();
+        let mut view = ViewParams::default();
+        let rows = playlist_item_rows(&d, &rt, &view);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["title"], "Intro");
+        assert_eq!(rows[0]["status"], "ok");
+        assert_eq!(rows[1]["status"], "missing");
+        view.playlist_filter = "INT".into();
+        assert_eq!(playlist_item_rows(&d, &rt, &view).len(), 1);
+        assert_eq!(playlist_rows(&d, &view)[0]["current"], true);
+    }
+
+    #[test]
+    fn library_and_buses_and_inspector() {
+        let d = doc();
+        let rows = asset_rows(&d, "");
+        assert_eq!(rows[0]["group"], "audio");
+        assert_eq!(rows[0]["info"], "3:12.5");
+        assert!(asset_rows(&d, "zzz").is_empty());
+        let buses = bus_rows(&d);
+        assert_eq!(buses.last().map(|b| b["master"].clone()), Some(json!(true)));
+        assert_eq!(buses[0]["gainLabel"], "0.0");
+        let view = ViewParams {
+            selected_cue: Some(d.sequences[0].children[0].id.clone()),
+            ..Default::default()
+        };
+        let insp = inspector_cue(&d, &view);
+        assert_eq!(insp["name"], "Music");
+        assert_eq!(insp["params"][0]["key"], "asset");
+    }
+
+    #[test]
+    fn durations_format() {
+        assert_eq!(fmt_dur(None), "");
+        assert_eq!(fmt_dur(Some(TimeUs::from_millis(3_000))), "0:03.0");
+        assert_eq!(fmt_dur(Some(TimeUs::from_secs(3_725))), "1:02:05");
+    }
+}

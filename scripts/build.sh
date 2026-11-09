@@ -37,11 +37,19 @@ Some prerequisites are missing (see "What to do" above).
 
 Исправьте их или попробуйте собрать всё равно / Fix them, or try building anyway:
     scripts/build.sh --skip-bootstrap
-(текущий pre-alpha код ещё не линкуется с Qt/libmpv/PDFium /
- the current pre-alpha code does not link Qt/libmpv/PDFium yet)
+(Qt 6 обязателен для UI (sd-ui); libmpv/PDFium подгружаются во время работы /
+ Qt 6 is required for the UI (sd-ui); libmpv/PDFium are loaded at run time)
 MSG
         exit 1
     fi
+fi
+
+# cxx-qt finds Qt via QMAKE. On Apple Silicon use the native Homebrew Qt unless the user chose
+# one (an x86_64 Qt under /usr/local would not link). xtask does the same; exported here so
+# plain `cargo` calls made by this script agree.
+if [ -z "${QMAKE:-}" ] && [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ] \
+    && [ -x /opt/homebrew/opt/qt/bin/qmake6 ]; then
+    export QMAKE=/opt/homebrew/opt/qt/bin/qmake6
 fi
 
 cargo xtask build "${RELEASE[@]+"${RELEASE[@]}"}"

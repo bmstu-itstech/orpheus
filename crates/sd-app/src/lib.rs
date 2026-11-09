@@ -9,6 +9,7 @@
 //! * [`control_out::IoControlOut`] — outgoing OSC/MIDI for `control` cues.
 //! * [`diagnostics`] — logging (OBS-01) and local crash reports (OBS-03).
 //! * [`null_video::NullVideo`] — stand-in video engine for headless runs.
+//! * [`ui_services::AppServices`] — `sd_ui::UiServices` for the Qt UI (import, pages, save…).
 //! * [`offline`] — offline audio rendering of a show (`sd-cli render-audio`, §19.1).
 
 pub mod control_out;
@@ -18,5 +19,6 @@ pub mod offline;
 pub mod plugins;
 pub mod resolver;
 pub mod runtime;
+pub mod ui_services;
 
 pub use runtime::{AppRuntime, AudioMode, RuntimeOptions};

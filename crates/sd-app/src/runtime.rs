@@ -43,6 +43,9 @@ pub struct RuntimeOptions {
     pub cache_dir: Option<PathBuf>,
     /// PLG-12: start with all plugins disabled.
     pub safe_mode: bool,
+    /// Telemetry hub to use (the UI creates it first so the video engine can publish into
+    /// it); `None` = create one.
+    pub telemetry: Option<Arc<TelemetryHub>>,
 }
 
 impl Default for RuntimeOptions {
@@ -54,6 +57,7 @@ impl Default for RuntimeOptions {
             tick: Duration::from_millis(2),
             cache_dir: None,
             safe_mode: false,
+            telemetry: None,
         }
     }
 }
@@ -72,6 +76,8 @@ pub struct AppRuntime {
     surfaces: sd_io_control::SurfaceManager,
     pub plugins: Option<Arc<sd_plugin_host::PluginHost>>,
     pub registries: Arc<sd_core::registry::Registries>,
+    /// Unsaved work from a previous session exists and was *not* restored (the UI offers it).
+    pub recovery_pending: bool,
     _lock: Option<ProjectLock>,
 }
 
@@ -150,8 +156,9 @@ impl AppRuntime {
         };
         warnings.extend(loaded.warnings.iter().cloned());
 
+        let recovery_pending = info.needed() && !recovered;
         let bus = EventBus::new();
-        let telemetry = TelemetryHub::new();
+        let telemetry = opts.telemetry.clone().unwrap_or_default();
         let doc = Arc::new(loaded.document.clone());
         let resolver = ProjectResolver::new(root, MediaRoots::new(settings.media_roots.clone()));
         let cache = opts
@@ -170,7 +177,8 @@ impl AppRuntime {
             control: Box::new(IoControlOut::new()),
             plugins: Some(plugin_cues.clone()),
         };
-        let runner = ShowRunner::new(engines, Box::new(resolver), Arc::clone(&doc));
+        let mut runner = ShowRunner::new(engines, Box::new(resolver), Arc::clone(&doc));
+        runner.set_telemetry(Arc::clone(&telemetry));
 
         let mut core = Core::new(loaded.document.clone(), bus);
         core.set_read_only(loaded.read_only);
@@ -237,6 +245,7 @@ impl AppRuntime {
             surfaces: sd_io_control::SurfaceManager::new(),
             plugins: plugin_host,
             registries,
+            recovery_pending,
             _lock: Some(lock),
         })
     }
@@ -249,6 +258,20 @@ impl AppRuntime {
         self.journal.reset(&report.fingerprint)?;
         self.core.with_core(|c| c.mark_saved());
         Ok(report)
+    }
+
+    /// NFR-06: restore unsaved work found at open time (the UI asks first). Replaces the open
+    /// document (undo history is cleared) and marks it dirty so it gets saved.
+    pub fn recover_now(&mut self) -> Result<Vec<String>> {
+        let r = sd_storage::recover(&self.root, &LoadOptions::new())?;
+        let doc = r.project.document;
+        self.files = r.project.files;
+        self.core.with_core(move |c| {
+            c.replace_document(doc);
+            c.mark_dirty();
+        });
+        self.recovery_pending = false;
+        Ok(r.warnings)
     }
 
     /// Start control surfaces (CTL-02/03: off by default, loopback only unless configured).

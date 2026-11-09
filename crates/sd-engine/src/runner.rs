@@ -108,6 +108,8 @@ pub struct ShowRunner {
     pub(crate) last_nav: Option<(String, TimeUs)>,
     pub(crate) out: Vec<Event>,
     log: Vec<LogEntry>,
+    /// Optional telemetry sink for player positions (UI progress bars, ARC-14).
+    telemetry: Option<(std::sync::Arc<sd_core::telemetry::TelemetryHub>, TimeUs)>,
 }
 
 impl std::fmt::Debug for ShowRunner {
@@ -140,6 +142,7 @@ impl ShowRunner {
             last_nav: None,
             out: Vec::new(),
             log: Vec::new(),
+            telemetry: None,
         };
         r.sync_document(&[DocChange::All]);
         r
@@ -185,6 +188,41 @@ impl ShowRunner {
     }
     pub fn audio(&self) -> &dyn AudioEngine {
         &*self.e.audio
+    }
+
+    /// Publish player positions into `hub` (slot `player.<id>`, ≈ 20 Hz) for UIs and remotes:
+    /// `{"state", "item", "position_us", "duration_us", "stop_after_current"}`.
+    pub fn set_telemetry(&mut self, hub: std::sync::Arc<sd_core::telemetry::TelemetryHub>) {
+        self.telemetry = Some((hub, TimeUs::ZERO));
+    }
+
+    fn publish_player_telemetry(&mut self) {
+        let now = self.e.audio.clock();
+        let Some((hub, last)) = self.telemetry.as_mut() else {
+            return;
+        };
+        if now.saturating_sub(*last) < TimeUs::from_millis(50) {
+            return;
+        }
+        *last = now;
+        for (id, p) in &self.players {
+            let voice = p.current_voice();
+            let pos = voice.and_then(|v| self.e.audio.position(v));
+            let dur = voice.and_then(|v| self.e.audio.duration(v));
+            let state = match p.state() {
+                crate::player::PlayState::Stopped => "stopped",
+                crate::player::PlayState::Playing => "playing",
+                crate::player::PlayState::Paused => "paused",
+            };
+            hub.slot(&format!("player.{}", id.as_str()))
+                .set(serde_json::json!({
+                    "state": state,
+                    "item": p.current_item().map(|i| i.as_str().to_owned()),
+                    "position_us": pos.map(TimeUs::as_micros),
+                    "duration_us": dur.map(TimeUs::as_micros),
+                    "stop_after_current": p.stop_after_current(),
+                }));
+        }
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
@@ -962,8 +1000,12 @@ impl ShowRunner {
                     self.slot_finished(&slot);
                 }
                 VideoEvent::Output {
-                    status, message, ..
+                    output,
+                    status,
+                    message,
                 } => {
+                    // UI status indicators (SAFE-03) follow the window owner's reports.
+                    self.emit(RuntimeEvent::OutputStatus { output, status });
                     let level = if status == sd_model::event::DeviceStatus::Ok {
                         AlertLevel::Info
                     } else {
@@ -1150,6 +1192,7 @@ impl RuntimeHandler for ShowRunner {
             self.player_outcomes(outcomes);
         }
         self.process_engine_events();
+        self.publish_player_telemetry();
         std::mem::take(&mut self.out)
     }
 }
