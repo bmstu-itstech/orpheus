@@ -29,6 +29,10 @@ pub trait RuntimeHandler: Send {
 /// Observes successful edits — used for the command journal (DAT-07, NFR-06).
 pub trait EditObserver: Send {
     fn edit_applied(&mut self, cmd: &Command);
+    /// An undo group started (e.g. a fader drag) — journal it so replay groups the same way.
+    fn group_begun(&mut self, _label: &str) {}
+    /// The current undo group ended.
+    fn group_ended(&mut self) {}
 }
 
 pub struct Core {
@@ -125,9 +129,15 @@ impl Core {
     /// Start/stop merging edits into one undo record (e.g. while dragging a fader).
     pub fn begin_undo_group(&mut self, label: &str) {
         self.undo.begin_group(label);
+        if let Some(o) = self.observer.as_mut() {
+            o.group_begun(label);
+        }
     }
     pub fn end_undo_group(&mut self) {
         self.undo.end_group();
+        if let Some(o) = self.observer.as_mut() {
+            o.group_ended();
+        }
     }
 
     /// Replace the whole document (open / recover). Clears undo history.

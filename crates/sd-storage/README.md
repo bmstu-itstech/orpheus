@@ -51,7 +51,7 @@ lock::ProjectLock::{acquire, acquire_force, read}
 1. `detect_recovery(root)` → if `needed()`, ask the user; `recover()` or `discard_recovery()`.
 2. `load_project` → `Core::new(doc)`; `core.set_read_only(loaded.read_only)`.
 3. `let j = JournalWriter::start(root, &loaded.fingerprint)`; `core.set_observer(Box::new(j.clone()))`.
-   Use `autosave::begin/end_undo_group` instead of the bare `Core` methods so replay matches.
+   Undo groups are journaled automatically (`EditObserver::group_begun/ended`).
 4. Every ~1 s: `autosaver.tick(core.document(), core.is_dirty())`.
 5. Save: `let r = save_project(...)`; `j.reset(&r.fingerprint)`; `core.mark_saved()`.
 

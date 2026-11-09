@@ -221,18 +221,23 @@ impl EditObserver for JournalWriter {
     fn edit_applied(&mut self, cmd: &Command) {
         self.append_json(cmd);
     }
+    fn group_begun(&mut self, label: &str) {
+        self.group_begin(label);
+    }
+    fn group_ended(&mut self) {
+        self.group_end();
+    }
 }
 
-/// Wraps a [`Core`] so undo groups are journaled too.
-pub fn begin_undo_group(core: &mut Core, journal: &JournalWriter, label: &str) {
-    journal.group_begin(label);
+/// Kept for compatibility: `Core` now notifies the journal about undo groups itself, so
+/// calling the `Core` methods directly is enough.
+pub fn begin_undo_group(core: &mut Core, _journal: &JournalWriter, label: &str) {
     core.begin_undo_group(label);
 }
 
 /// See [`begin_undo_group`].
-pub fn end_undo_group(core: &mut Core, journal: &JournalWriter) {
+pub fn end_undo_group(core: &mut Core, _journal: &JournalWriter) {
     core.end_undo_group();
-    journal.group_end();
 }
 
 // ───────────────────────────── autosave ─────────────────────────────
