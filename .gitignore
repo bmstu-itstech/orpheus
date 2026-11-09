@@ -1,0 +1,9 @@
+/target
+**/*.rs.bk
+.DS_Store
+*.sdshow/.autosave/
+*.sdshow/.cache/
+*.sdshow/.runtime.json
+*.sdshow/.lock
+/third_party/
+/dist/

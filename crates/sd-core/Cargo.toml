@@ -1,0 +1,22 @@
+[package]
+name = "sd-core"
+description = "Orpheus core: command bus, document store, undo/redo, snapshots, registries, jobs, engine interfaces."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+sd-model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+arc-swap.workspace = true
+crossbeam-channel.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

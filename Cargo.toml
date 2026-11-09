@@ -1,0 +1,54 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0-dev"
+edition = "2024"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/orpheus-show/orpheus"
+authors = ["Orpheus contributors"]
+
+[workspace.dependencies]
+# internal
+sd-model = { path = "crates/sd-model" }
+sd-core = { path = "crates/sd-core" }
+sd-storage = { path = "crates/sd-storage" }
+sd-engine = { path = "crates/sd-engine" }
+sd-audio = { path = "crates/sd-audio" }
+sd-video = { path = "crates/sd-video" }
+sd-docs = { path = "crates/sd-docs" }
+sd-io-control = { path = "crates/sd-io-control" }
+sd-plugin-api = { path = "crates/sd-plugin-api" }
+sd-plugin-host = { path = "crates/sd-plugin-host" }
+sd-ui = { path = "crates/sd-ui" }
+
+# external (each one is justified in docs/adr/0002-initial-dependencies.md)
+serde = { version = "1.0.228", features = ["derive", "rc"] }
+serde_json = "1.0.145"
+schemars = "1.2"
+uuid = { version = "1.18", features = ["v7", "serde"] }
+thiserror = "2.0"
+anyhow = "1.0"
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.20", features = ["env-filter"] }
+proptest = "1.7"
+arc-swap = "1.7"
+crossbeam-channel = "0.5.15"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "warn"
+dbg_macro = "deny"
+todo = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
