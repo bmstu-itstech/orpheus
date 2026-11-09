@@ -26,6 +26,8 @@ pub struct EngineSet {
     pub video: Box<dyn VideoEngine>,
     pub docs: Box<dyn DocumentEngine>,
     pub control: Box<dyn ControlOut>,
+    /// Plugin-provided cue kinds (M7); `None` = plugins disabled.
+    pub plugins: Option<std::sync::Arc<dyn sd_core::engines::PluginCueEngine>>,
 }
 
 impl std::fmt::Debug for EngineSet {
@@ -55,6 +57,8 @@ pub(crate) struct CueRun {
     /// Group children still running (start-all) or remaining (sequential).
     pub pending_children: Vec<CueId>,
     pub parent: Option<CueId>,
+    /// Executed by a plugin (PLG-23).
+    pub plugin: bool,
 }
 
 /// Document state per layer slot (DOC-16/17).
@@ -502,6 +506,11 @@ impl ShowRunner {
         for v in &run.voices {
             self.e.audio.stop(*v, fade);
         }
+        if run.plugin {
+            if let Some(p) = &self.e.plugins {
+                p.stop(id);
+            }
+        }
         for s in &run.slots {
             if self.slot_owner.get(s) == Some(id) {
                 let t = if fade.duration > TimeUs::ZERO {
@@ -585,6 +594,11 @@ impl ShowRunner {
             for s in &r.slots {
                 self.e.video.pause(s);
             }
+            if r.plugin {
+                if let Some(p) = &self.e.plugins {
+                    p.pause(&id);
+                }
+            }
             self.set_state(&id, CueState::Paused);
         }
         let ids: Vec<_> = self.players.keys().cloned().collect();
@@ -617,6 +631,11 @@ impl ShowRunner {
             }
             for s in &r.slots {
                 self.e.video.resume(s);
+            }
+            if r.plugin {
+                if let Some(p) = &self.e.plugins {
+                    p.resume(&id);
+                }
             }
             self.set_state(&id, CueState::Running);
         }
@@ -793,6 +812,11 @@ impl ShowRunner {
                     for s in &r.slots {
                         self.e.video.pause(s);
                     }
+                    if r.plugin {
+                        if let Some(p) = &self.e.plugins {
+                            p.pause(&c.id);
+                        }
+                    }
                     self.set_state(&c.id, CueState::Paused);
                 }
             }
@@ -811,6 +835,11 @@ impl ShowRunner {
                     }
                     for s in &r.slots {
                         self.e.video.resume(s);
+                    }
+                    if r.plugin {
+                        if let Some(p) = &self.e.plugins {
+                            p.resume(&c.id);
+                        }
                     }
                     self.set_state(&c.id, CueState::Running);
                 }
@@ -948,6 +977,28 @@ impl ShowRunner {
                     );
                 }
                 VideoEvent::Prepared { .. } | VideoEvent::DroppedFrames { .. } => {}
+            }
+        }
+        let plugin_events = self
+            .e
+            .plugins
+            .as_ref()
+            .map(|p| p.poll())
+            .unwrap_or_default();
+        for ev in plugin_events {
+            use sd_core::engines::PluginCueEvent as P;
+            match ev {
+                P::Finished(id) => self.finish_cue(&id, CueState::Finished),
+                P::Failed(id, reason) => {
+                    self.alert(
+                        AlertLevel::Error,
+                        "cue.failed",
+                        format!("plugin cue failed: {reason}"),
+                        "See the plugin log in the Plugins window.",
+                    );
+                    self.finish_cue(&id, CueState::Failed);
+                }
+                P::Running(_) | P::Progress(..) => {}
             }
         }
         for ev in self.e.docs.poll() {

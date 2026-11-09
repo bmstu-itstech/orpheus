@@ -111,6 +111,7 @@ pub fn render_audio(root: &Path, out: &Path, seconds: f64) -> Result<RenderRepor
         video: Box::new(NullVideo::default()),
         docs: Box::new(docs),
         control: Box::new(NoControl),
+        plugins: None,
     };
     let resolver = ProjectResolver::new(root, sd_storage::MediaRoots::default());
     let mut runner = ShowRunner::new(engines, Box::new(resolver), Arc::clone(&doc));

@@ -41,6 +41,8 @@ pub struct RuntimeOptions {
     pub tick: Duration,
     /// Directory for `.cache/` style data (default: `<project>/.cache`).
     pub cache_dir: Option<PathBuf>,
+    /// PLG-12: start with all plugins disabled.
+    pub safe_mode: bool,
 }
 
 impl Default for RuntimeOptions {
@@ -51,6 +53,7 @@ impl Default for RuntimeOptions {
             force_lock: false,
             tick: Duration::from_millis(2),
             cache_dir: None,
+            safe_mode: false,
         }
     }
 }
@@ -67,6 +70,8 @@ pub struct AppRuntime {
     stop: Arc<AtomicBool>,
     autosave_thread: Option<JoinHandle<()>>,
     surfaces: sd_io_control::SurfaceManager,
+    pub plugins: Option<Arc<sd_plugin_host::PluginHost>>,
+    pub registries: Arc<sd_core::registry::Registries>,
     _lock: Option<ProjectLock>,
 }
 
@@ -157,11 +162,13 @@ impl AppRuntime {
         docs_cfg.soffice_path = settings.libreoffice_path.clone();
         let docs =
             sd_docs::DocsEngine::new(docs_cfg).context("cannot start the document engine")?;
+        let plugin_cues = crate::plugins::PluginCues::new();
         let engines = EngineSet {
             audio: build_audio(opts.audio, &settings, &telemetry, &mut warnings)?,
             video,
             docs: Box::new(docs),
             control: Box::new(IoControlOut::new()),
+            plugins: Some(plugin_cues.clone()),
         };
         let runner = ShowRunner::new(engines, Box::new(resolver), Arc::clone(&doc));
 
@@ -176,6 +183,45 @@ impl AppRuntime {
             handle.with_core(|c| c.mark_dirty());
         }
 
+        // M7: plugin host (after the core thread exists — it submits commands through it).
+        let registries = Arc::new(sd_core::registry::Registries::with_builtins());
+        let mut host_cfg = sd_plugin_host::HostConfig::new(cache.join("plugins"));
+        host_cfg.user_dirs = settings.plugin_dirs.clone();
+        host_cfg.safe_mode = opts.safe_mode;
+        host_cfg.host_version = env!("CARGO_PKG_VERSION").to_owned();
+        let plugin_host = match sd_plugin_host::PluginHost::new(
+            host_cfg,
+            Arc::new(handle.clone()),
+            Arc::clone(&registries),
+        ) {
+            Ok(h) => {
+                let h = Arc::new(h);
+                let statuses = h.load_project(&handle.snapshot(), Some(root));
+                plugin_cues.attach(Arc::clone(&h));
+                // Script plugins register their cue kinds asynchronously: give them a moment,
+                // then let the runner re-arm upcoming cues.
+                for st in &statuses {
+                    h.wait_for(&st.id, Duration::from_secs(3), |s| {
+                        !matches!(s, sd_plugin_host::PluginState::Loading)
+                    });
+                    if let Some(s) = h.state(&st.id) {
+                        tracing::info!(plugin = %st.id, state = ?s, "plugin");
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(if statuses.is_empty() {
+                    0
+                } else {
+                    100
+                }));
+                handle.with_core(|c| c.refresh_runtime());
+                Some(h)
+            }
+            Err(e) => {
+                warnings.push(format!("plugin host unavailable: {e}"));
+                None
+            }
+        };
+
         let stop = Arc::new(AtomicBool::new(false));
         let autosave_thread = Some(spawn_autosave(root, handle.clone(), Arc::clone(&stop)));
         Ok(Self {
@@ -189,6 +235,8 @@ impl AppRuntime {
             stop,
             autosave_thread,
             surfaces: sd_io_control::SurfaceManager::new(),
+            plugins: plugin_host,
+            registries,
             _lock: Some(lock),
         })
     }
@@ -262,6 +310,9 @@ impl AppRuntime {
 
     pub fn shutdown(mut self) {
         self.surfaces.stop_all();
+        if let Some(p) = &self.plugins {
+            p.shutdown();
+        }
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.autosave_thread.take() {
             let _ = t.join();
@@ -369,6 +420,96 @@ mod tests {
                 ..
             })
         )));
+        rt.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod plugin_tests {
+    use super::*;
+    use sd_model::entities::PluginRef;
+    use sd_model::{Command, CommandPayload};
+
+    /// End to end: the hello-lua example plugin is installed into the project, approved,
+    /// and its `demo.say` cue runs through GO and finishes (PLG-10/01/23).
+    #[test]
+    fn plg_23_project_local_lua_plugin_cue_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("P.sdshow");
+        let mut loaded = sd_storage::create_project(&root, "P").unwrap();
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/examples/hello-lua");
+        let dst = root.join("plugins/hello-lua");
+        std::fs::create_dir_all(dst.join("schemas")).unwrap();
+        for f in ["plugin.toml", "main.luau", "schemas/demo-say.json"] {
+            std::fs::copy(src.join(f), dst.join(f)).unwrap();
+        }
+        let manifest = std::fs::read_to_string(dst.join("plugin.toml")).unwrap();
+        let id = manifest
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("id"))
+            .and_then(|r| r.split('"').nth(1))
+            .unwrap()
+            .to_owned();
+        let caps: Vec<String> = manifest
+            .lines()
+            .skip_while(|l| !l.trim().starts_with("[capabilities]"))
+            .skip(1)
+            .take_while(|l| !l.trim().starts_with('['))
+            .filter_map(|l| {
+                l.split('=')
+                    .next()
+                    .map(|k| k.trim().trim_matches('"').to_owned())
+            })
+            .filter(|k| !k.is_empty() && !k.starts_with('#'))
+            .collect();
+        let doc = &mut loaded.document;
+        Arc::make_mut(&mut doc.project).plugins.push(PluginRef {
+            id: id.clone(),
+            version_req: "*".into(),
+            enabled: true,
+            config: serde_json::Value::Null,
+            granted: caps,
+            extra: Default::default(),
+        });
+        let cue = sd_model::cue::Cue::new("demo.say", "say")
+            .with_number("1")
+            .with_params(serde_json::json!({"text": "hello from test"}));
+        Arc::make_mut(&mut doc.sequences[0])
+            .children
+            .push(cue.clone());
+        sd_storage::save_project(&root, doc, &mut loaded.files, &Default::default()).unwrap();
+
+        let rt = AppRuntime::open(
+            &root,
+            RuntimeOptions {
+                audio: AudioMode::Null,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let host = rt.plugins.clone().unwrap();
+        let st = host.statuses();
+        assert!(st.iter().any(|s| s.id == id), "plugin discovered: {st:?}");
+        let events = rt.core.subscribe();
+        rt.core.request(Command::ui(CommandPayload::Go)).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut finished = false;
+        while std::time::Instant::now() < deadline && !finished {
+            if let Ok(ev) = events.recv_timeout(Duration::from_millis(100)) {
+                if let sd_model::Event::RuntimeChanged(sd_model::RuntimeEvent::CueState {
+                    cue: c,
+                    state,
+                }) = &*ev
+                {
+                    finished = *c == cue.id && *state == sd_model::CueState::Finished;
+                }
+            }
+        }
+        assert!(
+            finished,
+            "plugin cue should finish; statuses: {:?}",
+            host.statuses()
+        );
         rt.shutdown();
     }
 }

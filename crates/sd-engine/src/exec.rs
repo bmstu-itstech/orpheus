@@ -139,6 +139,12 @@ impl ShowRunner {
                 Ok(())
             }
             k if self.is_builtin(k) => Ok(()),
+            k if self.e.plugins.as_ref().is_some_and(|p| p.handles(k)) => match &self.e.plugins {
+                Some(p) => p
+                    .arm(&cue.id, k, &cue.params)
+                    .map_err(|e| CommandError::invalid(e.to_string())),
+                None => Ok(()),
+            },
             other => Err(CommandError::new(
                 ErrorCode::Unsupported,
                 format!("cue kind `{other}` is not available (plugin missing?)"),
@@ -199,6 +205,7 @@ impl ShowRunner {
                 Ok(false)
             }
             kinds::MEMO => Ok(true),
+            k if self.e.plugins.as_ref().is_some_and(|p| p.handles(k)) => self.exec_plugin(cue),
             other => Err(CommandError::new(
                 ErrorCode::Unsupported,
                 format!("cue kind `{other}` is not available (plugin missing?)"),
@@ -219,6 +226,24 @@ impl ShowRunner {
                 self.finish_cue(&cue.id, CueState::Broken);
             }
         }
+    }
+
+    fn exec_plugin(&mut self, cue: &Cue) -> Result<bool, CommandError> {
+        let Some(p) = self.e.plugins.clone() else {
+            return Err(CommandError::unavailable("plugins are disabled"));
+        };
+        p.start(&cue.id, &cue.kind, &cue.params, None)
+            .map_err(|e| {
+                CommandError::new(
+                    ErrorCode::Unsupported,
+                    e.to_string(),
+                    "Install / enable / approve the plugin; the cue was skipped.",
+                )
+            })?;
+        if let Some(r) = self.runs.get_mut(&cue.id) {
+            r.plugin = true;
+        }
+        Ok(false)
     }
 
     /// Returns `Ok(true)` if the cue finished immediately.

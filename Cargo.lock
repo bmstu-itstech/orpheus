@@ -2302,6 +2302,8 @@ dependencies = [
  "sd-engine",
  "sd-io-control",
  "sd-model",
+ "sd-plugin-api",
+ "sd-plugin-host",
  "sd-storage",
  "serde_json",
  "tempfile",

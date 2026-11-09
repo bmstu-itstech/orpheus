@@ -15,6 +15,7 @@ pub mod control_out;
 pub mod diagnostics;
 pub mod null_video;
 pub mod offline;
+pub mod plugins;
 pub mod resolver;
 pub mod runtime;
 

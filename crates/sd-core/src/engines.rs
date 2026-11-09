@@ -349,3 +349,37 @@ pub trait DocumentEngine: Send {
     fn prefetch(&mut self, asset: &AssetId, pages: &[u32], max_w: u32, max_h: u32);
     fn poll(&mut self) -> Vec<DocEvent>;
 }
+
+// ───────────────────────────── Plugin cues ─────────────────────────────
+
+/// Asynchronous state of a plugin-provided cue (PLG-23).
+#[derive(Debug, Clone, PartialEq)]
+pub enum PluginCueEvent {
+    Running(sd_model::ids::CueId),
+    Finished(sd_model::ids::CueId),
+    Failed(sd_model::ids::CueId, String),
+    Progress(sd_model::ids::CueId, f32),
+}
+
+/// Executes cues of kinds contributed by plugins (§15.6). Implemented in the app by an
+/// adapter over `sd-plugin-host`. All calls are non-blocking.
+pub trait PluginCueEngine: Send + Sync {
+    fn handles(&self, kind: &str) -> bool;
+    fn arm(
+        &self,
+        cue: &sd_model::ids::CueId,
+        kind: &str,
+        params: &serde_json::Value,
+    ) -> Result<(), EngineError>;
+    fn start(
+        &self,
+        cue: &sd_model::ids::CueId,
+        kind: &str,
+        params: &serde_json::Value,
+        at: Option<TimeUs>,
+    ) -> Result<(), EngineError>;
+    fn stop(&self, cue: &sd_model::ids::CueId);
+    fn pause(&self, cue: &sd_model::ids::CueId);
+    fn resume(&self, cue: &sd_model::ids::CueId);
+    fn poll(&self) -> Vec<PluginCueEvent>;
+}

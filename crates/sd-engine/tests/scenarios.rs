@@ -67,6 +67,7 @@ impl Rig {
             video: Box::new(FakeVideo::new(clock.clone(), calls.clone())),
             docs: Box::new(FakeDocs::new(calls.clone(), 5)),
             control: Box::new(NoControl),
+            plugins: None,
         };
         let doc = Arc::new(doc);
         let runner = ShowRunner::new(engines, Box::new(resolver), Arc::clone(&doc));
@@ -735,4 +736,87 @@ fn run_08_show_log_records_source() {
     let mut r = Rig::new(|d| push(d, vec![audio_cue("1", "a1.wav")]));
     r.src(CommandSource::Osc, C::Go).unwrap();
     assert!(r.runner.show_log()[0].source == "osc" && r.runner.show_log()[0].what.contains("GO 1"));
+}
+
+/// Fake plugin engine: cue kind `demo.say` finishes when told to.
+#[derive(Default)]
+struct FakePlugins {
+    started: std::sync::Mutex<Vec<sd_model::ids::CueId>>,
+    pending: std::sync::Mutex<Vec<sd_core::engines::PluginCueEvent>>,
+}
+
+impl sd_core::engines::PluginCueEngine for FakePlugins {
+    fn handles(&self, kind: &str) -> bool {
+        kind == "demo.say"
+    }
+    fn arm(
+        &self,
+        _c: &sd_model::ids::CueId,
+        _k: &str,
+        _p: &serde_json::Value,
+    ) -> Result<(), sd_core::engines::EngineError> {
+        Ok(())
+    }
+    fn start(
+        &self,
+        c: &sd_model::ids::CueId,
+        _k: &str,
+        _p: &serde_json::Value,
+        _at: Option<TimeUs>,
+    ) -> Result<(), sd_core::engines::EngineError> {
+        self.started.lock().unwrap().push(c.clone());
+        self.pending
+            .lock()
+            .unwrap()
+            .push(sd_core::engines::PluginCueEvent::Finished(c.clone()));
+        Ok(())
+    }
+    fn stop(&self, _c: &sd_model::ids::CueId) {}
+    fn pause(&self, _c: &sd_model::ids::CueId) {}
+    fn resume(&self, _c: &sd_model::ids::CueId) {}
+    fn poll(&self) -> Vec<sd_core::engines::PluginCueEvent> {
+        std::mem::take(&mut *self.pending.lock().unwrap())
+    }
+}
+
+#[test]
+fn plg_23_plugin_cue_runs_and_finishes_auto_follow_continues() {
+    let mut doc = Document::new_default("P", "2026-01-01T00:00:00Z", "0");
+    let mut say = Cue::new("demo.say", "say")
+        .with_number("1")
+        .with_params(json!({"text":"hi"}));
+    say.continue_mode = ContinueMode::AutoFollow;
+    let memo = Cue::new(kinds::MEMO, "after").with_number("2");
+    Arc::make_mut(&mut doc.sequences[0])
+        .children
+        .extend([say, memo]);
+    let doc = Arc::new(doc);
+    let clock = ManualClock::new();
+    let calls: CallLog = Arc::default();
+    let plugins = Arc::new(FakePlugins::default());
+    let engines = EngineSet {
+        audio: Box::new(FakeAudio::new(clock.clone(), calls.clone())),
+        video: Box::new(FakeVideo::new(clock.clone(), calls.clone())),
+        docs: Box::new(FakeDocs::new(calls.clone(), 1)),
+        control: Box::new(NoControl),
+        plugins: Some(plugins.clone()),
+    };
+    let mut runner = ShowRunner::new(engines, Box::new(FakeResolver::default()), Arc::clone(&doc));
+    let say_id = doc.sequences[0].children[0].id.clone();
+    let memo_id = doc.sequences[0].children[1].id.clone();
+    runner
+        .handle(&Command::new(CommandSource::Ui, C::Go), &doc)
+        .unwrap();
+    assert_eq!(runner.cue_state(&say_id), CueState::Running);
+    assert_eq!(plugins.started.lock().unwrap().len(), 1);
+    clock.advance(TimeUs::from_millis(5));
+    runner.tick(&doc);
+    clock.advance(TimeUs::from_millis(5));
+    runner.tick(&doc);
+    assert_eq!(runner.cue_state(&say_id), CueState::Finished);
+    assert_eq!(
+        runner.cue_state(&memo_id),
+        CueState::Finished,
+        "auto-follow after plugin cue"
+    );
 }

@@ -237,6 +237,14 @@ impl Core {
         }
     }
 
+    /// Ask the runtime to re-sync with the document (e.g. after plugins registered new cue
+    /// kinds, so upcoming cues are re-armed).
+    pub fn refresh_runtime(&mut self) {
+        if let Some(rt) = self.runtime.as_mut() {
+            rt.document_changed(&self.doc, &[DocChange::All]);
+        }
+    }
+
     /// Periodic tick forwarded to the runtime handler.
     pub fn tick(&mut self) {
         if let Some(rt) = self.runtime.as_mut() {
