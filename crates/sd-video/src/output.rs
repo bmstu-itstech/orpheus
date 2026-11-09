@@ -7,7 +7,7 @@ use std::sync::{Arc, RwLock};
 use sd_core::engines::RgbaImage;
 use sd_model::TimeUs;
 use sd_model::entities::{OutputKind, Outputs, Screen, ScreenMapping};
-use sd_model::ids::{OutputId, ScreenId};
+use sd_model::ids::OutputId;
 
 use crate::compositor::Compositor;
 use crate::plan::{is_identity_output, output_plan};
