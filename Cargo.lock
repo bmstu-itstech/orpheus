@@ -2521,7 +2521,7 @@ checksum = "d68f2ec51b097e4c1a75b681a8bec621909b5e91f15bb7b840c4f2f7b01148b2"
 
 [[package]]
 name = "sd-app"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2546,7 +2546,7 @@ dependencies = [
 
 [[package]]
 name = "sd-audio"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "cpal",
  "crossbeam-channel",
@@ -2562,7 +2562,7 @@ dependencies = [
 
 [[package]]
 name = "sd-cli"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2576,7 +2576,7 @@ dependencies = [
 
 [[package]]
 name = "sd-core"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "arc-swap",
  "crossbeam-channel",
@@ -2590,7 +2590,7 @@ dependencies = [
 
 [[package]]
 name = "sd-docs"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "pdfium-render",
@@ -2609,7 +2609,7 @@ dependencies = [
 
 [[package]]
 name = "sd-engine"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "proptest",
  "sd-core",
@@ -2622,7 +2622,7 @@ dependencies = [
 
 [[package]]
 name = "sd-io-control"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "arc-swap",
  "axum",
@@ -2645,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "sd-model"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "proptest",
  "schemars",
@@ -2657,7 +2657,7 @@ dependencies = [
 
 [[package]]
 name = "sd-plugin-api"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "proptest",
  "schemars",
@@ -2671,7 +2671,7 @@ dependencies = [
 
 [[package]]
 name = "sd-plugin-host"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "mlua",
@@ -2689,7 +2689,7 @@ dependencies = [
 
 [[package]]
 name = "sd-storage"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "directories",
  "sd-core",
@@ -2705,7 +2705,7 @@ dependencies = [
 
 [[package]]
 name = "sd-ui"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "arc-swap",
  "crossbeam-channel",
@@ -2722,7 +2722,7 @@ dependencies = [
 
 [[package]]
 name = "sd-video"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "font8x8",
