@@ -21,8 +21,18 @@ Item {
     function openProject() { openDialog.open() }
     function openDemo() { ps.guard(s => Backend.openDemo(s)) }
     function openRecent(path) { ps.guard(s => Backend.openProject(path, s)) }
+    function createAt(url) { ps.guard(s => Backend.createProject(url, s)) }
+    function openAt(url) { ps.guard(s => Backend.openProject(url, s)) }
 
-    Component.onCompleted: Backend.shellRequest("projectsFolder", "")
+    Component.onCompleted: {
+        Backend.shellRequest("projectsFolder", "")
+        // Diagnostics (ORPHEUS_UI_TEST): drive New/Open exactly as the dialogs' onAccepted do.
+        const t = Backend.option("uiTest")
+        const here = Backend.option("project")
+        if (t !== "" && here.indexOf(t.substring(t.indexOf(":") + 1)) === 0) { Backend.log("uiTest: now on " + here); return }
+        if (t.indexOf("new:") === 0) Qt.callLater(() => ps.createAt("file://" + encodeURI(t.substring(4))))
+        else if (t.indexOf("open:") === 0) Qt.callLater(() => ps.openAt("file://" + encodeURI(t.substring(5))))
+    }
     Connections {
         target: Backend
         function onReply(kind, json) { if (kind === "projectsFolder") ps.folder = JSON.parse(json) || "" }
@@ -33,13 +43,13 @@ Item {
         title: qsTr("New project")
         fileMode: FileDialog.SaveFile
         currentFolder: ps.folder !== "" ? "file://" + ps.folder : ""
-        onAccepted: { const u = selectedFile.toString(); ps.guard(s => Backend.createProject(u, s)) }
+        onAccepted: ps.createAt(selectedFile.toString())
     }
     FolderDialog {
         id: openDialog
         title: qsTr("Open project (the .sdshow folder)")
         currentFolder: ps.folder !== "" ? "file://" + ps.folder : ""
-        onAccepted: { const u = selectedFolder.toString(); ps.guard(s => Backend.openProject(u, s)) }
+        onAccepted: ps.openAt(selectedFolder.toString())
     }
     Sheet {
         id: ask

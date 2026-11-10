@@ -44,12 +44,13 @@ C.ApplicationWindow {
     Connections {
         target: Backend
         function onReply(kind, json) {
+            if (kind === "projectChosen") { Qt.exit(0); return }   // sd-app opens the chosen project
             const v = JSON.parse(json)
             if (kind === "settings" && v) win.settings = v
             else if (kind === "audioDevices") win.devices = v || []
             else if (kind === "testTone") win.toneState = v && v.ok ? "done" : (v ? v.error : "error")
             else if (kind === "libreoffice") win.office = v
-            else if (kind === "projectChosen") Qt.exit(0)
+
         }
         // Errors (e.g. "not an Orpheus project") arrive as toasts.
         function onToast(level, message, hint) { if (level === "error") { errorText.text = message; errorText.visible = true } }

@@ -752,6 +752,9 @@ impl qobject::Backend {
             "language" => crate::i18n::current().to_owned(),
             // Diagnostics: log output-window display rates (frame transport measurements).
             "fpsLog" => std::env::var("ORPHEUS_FPS_LOG").unwrap_or_default(),
+            // Diagnostics: scripted File → New/Open without the native dialog
+            // (`new:<path>` / `open:<path>`), used to test project switching end to end.
+            "uiTest" => std::env::var("ORPHEUS_UI_TEST").unwrap_or_default(),
             _ => String::new(),
         };
         QString::from(&v)
@@ -816,7 +819,8 @@ impl qobject::Backend {
                     Ok(path) => {
                         context::request_project(path.clone());
                         if let Some(qt) = &qt {
-                            let p = path.display().to_string();
+                            // `reply` payloads are JSON (QML parses every one of them).
+                            let p = Value::String(path.display().to_string()).to_string();
                             let _ = qt.queue(move |b| {
                                 b.reply(QString::from("projectChosen"), QString::from(&p))
                             });
@@ -948,7 +952,8 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+            let hex = std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("");
+            if let Ok(v) = u8::from_str_radix(hex, 16) {
                 out.push(v);
                 i += 3;
                 continue;
@@ -969,6 +974,7 @@ mod tests {
     fn ui_11_file_urls_are_decoded() {
         assert_eq!(percent_decode("/a%20b/%D0%BF.wav"), "/a b/п.wav");
         assert_eq!(percent_decode("/plain%"), "/plain%");
+        assert_eq!(percent_decode("/100%дом"), "/100%дом"); // no panic on non-ASCII after %
         assert_eq!(
             path_from_url("file:///Users/a/My%20Show.sdshow"),
             PathBuf::from("/Users/a/My Show.sdshow")

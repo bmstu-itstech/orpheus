@@ -334,8 +334,8 @@ C.ApplicationWindow {
     Connections {
         target: Backend
         function onReply(kind, json) {
+            if (kind === "projectChosen") { Qt.exit(0); return }   // sd-app opens the chosen project
             const v = JSON.parse(json)
-            if (kind === "projectChosen") Qt.exit(0)     // sd-app opens it (File → New/Open/Recent)
             if (kind === "recent") win.recent = (v || []).filter(r => r.exists && r.path !== Backend.option("project"))
             if (kind === "recovery" && v) recovery.open()
             if (kind === "warnings" && v) {

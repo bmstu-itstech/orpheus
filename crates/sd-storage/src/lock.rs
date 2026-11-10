@@ -4,8 +4,8 @@
 //! `create_new` (atomic "exists?" check). It is removed when the [`ProjectLock`] is dropped. A
 //! stale lock (crashed instance) is reported as [`StorageError::Locked`] with the owner, and
 //! the UI offers "open as copy" ([`crate::project::copy_project`]) or "break lock"
-//! ([`ProjectLock::acquire_force`]). Liveness of the owner pid is not checked (needs
-//! platform code; TODO under `platform/*`).
+//! ([`ProjectLock::acquire_force`]). A lock left by a process that no longer exists on this
+//! machine (crash, kill) is detected and taken over automatically ([`LockInfo::is_stale`]).
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -43,11 +43,57 @@ impl LockInfo {
     }
 }
 
+impl LockInfo {
+    /// The lock was written on this machine by a process that is no longer running.
+    /// Locks from other hosts (shared/network folders) are never considered stale.
+    pub fn is_stale(&self) -> bool {
+        // "unknown-host": written by early dev builds that could not read the host name.
+        (self.host == hostname() || self.host == "unknown-host")
+            && self.pid != std::process::id() && !pid_alive(self.pid)
+    }
+}
+
 fn hostname() -> String {
-    ["HOSTNAME", "COMPUTERNAME", "HOST"]
-        .iter()
-        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
-        .unwrap_or_else(|| "unknown-host".to_owned())
+    static HOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    HOST.get_or_init(|| {
+        ["HOSTNAME", "COMPUTERNAME"]
+            .iter()
+            .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+            .or_else(|| {
+                let out = std::process::Command::new("hostname").output().ok()?;
+                let h = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                (out.status.success() && !h.is_empty()).then_some(h)
+            })
+            .unwrap_or_else(|| "unknown-host".to_owned())
+    })
+    .clone()
+}
+
+/// Whether process `pid` exists. Errs on the side of "alive" when it cannot be determined.
+fn pid_alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    let out = std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(std::process::Stdio::piped())
+        .output();
+    #[cfg(windows)]
+    let out = std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+        .output();
+    match out {
+        #[cfg(unix)]
+        // `kill -0` fails with "No such process" for a dead pid; any other failure (e.g. a
+        // process of another user) means it exists.
+        Ok(o) => {
+            o.status.success()
+                || !String::from_utf8_lossy(&o.stderr)
+                    .to_lowercase()
+                    .contains("no such process")
+        }
+        #[cfg(windows)]
+        Ok(o) => String::from_utf8_lossy(&o.stdout).contains(&pid.to_string()),
+        Err(_) => true,
+    }
 }
 
 /// Held lock; removes `.lock` on drop.
@@ -71,6 +117,14 @@ impl ProjectLock {
                 Ok(Self { path, info })
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if let Some(old) = Self::read(root).filter(LockInfo::is_stale) {
+                    tracing::warn!(
+                        "taking over a stale project lock ({}): the process is gone",
+                        old.describe()
+                    );
+                    fs::remove_file(&path).map_err(|e| StorageError::io(&path, e))?;
+                    return Self::acquire(root);
+                }
                 let owner = Self::read(root)
                     .map(|i| i.describe())
                     .unwrap_or_else(|| "another Orpheus instance".to_owned());
@@ -119,6 +173,31 @@ impl Drop for ProjectLock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dat_11_stale_lock_of_dead_process_is_taken_over() {
+        let d = tempfile::tempdir().unwrap();
+        // A pid that cannot exist (beyond pid_max on Linux/macOS).
+        let dead = LockInfo {
+            pid: 99_999_999,
+            host: hostname(),
+            app_version: "0".into(),
+            since: "2020-01-01T00:00:00Z".into(),
+        };
+        fs::write(d.path().join(LOCK_FILE), serde_json::to_vec(&dead).unwrap()).unwrap();
+        assert!(dead.is_stale());
+        let l = ProjectLock::acquire(d.path()).unwrap();
+        assert_eq!(l.info().pid, std::process::id());
+        // A lock from another machine is never broken automatically.
+        drop(l);
+        let foreign = LockInfo {
+            host: "some-other-host".into(),
+            ..dead
+        };
+        assert!(!foreign.is_stale());
+        fs::write(d.path().join(LOCK_FILE), serde_json::to_vec(&foreign).unwrap()).unwrap();
+        assert!(ProjectLock::acquire(d.path()).is_err());
+    }
 
     #[test]
     fn dat_11_second_lock_fails_with_owner_and_drop_releases() {
