@@ -492,12 +492,12 @@ fn check_mpv(os: Os) -> Item {
         ],
     );
     if let Some(p) = &local {
-        return Item::ok(N, Level::Required, format!("third_party: {}", p.display()));
+        return Item::ok(N, Level::Optional, format!("third_party: {}", p.display()));
     }
     if os == Os::Windows {
         return Item::missing(
             N,
-            Level::Required,
+            Level::Optional,
             "libmpv-2.dll not found in third_party\\mpv\\",
             vec![hint("mpv", os)],
         );
@@ -505,7 +505,7 @@ fn check_mpv(os: Os) -> Item {
     if which("pkg-config").is_none() && which("pkgconf").is_none() {
         return Item::missing(
             N,
-            Level::Required,
+            Level::Optional,
             "pkg-config not found (needed to locate libmpv)",
             vec![hint("pkg-config", os), hint("mpv", os)],
         )
@@ -517,14 +517,14 @@ fn check_mpv(os: Os) -> Item {
         "pkgconf"
     };
     match capture(pc, ["--modversion", "mpv"]) {
-        Some(v) => Item::ok(N, Level::Required, format!("mpv {v} (pkg-config)")),
+        Some(v) => Item::ok(N, Level::Optional, format!("mpv {v} (pkg-config)")),
         None => Item::missing(
             N,
-            Level::Required,
+            Level::Optional,
             "pkg-config cannot find `mpv`",
             vec![
                 hint("mpv", os),
-                "needed by sd-video (spike S-2, milestone M3)".to_owned(),
+                "optional: hardware video decoding (sd-video `mpv` feature); without it ffmpeg is used".to_owned(),
             ],
         )
         .with_fix(brew_fix(os, "mpv")),
@@ -586,7 +586,7 @@ fn pdfium_script() -> Option<PathBuf> {
 fn check_pdfium(os: Os) -> Item {
     const N: &str = "PDFium";
     if let Some(p) = third_party_lib("pdfium", &["libpdfium.dylib", "libpdfium.so", "pdfium.dll"]) {
-        return Item::ok(N, Level::Required, p.display().to_string());
+        return Item::ok(N, Level::Optional, p.display().to_string());
     }
     let dir = format!("third_party/pdfium/{}/", host_platform());
     let script = pdfium_script();
@@ -600,10 +600,10 @@ fn check_pdfium(os: Os) -> Item {
     if os == Os::Linux(Distro::Unknown) {
         hints.push("(Linux) the pdfium-binaries linux-x64 build targets glibc".to_owned());
     }
-    hints.push("needed by sd-docs (spike S-4, milestone M4)".to_owned());
+    hints.push("optional at build time: PDF rendering is loaded at run time; without it PDF slides are unavailable".to_owned());
     Item::missing(
         N,
-        Level::Required,
+        Level::Optional,
         format!("no PDFium library in {dir}"),
         hints,
     )

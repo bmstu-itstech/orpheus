@@ -31,7 +31,7 @@ pub fn cargo() -> Command {
 }
 
 /// Native Homebrew Qt 6 `qmake6` on macOS arm64, if installed.
-fn default_qmake() -> Option<PathBuf> {
+pub fn default_qmake() -> Option<PathBuf> {
     if !(cfg!(target_os = "macos") && cfg!(target_arch = "aarch64")) {
         return None;
     }

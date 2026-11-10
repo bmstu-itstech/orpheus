@@ -23,9 +23,32 @@ pub fn build(args: &[String]) -> Result<()> {
     run(cargo().arg("build").args(args))
 }
 
-/// `cargo xtask run [--release] [-- app args]` — runs the `sd-app` binary.
+/// Where `cargo xtask demo` / `run` put the generated demo show.
+fn demo_path() -> PathBuf {
+    workspace_root().join("target").join("demo").join("Demo.sdshow")
+}
+
+/// `cargo xtask demo [--force]` — generate the demo show (via `sd-cli demo`).
+pub fn demo(args: &[String]) -> Result<()> {
+    let path = demo_path();
+    run(cargo()
+        .args(["run", "--quiet", "-p", "sd-cli", "--", "demo"])
+        .arg(&path)
+        .args(args))
+}
+
+/// `cargo xtask run [--release] [-- app args]` — runs the `sd-app` binary. Without app args
+/// it opens the demo show, generating it on first use.
 pub fn run_app(args: &[String]) -> Result<()> {
-    let (ours, app) = split_passthrough(args);
+    let (ours, mut app) = split_passthrough(args);
+    let names_project = |a: &String| a.ends_with(".sdshow") || Path::new(a).is_dir();
+    if !app.iter().any(names_project) {
+        let path = demo_path();
+        if !path.join("show.json").is_file() {
+            demo(&[])?;
+        }
+        app.insert(0, path.display().to_string());
+    }
     let mut cmd = cargo();
     cmd.args(["run", "-p", "sd-app"]).args(&ours);
     if !app.is_empty() {

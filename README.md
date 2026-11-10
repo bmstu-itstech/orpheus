@@ -43,6 +43,12 @@ cd orpheus
 scripts/build.sh            # macOS / Linux: bootstrap → build → run
 ```
 
+Без аргументов приложение откроет демо-шоу: при первом запуске оно создаётся в
+`target/demo/Demo.sdshow` (тоновые WAV, плейлист, Cue List; тестовое видео — если есть
+`ffmpeg`). Свой проект: `scripts/build.sh -- путь/к/проекту.sdshow`. Полезные флаги
+приложения: `--windowed-outputs` (окна выходов обычными окнами — удобно с одним монитором),
+`--lang ru|en`, `--headless` (без окна, управление по OSC/MIDI/HTTP).
+
 ```powershell
 .\scripts\build.ps1         # Windows (PowerShell)
 ```
@@ -53,7 +59,8 @@ scripts/build.sh            # macOS / Linux: bootstrap → build → run
 |---|---|
 | `cargo xtask bootstrap [--yes]` | Проверяет зависимости и подсказывает, как установить недостающее. Без `--yes` ничего не устанавливает. |
 | `cargo xtask build [--release]` | Сборка |
-| `cargo xtask run [-- аргументы]` | Запуск приложения (`sd-app`) |
+| `cargo xtask run [-- аргументы]` | Запуск приложения (`sd-app`); без пути к проекту — демо-шоу |
+| `cargo xtask demo [--force]` | (Пере)создать демо-шоу в `target/demo/Demo.sdshow` |
 | `cargo xtask test` | Все тесты workspace |
 | `cargo xtask check [--strict]` | fmt, clippy `-D warnings`, тесты, check-deps, cargo-deny, cargo-audit, qmllint |
 | `cargo xtask check-deps` | Проверка правил зависимостей между модулями (§8.8) |
@@ -83,7 +90,8 @@ Rust ставится через [rustup](https://rustup.rs); версия за�
 
 > **macOS, Apple Silicon:** если у вас одновременно есть Qt в `/usr/local` (x86_64, старый
 > Homebrew) и в `/opt/homebrew` (arm64), сборка может подхватить не ту архитектуру.
-> `cargo xtask bootstrap` это обнаружит; укажите нативный Qt явно:
+> `cargo xtask …` и `scripts/build.sh` сами выбирают нативный `/opt/homebrew` Qt. Для
+> «голых» `cargo build/run/test` укажите его явно:
 > `export QMAKE=/opt/homebrew/opt/qt/bin/qmake6`.
 
 ## Структура репозитория

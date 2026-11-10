@@ -2,6 +2,8 @@
 //!
 //! Exit codes: 0 = ok, 1 = validation errors found, 2 = could not run (I/O, bad project, …).
 
+mod demo;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -31,6 +33,13 @@ enum Cmd {
         /// Project name (default: folder name without extension).
         #[arg(long)]
         name: Option<String>,
+    },
+    /// Create a ready-to-run demo show (tone WAVs, playlist, Cue List; test video if ffmpeg is on PATH).
+    Demo {
+        path: PathBuf,
+        /// Replace an existing demo folder.
+        #[arg(long)]
+        force: bool,
     },
     /// Load a project and check it; exits with 1 if there are errors.
     Validate {
@@ -72,6 +81,7 @@ fn main() -> ExitCode {
 fn run(cmd: Cmd) -> Result<ExitCode> {
     match cmd {
         Cmd::New { path, name } => cmd_new(&path, name.as_deref()),
+        Cmd::Demo { path, force } => cmd_demo(&path, force),
         Cmd::Validate { path, json } => cmd_validate(&path, json),
         Cmd::Info { path } => cmd_info(&path),
         Cmd::Run { path, rest } => cmd_run(&path, &rest),
@@ -102,6 +112,19 @@ fn cmd_new(path: &Path, name: Option<&str>) -> Result<ExitCode> {
     sd_storage::create_project(&root, &name)
         .with_context(|| format!("creating {}", root.display()))?;
     println!("created {}", root.display());
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_demo(path: &Path, force: bool) -> Result<ExitCode> {
+    let root = with_extension(path);
+    if force && root.exists() {
+        std::fs::remove_dir_all(&root).with_context(|| format!("removing {}", root.display()))?;
+    }
+    let video = demo::create_demo(&root, "Демо-собрание")?;
+    println!("created demo {}", root.display());
+    if !video {
+        println!("note: ffmpeg not found — the demo has no video cue");
+    }
     Ok(ExitCode::SUCCESS)
 }
 

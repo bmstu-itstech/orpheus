@@ -123,6 +123,9 @@ pub fn discover() -> Vec<QtInstall> {
     let mut candidates: Vec<(PathBuf, &'static str)> = Vec::new();
     if let Some(q) = std::env::var_os("QMAKE") {
         candidates.push((PathBuf::from(q), "QMAKE"));
+    } else if let Some(q) = crate::util::default_qmake() {
+        // `cargo xtask` exports this QMAKE for its cargo calls (see util::cargo).
+        candidates.push((q, "QMAKE"));
     }
     for name in ["qmake6", "qmake"] {
         if let Some(p) = which(name) {

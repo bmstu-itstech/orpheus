@@ -24,7 +24,8 @@ COMMANDS:
                                    qmllint, mdBook) and print per-OS instructions. Installs
                                    nothing unless --yes is given.
     build [--release] [ARGS]       cargo build of the application crates
-    run [--release] [-- ARGS]      Build and run the sd-app binary
+    run [--release] [-- ARGS]      Build and run the app (no project given: opens the demo show)
+    demo [--force]                 Generate the demo show in target/demo/Demo.sdshow
     test [ARGS]                    cargo test --workspace
     check [--strict]               fmt --check, clippy -D warnings, tests, check-deps,
                                    cargo deny, cargo audit, qmllint (missing tools = skipped,
@@ -44,6 +45,7 @@ fn dispatch(args: &[String]) -> Result<()> {
         "bootstrap" => bootstrap::run_bootstrap(rest),
         "build" => tasks::build(rest),
         "run" => tasks::run_app(rest),
+        "demo" => tasks::demo(rest),
         "test" => tasks::test(rest),
         "check" => tasks::check(rest),
         "check-deps" => {
