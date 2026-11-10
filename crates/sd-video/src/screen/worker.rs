@@ -146,6 +146,17 @@ fn tick(
             seq: frame.seq,
             time: now,
         });
+        // Content size per layer (index order) for the UI transform editor (VID-10):
+        // telemetry `video.content.<screen id>` = `[[w, h] | null, …]`.
+        if let Some(hub) = &ctx.telemetry {
+            let sizes: Vec<serde_json::Value> = r
+                .content_sizes()
+                .into_iter()
+                .map(|c| c.map_or(serde_json::Value::Null, |(w, h)| serde_json::json!([w, h])))
+                .collect();
+            hub.slot(&format!("video.content.{}", screen.id))
+                .set(serde_json::Value::Array(sizes));
+        }
     }
     ctx.positions.set(r.positions(now));
     ctx.durations.set(r.durations());

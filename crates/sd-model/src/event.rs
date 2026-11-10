@@ -96,6 +96,10 @@ pub enum RuntimeEvent {
         sequence: SequenceId,
         cue: Option<CueId>,
     },
+    /// The Cue List GO acts on (`transport.list`); `None` when the project has none.
+    ActiveCueList {
+        sequence: Option<SequenceId>,
+    },
     RunMode {
         mode: RunMode,
     },

@@ -130,9 +130,9 @@ fn continue_symbol(c: ContinueMode) -> &'static str {
     }
 }
 
-/// CUE-11 rows of the main Cue List (groups flattened with `depth`).
+/// CUE-11 rows of the active Cue List (groups flattened with `depth`).
 pub fn cue_rows(doc: &Document, rt: &RuntimeView, view: &ViewParams) -> Vec<Value> {
-    let Some(seq) = doc.main_cue_list() else {
+    let Some(seq) = crate::cue_lists::active(doc, rt) else {
         return Vec::new();
     };
     let standby = rt.standby.get(&seq.id).cloned().flatten();
@@ -529,7 +529,7 @@ pub fn alert_row(a: &Alert, seq: u64, time: &str) -> Value {
 
 /// Next cue to GO (standby) as `{id, number, name}`.
 pub fn standby_info(doc: &Document, rt: &RuntimeView) -> Value {
-    let Some(seq) = doc.main_cue_list() else {
+    let Some(seq) = crate::cue_lists::active(doc, rt) else {
         return Value::Null;
     };
     let Some(Some(id)) = rt.standby.get(&seq.id) else {
@@ -540,13 +540,15 @@ pub fn standby_info(doc: &Document, rt: &RuntimeView) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// Running/paused cues of the main list (Show mode "current").
+/// Running/paused cues (Show mode "current"): the active list first, then cues still running
+/// in other Cue Lists (they keep playing when the operator switches lists).
 pub fn active_cues(doc: &Document, rt: &RuntimeView) -> Vec<Value> {
-    let Some(seq) = doc.main_cue_list() else {
+    let Some(seq) = crate::cue_lists::active(doc, rt) else {
         return Vec::new();
     };
-    seq.all_cues()
-        .into_iter()
+    std::iter::once(seq)
+        .chain(doc.cue_lists().filter(|s| s.id != seq.id))
+        .flat_map(|s| s.all_cues())
         .filter(|c| rt.cue_state(&c.id).is_active())
         .map(|c| {
             let st = rt.cue_state(&c.id);
@@ -562,10 +564,7 @@ pub fn inspector_cue(doc: &Document, view: &ViewParams) -> Value {
     let Some(id) = &view.selected_cue else {
         return Value::Null;
     };
-    let Some(seq) = doc.main_cue_list() else {
-        return Value::Null;
-    };
-    let Some(c) = seq.find(id) else {
+    let Some(c) = doc.cue_lists().find_map(|s| s.find(id)) else {
         return Value::Null;
     };
     let params: Vec<Value> = c
@@ -605,7 +604,7 @@ pub fn inspector_cue(doc: &Document, view: &ViewParams) -> Value {
     })
 }
 
-/// Sequences of kind Cue List (for a future selector).
+/// Whether the project has any Cue List.
 pub fn has_cue_list(doc: &Document) -> bool {
     doc.sequences
         .iter()

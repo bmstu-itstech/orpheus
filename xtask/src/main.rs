@@ -4,7 +4,10 @@
 
 mod bootstrap;
 mod deps;
+mod icons;
+mod package_linux;
 mod package_macos;
+mod package_windows;
 mod qt;
 mod tasks;
 mod util;
@@ -33,8 +36,16 @@ COMMANDS:
                                    or failures with --strict)
     check-deps                     Enforce module dependency rules (§8.8)
     gen-schemas                    Generate JSON schemas into docs/api (ARC-16)
-    package [--no-deploy]          Release build staged into dist/orpheus-<ver>-<platform>/
-                                   (macOS: Orpheus.app + macdeployqt; --no-deploy skips Qt)
+    package [--no-deploy] [--no-dmg]
+                                   Release build staged into dist/orpheus-<ver>-<platform>/
+                                   macOS: Orpheus.app (+ .dmg), Linux: AppDir + .tar.gz,
+                                   Windows: windeployqt + Inno Setup installer + zip
+                                   (--no-deploy skips bundling Qt)
+    install [--user] [--no-deploy] Package, then install: macOS → /Applications (--user:
+                                   ~/Applications), Linux → ~/.local (app menu entry),
+                                   Windows → per-user installer
+    icons                          Regenerate PNG sizes, orpheus.ico, orpheus.icns from
+                                   assets/icons/orpheus-1024.png
     help                           Show this message
 ";
 
@@ -58,6 +69,8 @@ fn dispatch(args: &[String]) -> Result<()> {
         }
         "gen-schemas" => tasks::gen_schemas(rest),
         "package" => tasks::package_dist(rest),
+        "install" => tasks::install(rest),
+        "icons" => icons::regenerate(rest),
         "help" | "-h" | "--help" => {
             print!("{HELP}");
             Ok(())

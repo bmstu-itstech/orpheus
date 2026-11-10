@@ -413,6 +413,17 @@ pub fn apply_edit(doc: &mut Document, cmd: &C) -> R {
             remove_by_id(&mut doc.sequences, |x| &x.id, id, "sequence", |i| s(i))?;
             Ok(vec![DocChange::Sequences])
         }
+        C::SequenceMove { id, index } => {
+            let from = doc
+                .sequences
+                .iter()
+                .position(|x| &x.id == id)
+                .ok_or_else(|| CommandError::not_found("sequence", id.as_str()))?;
+            let seq = doc.sequences.remove(from);
+            let to = (*index).min(doc.sequences.len());
+            doc.sequences.insert(to, seq);
+            Ok(vec![DocChange::Sequences])
+        }
         C::CueInsert {
             sequence,
             parent,

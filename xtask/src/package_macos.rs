@@ -1,7 +1,9 @@
 //! macOS part of `cargo xtask package` (§18.3): assemble `Orpheus.app` around the release
 //! binary and deploy Qt into it with `macdeployqt`.
 //!
-//! Not automated yet: `.dmg`, code signing and notarization (Q-3), bundling libmpv / PDFium.
+//! Also: icon (`Orpheus.icns`), `.sdshow` document type, `.dmg` (hdiutil) and `install`.
+//!
+//! Not automated yet: code signing / notarization (Q-3), bundling libmpv / PDFium.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -12,6 +14,8 @@ use crate::util::{default_qmake, run, workspace_root};
 
 /// Bundle identifier of the application.
 pub const BUNDLE_ID: &str = "show.orpheus.Orpheus";
+/// Uniform type identifier of a `<Name>.sdshow` project folder (a package for Finder).
+pub const SHOW_UTI: &str = "show.orpheus.sdshow";
 
 /// What [`assemble_app`] produced.
 #[derive(Debug)]
@@ -38,6 +42,8 @@ pub fn info_plist(executable: &str, version: &str) -> String {
 	<string>{executable}</string>
 	<key>CFBundleIdentifier</key>
 	<string>{BUNDLE_ID}</string>
+	<key>CFBundleIconFile</key>
+	<string>Orpheus</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
@@ -48,6 +54,43 @@ pub fn info_plist(executable: &str, version: &str) -> String {
 	<string>{short}</string>
 	<key>CFBundleVersion</key>
 	<string>{version}</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Orpheus Show</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>{SHOW_UTI}</string>
+			</array>
+			<key>LSTypeIsPackage</key>
+			<true/>
+		</dict>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.package</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Orpheus Show</string>
+			<key>UTTypeIdentifier</key>
+			<string>{SHOW_UTI}</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>sdshow</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>12.0</string>
 	<key>NSHighResolutionCapable</key>
@@ -60,6 +103,81 @@ pub fn info_plist(executable: &str, version: &str) -> String {
 </plist>
 "#
     )
+}
+
+/// Bundle identifier stored in an `.app`'s Info.plist (`plutil`), if readable.
+fn bundle_id_of(app: &Path) -> Option<String> {
+    crate::util::capture(
+        "plutil",
+        [
+            std::ffi::OsStr::new("-extract"),
+            "CFBundleIdentifier".as_ref(),
+            "raw".as_ref(),
+            "-o".as_ref(),
+            "-".as_ref(),
+            app.join("Contents/Info.plist").as_os_str(),
+        ],
+    )
+}
+
+/// May `existing` be replaced by our bundle? Only a bundle with our identifier may.
+pub fn may_overwrite(existing_bundle_id: Option<&str>) -> bool {
+    existing_bundle_id == Some(BUNDLE_ID)
+}
+
+/// `.dmg` with the drag-to-Applications layout: `Orpheus.app` + a symlink to `/Applications`.
+pub fn make_dmg(app: &Path, dmg: &Path) -> Result<()> {
+    let mut stage_name = dmg.file_name().unwrap_or_default().to_os_string();
+    stage_name.push(".staging");
+    let stage = dmg.with_file_name(stage_name);
+    if stage.exists() {
+        std::fs::remove_dir_all(&stage)?;
+    }
+    std::fs::create_dir_all(&stage)?;
+    run(Command::new("ditto")
+        .arg(app)
+        .arg(stage.join("Orpheus.app")))?;
+    run(Command::new("ln")
+        .args(["-s", "/Applications"])
+        .arg(stage.join("Applications")))?;
+    if dmg.exists() {
+        std::fs::remove_file(dmg)?;
+    }
+    let res = run(Command::new("hdiutil")
+        .args([
+            "create", "-volname", "Orpheus", "-fs", "HFS+", "-format", "UDZO", "-ov",
+        ])
+        .arg("-srcfolder")
+        .arg(&stage)
+        .arg(dmg));
+    let _ = std::fs::remove_dir_all(&stage);
+    res
+}
+
+/// Copy `app` to `<apps_dir>/Orpheus.app`, replacing an older Orpheus (same bundle id) only.
+pub fn install_app(app: &Path, apps_dir: &Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(apps_dir)
+        .with_context(|| format!("creating {}", apps_dir.display()))?;
+    let dest = apps_dir.join("Orpheus.app");
+    if dest.exists() {
+        let id = bundle_id_of(&dest);
+        if !may_overwrite(id.as_deref()) {
+            anyhow::bail!(
+                "{} exists and is not Orpheus (bundle id {:?}); not overwriting",
+                dest.display(),
+                id
+            );
+        }
+        std::fs::remove_dir_all(&dest)
+            .with_context(|| format!("removing the old {}", dest.display()))?;
+    }
+    run(Command::new("ditto").arg(app).arg(&dest))?;
+    // Let Launch Services pick up the icon and the .sdshow type right away (best effort).
+    let lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/\
+                      LaunchServices.framework/Support/lsregister";
+    let _ = Command::new(lsregister).arg("-f").arg(&dest).status();
+    let _ = Command::new("touch").arg(&dest).status();
+    Ok(dest)
 }
 
 /// `macdeployqt` next to `$QMAKE`, else the Homebrew default, else `PATH`.
@@ -102,12 +220,12 @@ pub fn assemble_app(
         .with_context(|| format!("copying {}", app_binary.display()))?;
     std::fs::write(contents.join("Info.plist"), info_plist(&exe, version))?;
     std::fs::write(contents.join("PkgInfo"), "APPL????")?;
-    let icon = workspace_root().join("packaging/macos/Orpheus.icns");
+    let icon = workspace_root().join("assets/icons/orpheus.icns");
     let mut notes = Vec::new();
     if icon.is_file() {
         std::fs::copy(&icon, contents.join("Resources/Orpheus.icns"))?;
     } else {
-        notes.push("no packaging/macos/Orpheus.icns — the bundle uses the generic icon".into());
+        notes.push("no assets/icons/orpheus.icns (run `cargo xtask icons`) — the bundle uses the generic icon".into());
     }
 
     let mut qt_deployed = false;
@@ -141,8 +259,7 @@ pub fn assemble_app(
                 .into(),
         );
     }
-    notes
-        .push("not done: .dmg, code signing/notarization (Q-3), libmpv and PDFium bundling".into());
+    notes.push("not done: code signing/notarization (Q-3), libmpv and PDFium bundling".into());
     Ok(AppBundle {
         path: app,
         qt_deployed,
@@ -269,6 +386,24 @@ mod tests {
         assert!(p.contains("<key>CFBundleShortVersionString</key>\n\t<string>0.1.0</string>"));
         assert!(p.contains("<key>CFBundleVersion</key>\n\t<string>0.1.0-dev</string>"));
         assert!(p.contains("NSHighResolutionCapable"));
+    }
+
+    #[test]
+    fn bld_21_info_plist_has_icon_and_sdshow_type() {
+        let p = info_plist("orpheus", "0.1.0");
+        assert!(p.contains("<key>CFBundleIconFile</key>\n\t<string>Orpheus</string>"));
+        assert!(p.contains("<key>CFBundleDocumentTypes</key>"));
+        assert!(p.contains("<key>UTExportedTypeDeclarations</key>"));
+        assert!(p.contains("<string>sdshow</string>"));
+        assert_eq!(p.matches(SHOW_UTI).count(), 2);
+        assert!(!p.contains("{SHOW_UTI}"));
+    }
+
+    #[test]
+    fn bld_21_only_our_bundle_id_may_be_overwritten() {
+        assert!(may_overwrite(Some("show.orpheus.Orpheus")));
+        assert!(!may_overwrite(Some("com.example.Other")));
+        assert!(!may_overwrite(None));
     }
 
     #[test]

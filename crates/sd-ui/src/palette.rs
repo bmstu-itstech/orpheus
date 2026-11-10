@@ -98,27 +98,48 @@ pub fn search(query: &str, items: &[Item], limit: usize) -> Vec<Hit> {
     hits.into_iter().take(limit).map(|(_, h)| h).collect()
 }
 
-/// The cues of the main Cue List: choosing one puts it on standby (next GO).
+/// The cues of every Cue List (the active one first): choosing one puts it on standby (next
+/// GO) and makes its list active. With several lists, each list is an entry too (switch to it,
+/// `transport.list`) and cue hints name their list.
 pub fn cue_items(doc: &Document) -> Vec<Item> {
-    let Some(seq) = doc.main_cue_list() else {
+    let Some(cur) = crate::cue_lists::current(doc) else {
         return Vec::new();
     };
-    seq.all_cues()
-        .into_iter()
-        .map(|c| {
+    let several = doc.cue_lists().count() > 1;
+    let lists = std::iter::once(cur).chain(doc.cue_lists().filter(|s| s.id != cur.id));
+    let mut out = Vec::new();
+    for seq in lists {
+        if several {
+            let cmd = CommandPayload::SetActiveCueList {
+                sequence: seq.id.clone(),
+            };
+            out.push(Item {
+                id: format!("cuelist:{}", seq.id.as_str()),
+                title: seq.name.clone(),
+                hint: "Cue List".into(),
+                kind: "cuelist".into(),
+                command: serde_json::to_value(cmd).ok(),
+            });
+        }
+        for c in seq.all_cues() {
             let cmd = CommandPayload::SetStandby {
                 sequence: Some(seq.id.clone()),
                 cue: CueRef::id(c.id.clone()),
             };
-            Item {
+            out.push(Item {
                 id: format!("cue:{}", c.id.as_str()),
                 title: format!("{} · {}", c.number, c.name),
-                hint: c.kind.clone(),
+                hint: if several {
+                    format!("{} · {}", seq.name, c.kind)
+                } else {
+                    c.kind.clone()
+                },
                 kind: "cue".into(),
                 command: serde_json::to_value(cmd).ok(),
-            }
-        })
-        .collect()
+            });
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -181,5 +202,21 @@ mod tests {
             serde_json::from_value(items[0].command.clone().unwrap()).unwrap();
         assert!(matches!(cmd, CommandPayload::SetStandby { .. }));
         assert_eq!(search("вст", &items, 5).len(), 1);
+
+        // A second list: its cues and a "switch to list" entry appear.
+        let mut b = sd_model::cue::Sequence::new("Encore", sd_model::cue::SequenceKind::CueList);
+        b.children
+            .push(Cue::new(kinds::MEMO, "Bis").with_number("1"));
+        let bid = b.id.clone();
+        d.sequences.push(Arc::new(b));
+        let items = cue_items(&d);
+        assert_eq!(items.len(), 4);
+        let sw = items.iter().find(|i| i.title == "Encore").unwrap();
+        assert_eq!(
+            serde_json::from_value::<CommandPayload>(sw.command.clone().unwrap()).unwrap(),
+            CommandPayload::SetActiveCueList { sequence: bid }
+        );
+        let bis = items.iter().find(|i| i.title == "1 · Bis").unwrap();
+        assert_eq!(bis.hint, "Encore · memo");
     }
 }

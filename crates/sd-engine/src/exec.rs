@@ -520,7 +520,7 @@ impl ShowRunner {
     }
 
     fn handle_inner_go_internal(&mut self) -> Result<(), CommandError> {
-        let Some(seq) = self.doc.main_cue_list().map(|s| s.id.clone()) else {
+        let Some(seq) = self.active_seq() else {
             return Ok(());
         };
         if let Some((_, c)) = self

@@ -14,6 +14,8 @@ Rectangle {
 
     function send(o) { Backend.send(JSON.stringify(o)) }
 
+    Rows { id: lists; source: "cueLists" }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Theme.sp.xl
@@ -90,7 +92,26 @@ Rectangle {
                         }
                     }
                 }
-                Label { text: qsTr("NEXT"); font.pixelSize: Theme.f.sm; font.weight: Font.DemiBold; font.letterSpacing: 1; faint: true }
+                // GO acts on the active cue list; with several lists the operator switches here
+                // (runtime `transport.list`, allowed in Show mode).
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.sp.sm
+                    Label { text: qsTr("NEXT"); font.pixelSize: Theme.f.sm; font.weight: Font.DemiBold; font.letterSpacing: 1; faint: true }
+                    Item { Layout.fillWidth: true }
+                    Repeater {
+                        model: lists.count > 1 ? lists.model : null
+                        delegate: Btn {
+                            required property string uid
+                            required property string name
+                            required property bool current
+                            text: name
+                            checked: current
+                            implicitHeight: 44
+                            onClicked: if (!current) sm.send({ kind: "transport.list", sequence: uid })
+                        }
+                    }
+                }
                 Label {
                     Layout.fillWidth: true
                     text: sm.st.next ? sm.st.next.number + "   «" + sm.st.next.name + "»" : qsTr("— end of list —")

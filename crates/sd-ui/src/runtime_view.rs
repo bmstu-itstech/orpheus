@@ -42,6 +42,8 @@ pub struct RuntimeView {
     pub paused: bool,
     pub cue_states: HashMap<CueId, CueState>,
     pub standby: HashMap<SequenceId, Option<CueId>>,
+    /// The Cue List GO acts on (and the UI shows); `None` = the first Cue List.
+    pub active_list: Option<SequenceId>,
     pub doc_pages: HashMap<String, DocPage>,
     pub screens: HashMap<ScreenId, ScreenFlags>,
     pub players: HashMap<PlayerId, PlayerTrack>,
@@ -77,6 +79,7 @@ impl RuntimeView {
             RuntimeEvent::Standby { sequence, cue } => {
                 self.standby.insert(sequence.clone(), cue.clone());
             }
+            RuntimeEvent::ActiveCueList { sequence } => self.active_list = sequence.clone(),
             RuntimeEvent::RunMode { mode } => self.run_mode = *mode,
             RuntimeEvent::AppMode { mode } => self.app_mode = *mode,
             RuntimeEvent::GlobalPause { paused } => self.paused = *paused,

@@ -264,6 +264,9 @@ pub enum CommandPayload {
     SequenceRename { id: SequenceId, name: String },
     #[serde(rename = "sequence.remove")]
     SequenceRemove { id: SequenceId },
+    /// Reorder: move the sequence to `index` among all sequences (UI tab order).
+    #[serde(rename = "sequence.move")]
+    SequenceMove { id: SequenceId, index: usize },
     #[serde(rename = "cue.insert")]
     CueInsert {
         sequence: SequenceId,
@@ -322,6 +325,9 @@ pub enum CommandPayload {
         sequence: Option<SequenceId>,
         cue: CueRef,
     },
+    /// Make a Cue List the active one: GO / next / prev act on it (runtime, not saved).
+    #[serde(rename = "transport.list")]
+    SetActiveCueList { sequence: SequenceId },
     #[serde(rename = "show.mode")]
     SetRunMode { mode: RunMode },
     #[serde(rename = "app.mode")]
@@ -549,6 +555,7 @@ impl CommandPayload {
             | SequenceAdd { .. }
             | SequenceRename { .. }
             | SequenceRemove { .. }
+            | SequenceMove { .. }
             | CueInsert { .. }
             | CueUpdate { .. }
             | CueRemove { .. }

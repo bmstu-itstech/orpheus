@@ -377,7 +377,7 @@ impl ShowRunner {
                 let cue = m
                     .cue
                     .as_ref()
-                    .and_then(|c| self.doc.main_cue_list().and_then(|q| q.find(c)));
+                    .and_then(|c| self.doc.sequences.iter().find_map(|q| q.find(c)));
                 hub.slot(&key).set(serde_json::json!({
                     "asset": m.asset.as_str(),
                     "name": asset.map(|a| a.display_name().to_owned()).unwrap_or_default(),

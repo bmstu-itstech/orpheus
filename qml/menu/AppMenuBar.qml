@@ -87,6 +87,8 @@ Rectangle {
     }
     Divider { anchors.bottom: parent.bottom; width: parent.width }
 
+    Rows { id: cueLists; source: "cueLists" }
+
     // ── File ──
     AppMenu {
         id: fileMenu
@@ -173,6 +175,27 @@ Rectangle {
         AppMenuItem {
             text: bar.showMode ? qsTr("Switch to Edit mode") : qsTr("Switch to Show mode")
             onTriggered: bar.run("mode")
+        }
+        AppMenuSeparator { }
+        // Cue lists: GO acts on the active one; switching is allowed in Show mode.
+        AppMenuItem { text: qsTr("New cue list"); shortcut: "Ctrl+Shift+N"; enabled: bar.editable; onTriggered: bar.run("cuelist.new") }
+        AppMenu {
+            id: listsMenu
+            title: qsTr("Active cue list")
+            enabled: cueLists.count > 1
+            Instantiator {
+                model: cueLists.model
+                delegate: AppMenuItem {
+                    required property string uid
+                    required property string name
+                    required property bool current
+                    text: name
+                    mark: current
+                    onTriggered: bar.run("cuelist:" + uid)
+                }
+                onObjectAdded: (i, o) => listsMenu.insertItem(i, o)
+                onObjectRemoved: (i, o) => listsMenu.removeItem(o)
+            }
         }
         AppMenuSeparator { }
         AppMenuItem { text: qsTr("Pre-show check…"); onTriggered: bar.run("preshow") }

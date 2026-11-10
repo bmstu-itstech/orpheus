@@ -176,7 +176,9 @@ fn main() {
         .qt_module("Quick")
         .files([
             "src/bridge/backend.rs",
+            "src/bridge/fsbrowse.rs",
             "src/bridge/native.rs",
+            "src/bridge/screen_transform.rs",
             "src/bridge/timeline.rs",
         ])
         .cpp_file(m("cpp/frameitem.h"))

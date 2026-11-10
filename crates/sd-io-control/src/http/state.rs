@@ -74,7 +74,11 @@ pub struct RuntimeTracker {
     pub app_mode: AppMode,
     pub run_mode: Option<RunMode>,
     pub paused: bool,
+    /// Standby of the active Cue List (what GO starts).
     pub standby: Option<(SequenceId, Option<CueId>)>,
+    /// The active Cue List (`transport.list`) and the standby of every list.
+    pub active: Option<SequenceId>,
+    pub standbys: HashMap<SequenceId, Option<CueId>>,
     pub current: Option<CueId>,
     pub cue_states: HashMap<CueId, CueState>,
     pub doc: Option<DocPageInfo>,
@@ -102,7 +106,16 @@ impl RuntimeTracker {
                 }
             }
             RuntimeEvent::Standby { sequence, cue } => {
-                self.standby = Some((sequence.clone(), cue.clone()))
+                self.standbys.insert(sequence.clone(), cue.clone());
+                if self.active.as_ref().is_none_or(|a| a == sequence) {
+                    self.standby = Some((sequence.clone(), cue.clone()));
+                }
+            }
+            RuntimeEvent::ActiveCueList { sequence } => {
+                self.active = sequence.clone();
+                self.standby = sequence
+                    .as_ref()
+                    .map(|s| (s.clone(), self.standbys.get(s).cloned().flatten()));
             }
             RuntimeEvent::RunMode { mode } => self.run_mode = Some(*mode),
             RuntimeEvent::AppMode { mode } => self.app_mode = *mode,
@@ -272,6 +285,41 @@ mod tests {
         seq.children = vec![a, g];
         d.sequences[0] = Arc::new(seq);
         (d, ids)
+    }
+
+    #[test]
+    fn ctl_30_state_follows_the_active_cue_list() {
+        let (mut d, ids) = doc();
+        let a = d.sequences[0].id.clone();
+        let mut b = sd_model::cue::Sequence::new("B", sd_model::cue::SequenceKind::CueList);
+        let b1 = Cue::new(kinds::MEMO, "Other").with_number("1");
+        let b1_id = b1.id.clone();
+        b.children.push(b1);
+        let bid = b.id.clone();
+        d.sequences.push(Arc::new(b));
+        let s = DocState::fixed(d);
+        let ev = |e| s.observe(&Event::RuntimeChanged(e));
+        ev(RuntimeEvent::ActiveCueList {
+            sequence: Some(a.clone()),
+        });
+        ev(RuntimeEvent::Standby {
+            sequence: a,
+            cue: Some(ids[0].clone()),
+        });
+        ev(RuntimeEvent::Standby {
+            sequence: bid.clone(),
+            cue: Some(b1_id),
+        });
+        let st = s.state();
+        assert_eq!(st.standby.map(|c| c.name), Some("Intro".to_owned()));
+        assert_eq!(st.cue_count, 3);
+        ev(RuntimeEvent::ActiveCueList {
+            sequence: Some(bid),
+        });
+        let st = s.state();
+        assert_eq!(st.sequence.map(|r| r.name), Some("B".to_owned()));
+        assert_eq!(st.standby.map(|c| c.name), Some("Other".to_owned()));
+        assert_eq!(st.cue_count, 1);
     }
 
     #[test]

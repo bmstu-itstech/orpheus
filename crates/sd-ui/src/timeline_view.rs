@@ -1033,9 +1033,9 @@ pub fn drop_asset(
     }))
 }
 
-/// TL-06: a `timeline` cue at the end of the main Cue List.
+/// TL-06: a `timeline` cue at the end of the active Cue List.
 pub fn add_to_cue_list(doc: &Document, tl: &Timeline) -> Result<CommandPayload, String> {
-    let seq = doc.main_cue_list().ok_or("no Cue List")?;
+    let seq = crate::cue_lists::current(doc).ok_or("no Cue List")?;
     let last = seq.children.iter().rev().find(|c| !c.number.is_empty());
     let number = number_between(last.map(|c| c.number.as_str()), None);
     let cue = Cue::new(kinds::TIMELINE, &tl.name)

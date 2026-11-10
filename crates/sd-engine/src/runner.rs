@@ -96,6 +96,8 @@ pub struct ShowRunner {
     pub(crate) doc: Snapshot,
     pub(crate) run_mode: RunMode,
     pub(crate) standby: HashMap<SequenceId, Option<CueId>>,
+    /// The Cue List GO / next / prev act on (`transport.list`); `None` = the first Cue List.
+    pub(crate) active_list: Option<SequenceId>,
     pub(crate) runs: HashMap<CueId, CueRun>,
     pub(crate) timers: BTreeMap<(TimeUs, u64), Timer>,
     timer_seq: u64,
@@ -141,6 +143,7 @@ impl ShowRunner {
             run_mode: doc.project.settings.run_mode,
             doc,
             standby: HashMap::new(),
+            active_list: None,
             runs: HashMap::new(),
             timers: BTreeMap::new(),
             timer_seq: 0,
@@ -185,8 +188,27 @@ impl ShowRunner {
     pub fn standby(&self, seq: &SequenceId) -> Option<&CueId> {
         self.standby.get(seq).and_then(Option::as_ref)
     }
+    /// Standby of the active Cue List.
     pub fn main_standby(&self) -> Option<&CueId> {
-        self.doc.main_cue_list().and_then(|s| self.standby(&s.id))
+        self.active_seq()
+            .and_then(|s| self.standby.get(&s).and_then(Option::as_ref))
+    }
+    /// The Cue List GO acts on: the one chosen with `transport.list`, else the first one.
+    pub fn active_seq(&self) -> Option<SequenceId> {
+        self.doc
+            .cue_list_or_main(self.active_list.as_ref())
+            .map(|s| s.id.clone())
+    }
+    /// Make `seq` the active Cue List (no-op if it already is); arms its upcoming cues.
+    pub(crate) fn set_active_list(&mut self, seq: &SequenceId) {
+        if self.active_list.as_ref() == Some(seq) {
+            return;
+        }
+        self.active_list = Some(seq.clone());
+        self.emit(RuntimeEvent::ActiveCueList {
+            sequence: Some(seq.clone()),
+        });
+        self.arm_upcoming();
     }
     pub fn player(&self, id: &PlayerId) -> Option<&PlayerController> {
         self.players.get(id)
@@ -288,12 +310,16 @@ impl ShowRunner {
             CueRef::Id { id } => self
                 .find_cue(id)
                 .ok_or_else(|| CommandError::not_found("cue", id.as_str())),
-            CueRef::Number { number } => self
-                .doc
-                .sequences
-                .iter()
-                .find_map(|s| s.find_by_number(number).map(|c| (s.id.clone(), c.clone())))
-                .ok_or_else(|| CommandError::not_found("cue", number)),
+            // Numbers may repeat across Cue Lists: the active list wins.
+            CueRef::Number { number } => {
+                let active = self.active_seq();
+                let active = active.as_ref().and_then(|a| self.doc.sequence(a));
+                active
+                    .into_iter()
+                    .chain(self.doc.sequences.iter())
+                    .find_map(|s| s.find_by_number(number).map(|c| (s.id.clone(), c.clone())))
+                    .ok_or_else(|| CommandError::not_found("cue", number))
+            }
         }
     }
     fn top_level(&self, seq: &SequenceId) -> Vec<Cue> {
@@ -397,6 +423,21 @@ impl ShowRunner {
                 .entry(p.id.clone())
                 .or_insert_with(|| PlayerController::new(&p));
         }
+        // Active Cue List: pinned to a concrete list; when it is removed (or on load) the
+        // first Cue List becomes active.
+        let valid = self
+            .active_list
+            .as_ref()
+            .is_some_and(|a| self.doc.cue_lists().any(|s| &s.id == a));
+        if !valid {
+            let first = self.doc.main_cue_list().map(|s| s.id.clone());
+            if first != self.active_list {
+                self.active_list = first.clone();
+                self.emit(RuntimeEvent::ActiveCueList { sequence: first });
+            }
+        }
+        self.standby
+            .retain(|k, _| self.doc.sequences.iter().any(|s| &s.id == k));
         // Standby: initialise to the first cue; drop pointers to removed cues.
         for s in self.doc.sequences.clone() {
             let valid = self
@@ -420,9 +461,7 @@ impl ShowRunner {
 
     pub(crate) fn go(&mut self, source: &CommandSource) -> Result<(), CommandError> {
         let seq = self
-            .doc
-            .main_cue_list()
-            .map(|s| s.id.clone())
+            .active_seq()
             .ok_or_else(|| CommandError::not_found("cue list", "main"))?;
         let cue_id = self.standby(&seq).cloned().ok_or_else(|| {
             CommandError::new(
@@ -740,7 +779,7 @@ impl ShowRunner {
     // ───────────────────────────── arming (CUE-05) ─────────────────────────────
 
     pub(crate) fn arm_upcoming(&mut self) {
-        let Some(seq) = self.doc.main_cue_list().map(|s| s.id.clone()) else {
+        let Some(seq) = self.active_seq() else {
             return;
         };
         let n = self.doc.project.settings.arm_lookahead as usize;
@@ -801,9 +840,7 @@ impl ShowRunner {
             C::Panic { hard } => self.panic(*hard, src),
             C::StandbyNext | C::StandbyPrev => {
                 let seq = self
-                    .doc
-                    .main_cue_list()
-                    .map(|s| s.id.clone())
+                    .active_seq()
                     .ok_or_else(|| CommandError::not_found("cue list", "main"))?;
                 let list = self.top_level(&seq);
                 let cur = self
@@ -828,12 +865,22 @@ impl ShowRunner {
             C::SetStandby { sequence, cue } => {
                 let (seq, c) = self.resolve_cue(cue)?;
                 let seq = sequence.clone().unwrap_or(seq);
+                // Putting a cue of another list on standby makes that list active.
+                if self.doc.cue_lists().any(|s| s.id == seq) {
+                    self.set_active_list(&seq);
+                }
                 self.standby.insert(seq.clone(), Some(c.id.clone()));
                 self.emit(RuntimeEvent::Standby {
                     sequence: seq,
                     cue: Some(c.id),
                 });
                 self.arm_upcoming();
+            }
+            C::SetActiveCueList { sequence } => {
+                if !self.doc.cue_lists().any(|s| &s.id == sequence) {
+                    return Err(CommandError::not_found("cue list", sequence.as_str()));
+                }
+                self.set_active_list(sequence);
             }
             C::SetRunMode { mode } => {
                 self.run_mode = *mode;
@@ -932,6 +979,9 @@ impl ShowRunner {
             C::CueGoto { cue } => {
                 let (seq, c) = self.resolve_cue(cue)?;
                 self.record(src, format!("goto {} «{}» (chase)", c.number, c.name));
+                if self.doc.cue_lists().any(|s| s.id == seq) {
+                    self.set_active_list(&seq);
+                }
                 self.chase_to(&seq, &c.id);
             }
             C::TimelineRuntime(t) => self.timeline_command(t, src)?,
@@ -1176,6 +1226,9 @@ impl RuntimeHandler for ShowRunner {
                 paused: self.paused_at.is_some(),
             },
         ];
+        v.push(RuntimeEvent::ActiveCueList {
+            sequence: self.active_seq(),
+        });
         for (seq, cue) in &self.standby {
             v.push(RuntimeEvent::Standby {
                 sequence: seq.clone(),

@@ -232,3 +232,22 @@ fn vid_10_reordering_layers_moves_their_content() {
     r.handle(ScreenCmd::Clear(0, Transition::Cut), ms(110));
     assert_eq!(centre(&r.render(ms(133))), [0, 0, 0], "nothing left");
 }
+
+#[test]
+fn vid_10_content_sizes_follow_layer_content() {
+    let mut r = renderer(32, 18);
+    r.configure(Arc::clone(&r.screen), 1, ms(0));
+    assert!(
+        r.content_sizes().iter().all(Option::is_none),
+        "empty layers"
+    );
+    r.handle(ScreenCmd::Show(1, color("#ff0000"), Transition::Cut), ms(0));
+    r.render(ms(0));
+    let sizes = r.content_sizes();
+    assert_eq!(
+        sizes.get(1),
+        Some(&Some((32.0, 18.0))),
+        "a solid colour fills the canvas: {sizes:?}"
+    );
+    assert_eq!(sizes.first(), Some(&None));
+}

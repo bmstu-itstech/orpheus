@@ -205,6 +205,19 @@ impl LayerState {
         self.items.last().and_then(|i| i.source.position(now))
     }
 
+    /// Logical size of the current content — the size the layer transform fits onto the
+    /// canvas (VID-10) — or `None` while the layer shows nothing. Read by the UI transform
+    /// editor so its overlay matches what is drawn.
+    pub fn content_size(&self, canvas: (u32, u32)) -> Option<(f32, f32)> {
+        let it = self.items.last()?;
+        let t = it.last.as_ref()?;
+        Some(if it.source.fills_canvas() {
+            (canvas.0 as f32, canvas.1 as f32)
+        } else {
+            (t.size().0 as f32, t.size().1 as f32)
+        })
+    }
+
     pub fn duration(&self) -> Option<TimeUs> {
         self.items
             .last()

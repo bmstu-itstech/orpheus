@@ -5,6 +5,8 @@ import org.orpheus.ui
 
 // Cue List (CUE-11..15): columns, standby pointer, selection; click = select + standby,
 // double-click = start; drag rows to reorder (cue.move); drop assets/files to add cues (CUE-12).
+// Tabs on top switch between the project's cue lists (CueListTabs): this view and GO always
+// show / act on the active one; new cues go there.
 Rectangle {
     id: view
     property DragGhost ghost
@@ -24,6 +26,23 @@ Rectangle {
     }
 
     Rows { id: cues; source: "cues" }
+
+    // Diagnostics (ORPHEUS_UI_TEST=cuelists): create a second cue list with two cues, so a
+    // screenshot shows the tabs (`--screenshot-view main`).
+    Timer {
+        id: uiTest
+        property int step: 0
+        interval: 250
+        repeat: true
+        running: Backend.option("uiTest") === "cuelists"
+        onTriggered: {
+            if (step === 0) tabs.edit("new", { name: "Encore" })
+            else if (step === 1) Backend.addCue("memo", "Bis — thank you", "")
+            else if (step === 2) Backend.addCue("wait", "Wait", "")
+            else { running = false; Backend.log("uiTest: cue lists " + Backend.rowsOf("cueLists")) }
+            step++
+        }
+    }
 
     C.Menu {
         id: ctx
@@ -57,6 +76,12 @@ Rectangle {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+        CueListTabs {
+            id: tabs
+            Layout.fillWidth: true
+            editable: view.editable
+            onSwitched: view.select("")
+        }
         // toolbar
         RowLayout {
             Layout.fillWidth: true
@@ -138,7 +163,7 @@ Rectangle {
     DropArea {
         id: drop
         anchors.fill: parent
-        anchors.topMargin: 68
+        anchors.topMargin: 68 + tabs.height
         keys: ["asset", "cue", "text/uri-list"]
         onDropped: (d) => {
             const before = view.beforeIdAt(d.y)

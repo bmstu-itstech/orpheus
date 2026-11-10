@@ -1,17 +1,21 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic as C
 import QtQuick.Layouts
+import QtCore
 import org.orpheus.ui
 
 // Screens workspace (§12, §17.3) — "Millumin-lite":
 // * left: screens (add / rename / resolution / fps / background / remove, VID-01);
 // * centre: live preview (VID-06) with Blackout / Freeze / Test pattern (VID-05), media drop
-//   target, transport of the selected layer (play/pause, seek, loop, clear, "create cue"),
+//   target, Millumin-style transform editor over it (TransformCanvas: move / scale / rotate the
+//   selected layer's content with the mouse, VID-10), transport of the selected layer (play/pause, seek, loop, clear, "create cue"),
 //   outputs and screen → output mapping (VID-02/03/04);
 // * right: layers (add / remove / rename / reorder / opacity / blend / fit / transform /
 //   independent, VID-10/15/16) — ScreenLayersPanel.
 // Media dropped from the Library plays at once through `layer.play` (same engine path as a
-// `media` cue). Edits go through Backend.screenEdit (one undo step each).
+// `media` cue). Edits go through Backend.screenEdit (one undo step each). The three columns
+// and the preview / transport split are resizable (SplitView, sizes persisted per machine).
 Rectangle {
     id: sv
     property var st: ({})
@@ -83,16 +87,41 @@ Rectangle {
         }
     }
 
-    RowLayout {
+    // Resizable panes (same handles as the main window); sizes persist per machine
+    // (QtCore Settings, not in screenshot mode).
+    readonly property bool persistLayout: Backend.option("screenshot") === ""
+    property bool layoutReady: false
+    Settings {
+        id: layoutStore
+        category: "layout.screens"
+        property var columns
+        property var centre
+    }
+    function saveLayout() {
+        if (!sv.persistLayout || !sv.layoutReady) return
+        layoutStore.columns = split.saveState()
+        layoutStore.centre = centreSplit.saveState()
+    }
+    Component.onCompleted: {
+        if (sv.persistLayout) {
+            if (layoutStore.columns) split.restoreState(layoutStore.columns)
+            if (layoutStore.centre) centreSplit.restoreState(layoutStore.centre)
+        }
+        sv.layoutReady = true
+    }
+
+    C.SplitView {
+        id: split
         anchors.fill: parent
-        spacing: 0
+        orientation: Qt.Horizontal
+        handle: SplitHandle { orientation: Qt.Horizontal }
+        onResizingChanged: if (!resizing) sv.saveLayout()
 
         // ── screens ──
         ColumnLayout {
-            Layout.preferredWidth: 236
-            Layout.minimumWidth: 236
-            Layout.maximumWidth: 236
-            Layout.fillHeight: true
+            C.SplitView.preferredWidth: 236
+            C.SplitView.minimumWidth: 190
+            C.SplitView.maximumWidth: 460
             spacing: 0
             SectionHeader {
                 title: qsTr("Screens")
@@ -143,149 +172,187 @@ Rectangle {
             }
             Item { Layout.fillHeight: true }
         }
-        Divider { vertical: true; Layout.fillHeight: true }
 
-        // ── preview, transport, outputs ──
-        ColumnLayout {
-            Layout.fillWidth: true
-            // take what the side columns leave (children's implicit widths must not push
-            // the layers column out of the window)
-            Layout.preferredWidth: 100
-            Layout.minimumWidth: 300
-            Layout.fillHeight: true
-            Layout.margins: Theme.sp.md
-            spacing: Theme.sp.sm
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Theme.sp.sm
-                Label {
-                    text: sv.cur ? sv.cur.name : qsTr("No screens")
-                    font.pixelSize: Theme.f.lg
-                    font.weight: Font.DemiBold
-                }
-                Label {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: 10
-                    text: preview.hasFrame ? qsTr("preview %1 fps").arg(preview.displayFps.toFixed(0)) : ""
-                    faint: true
-                    font.pixelSize: Theme.f.sm
-                }
-                Btn {
-                    text: qsTr("Blackout"); icon: "■"
-                    checked: sv.cur ? sv.cur.blackout : false
-                    enabled: !!sv.cur
-                    onClicked: sv.send({ kind: "screen.blackout", target: sv.cur.uid, on: !sv.cur.blackout, fade_us: 500000 })
-                }
-                Btn {
-                    text: qsTr("Freeze"); icon: "❄"
-                    checked: sv.cur ? sv.cur.freeze : false
-                    enabled: !!sv.cur
-                    onClicked: sv.send({ kind: "screen.freeze", target: sv.cur.uid, on: !sv.cur.freeze })
-                }
-                Btn {
-                    text: qsTr("Test pattern"); icon: "▦"
-                    checked: sv.cur ? sv.cur.testPattern : false
-                    enabled: !!sv.cur
-                    onClicked: sv.send({ kind: "screen.test_pattern", target: sv.cur.uid, on: !sv.cur.testPattern })
-                }
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.minimumHeight: 160
-                color: Theme.c.bg
-                radius: Theme.r.md
-                border.color: previewDrop.containsDrag ? Theme.c.accent : Theme.c.border
-                border.width: previewDrop.containsDrag ? 2 : 1
-                Item {
-                    id: frameBox
+        // ── preview (with the transform editor) | transport, outputs ──
+        C.SplitView {
+            id: centreSplit
+            C.SplitView.fillWidth: true
+            C.SplitView.minimumWidth: 320
+            orientation: Qt.Vertical
+            handle: SplitHandle { orientation: Qt.Vertical }
+            onResizingChanged: if (!resizing) sv.saveLayout()
+
+            Item {
+                C.SplitView.fillHeight: true
+                C.SplitView.minimumHeight: 200
+                ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: Theme.sp.md
-                    readonly property real aspect: sv.cur ? sv.cur.aspect : 16 / 9
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: Math.min(parent.width, parent.height * frameBox.aspect)
-                        height: width / frameBox.aspect
-                        color: "black"
-                        FrameItem {
-                            id: preview
-                            anchors.fill: parent
-                            source: sv.cur ? "preview:" + sv.cur.uid : ""
-                            pollInterval: 30
+                    anchors.bottomMargin: Theme.sp.sm
+                    spacing: Theme.sp.sm
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.sp.sm
+                        Label {
+                            text: sv.cur ? sv.cur.name : qsTr("No screens")
+                            font.pixelSize: Theme.f.lg
+                            font.weight: Font.DemiBold
                         }
                         Label {
-                            anchors.centerIn: parent
-                            width: parent.width - 2 * Theme.sp.lg
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                            visible: !preview.hasFrame
-                            text: qsTr("No preview (the screen renders when the video engine is running)")
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.preferredWidth: 10
+                            text: preview.hasFrame ? qsTr("preview %1 fps").arg(preview.displayFps.toFixed(0)) : ""
                             faint: true
+                            font.pixelSize: Theme.f.sm
+                        }
+                        Btn {
+                            text: qsTr("Blackout"); icon: "■"
+                            checked: sv.cur ? sv.cur.blackout : false
+                            enabled: !!sv.cur
+                            onClicked: sv.send({ kind: "screen.blackout", target: sv.cur.uid, on: !sv.cur.blackout, fade_us: 500000 })
+                        }
+                        Btn {
+                            text: qsTr("Freeze"); icon: "❄"
+                            checked: sv.cur ? sv.cur.freeze : false
+                            enabled: !!sv.cur
+                            onClicked: sv.send({ kind: "screen.freeze", target: sv.cur.uid, on: !sv.cur.freeze })
+                        }
+                        Btn {
+                            text: qsTr("Test pattern"); icon: "▦"
+                            checked: sv.cur ? sv.cur.testPattern : false
+                            enabled: !!sv.cur
+                            onClicked: sv.send({ kind: "screen.test_pattern", target: sv.cur.uid, on: !sv.cur.testPattern })
+                        }
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumHeight: 140
+                        color: Theme.c.bg
+                        radius: Theme.r.md
+                        clip: true
+                        border.color: previewDrop.containsDrag ? Theme.c.accent : Theme.c.border
+                        border.width: previewDrop.containsDrag ? 2 : 1
+                        Item {
+                            id: frameBox
+                            anchors.fill: parent
+                            anchors.margins: Theme.sp.xl
+                            readonly property real aspect: sv.cur ? sv.cur.aspect : 16 / 9
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: Math.min(parent.width, parent.height * frameBox.aspect)
+                                height: width / frameBox.aspect
+                                color: "black"
+                                FrameItem {
+                                    id: preview
+                                    anchors.fill: parent
+                                    source: sv.cur ? "preview:" + sv.cur.uid : ""
+                                    pollInterval: 30
+                                }
+                                Label {
+                                    anchors.centerIn: parent
+                                    width: parent.width - 2 * Theme.sp.lg
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.WordWrap
+                                    visible: !preview.hasFrame
+                                    text: qsTr("No preview (the screen renders when the video engine is running)")
+                                    faint: true
+                                }
+                            }
+                        }
+                        // Transform editor: covers the margin around the canvas too, so handles
+                        // of content moved past the canvas edges stay reachable.
+                        TransformCanvas {
+                            id: transformCanvas
+                            anchors.fill: frameBox
+                            anchors.margins: -Theme.sp.xl + 2
+                            inset: Theme.sp.xl - 2
+                            visible: !!sv.cur
+                            screenUid: sv.screenId
+                            layerId: sv.curLayer ? sv.curLayer.uid : ""
+                            onSelectLayer: (id) => sv.selectedLayer = id
+                            onEdit: (op, args) => sv.edit(op, args)
+                        }
+                        Rectangle {
+                            visible: previewDrop.containsDrag
+                            anchors.centerIn: parent
+                            width: dropLbl.implicitWidth + 2 * Theme.sp.lg
+                            height: 34
+                            radius: Theme.r.md
+                            color: Theme.c.overlay
+                            Label {
+                                id: dropLbl
+                                anchors.centerIn: parent
+                                text: sv.curLayer ? qsTr("Play on «%1»").arg(sv.curLayer.name) : qsTr("Add a layer first")
+                            }
+                        }
+                        DropArea {
+                            id: previewDrop
+                            anchors.fill: parent
+                            keys: ["asset"]
+                            onDropped: (d) => {
+                                if (sv.curLayer) sv.playOn(sv.curLayer.uid, d.source.payload)
+                                d.accept()
+                            }
                         }
                     }
                 }
-                Rectangle {
-                    visible: previewDrop.containsDrag
-                    anchors.centerIn: parent
-                    width: dropLbl.implicitWidth + 2 * Theme.sp.lg
-                    height: 34
-                    radius: Theme.r.md
-                    color: Theme.c.overlay
-                    Label {
-                        id: dropLbl
-                        anchors.centerIn: parent
-                        text: sv.curLayer ? qsTr("Play on «%1»").arg(sv.curLayer.name) : qsTr("Add a layer first")
+            }
+            Flickable {
+                C.SplitView.preferredHeight: bottomCol.implicitHeight + Theme.sp.md + Theme.sp.sm
+                C.SplitView.minimumHeight: 60
+                contentHeight: bottomCol.implicitHeight + Theme.sp.md + Theme.sp.sm
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ColumnLayout {
+                    id: bottomCol
+                    x: Theme.sp.md
+                    y: Theme.sp.sm
+                    width: parent.width - 2 * Theme.sp.md
+                    spacing: Theme.sp.sm
+                    LayerTransport {
+                        Layout.fillWidth: true
+                        layerRow: sv.curLayer
+                        status: sv.curStatus
+                        fadeUs: sv.fadeUs
+                        onFadeChosen: (us) => sv.fadeUs = us
+                        onCommand: (kind, extra) => sv.layerCmd(kind, extra)
+                        onCreateCue: {
+                            if (!sv.cur || !sv.curLayer || !sv.curStatus.asset) return
+                            sv.edit("cue.fromLayer", { screen: sv.cur.uid, layer: sv.curLayer.uid, asset: sv.curStatus.asset,
+                                                       loop: !!sv.curStatus.loop, fadeUs: sv.fadeUs })
+                        }
+                    }
+                    ScreenOutputsPanel {
+                        Layout.fillWidth: true
+                        screens: screens
+                        onIdentifyRequested: sv.identifyRequested()
+                        onEdit: (op, args) => sv.edit(op, args)
                     }
                 }
-                DropArea {
-                    id: previewDrop
-                    anchors.fill: parent
-                    keys: ["asset"]
-                    onDropped: (d) => {
-                        if (sv.curLayer) sv.playOn(sv.curLayer.uid, d.source.payload)
-                        d.accept()
-                    }
-                }
-            }
-            LayerTransport {
-                Layout.fillWidth: true
-                layerRow: sv.curLayer
-                status: sv.curStatus
-                fadeUs: sv.fadeUs
-                onFadeChosen: (us) => sv.fadeUs = us
-                onCommand: (kind, extra) => sv.layerCmd(kind, extra)
-                onCreateCue: {
-                    if (!sv.cur || !sv.curLayer || !sv.curStatus.asset) return
-                    sv.edit("cue.fromLayer", { screen: sv.cur.uid, layer: sv.curLayer.uid, asset: sv.curStatus.asset,
-                                               loop: !!sv.curStatus.loop, fadeUs: sv.fadeUs })
-                }
-            }
-            ScreenOutputsPanel {
-                Layout.fillWidth: true
-                screens: screens
-                onIdentifyRequested: sv.identifyRequested()
-                onEdit: (op, args) => sv.edit(op, args)
             }
         }
-        Divider { vertical: true; Layout.fillHeight: true }
 
         // ── layers ──
         ScreenLayersPanel {
-            Layout.preferredWidth: 290
-            Layout.minimumWidth: 270
-            Layout.maximumWidth: 290
-            Layout.fillHeight: true
+            C.SplitView.preferredWidth: 290
+            C.SplitView.minimumWidth: 250
+            C.SplitView.maximumWidth: 560
             screen: sv.cur
             layers: layers
             ghost: sv.ghost
             selected: sv.curLayer ? sv.curLayer.uid : ""
             status: sv.status
+            anchorX: transformCanvas.g.t ? transformCanvas.g.t.anchorX : 0.5
+            anchorY: transformCanvas.g.t ? transformCanvas.g.t.anchorY : 0.5
+            hasContent: transformCanvas.g.ok === true
             onSelect: (id) => sv.selectedLayer = id
             onEdit: (op, args) => sv.edit(op, args)
             onPersist: (op, args) => Backend.screenEditPersist(op, JSON.stringify(args))
             onLive: (o) => sv.send(o)
             onPlay: (layerId, assetId) => sv.playOn(layerId, assetId)
+            onAnchorPicked: (ax, ay) => transformCanvas.setAnchor(ax, ay)
         }
     }
 
@@ -320,6 +387,71 @@ Rectangle {
             } else if (step > 6) {
                 running = false
             }
+        }
+    }
+
+    // Scripted transform check (ORPHEUS_UI_TEST=screens-transform, with --screenshot-view
+    // screens-media): play the first video on the top layer, then — through the same calls as
+    // the mouse — scale it from the bottom-right corner, rotate it with the round handle, move
+    // it, and finally drag it near the left canvas edge without releasing so the snapping guide
+    // and the handles are in the screenshot. Logs the resulting transform, checks that one undo
+// reverts exactly one gesture, and logs preview stats.
+    Timer {
+        id: transformTest
+        property int step: 0
+        property int phase: 0
+        interval: 300
+        repeat: true
+        running: sv.visible && Backend.option("uiTest").indexOf("screens-transform") === 0
+        function log(m) { Backend.log("ui-test screens-transform: " + m) }
+        onTriggered: {
+            step += 1
+            const tc = transformCanvas
+            if (step === 1) {
+                const assets = JSON.parse(Backend.rowsOf("assets"))
+                const v = assets.find(a => a.kind === "video") || assets.find(a => a.kind === "image")
+                if (!v || !sv.curLayer) { log("no video asset / layer"); running = false; return }
+                log("playing «" + v.name + "» on «" + sv.curLayer.name + "»")
+                sv.playOn(sv.curLayer.uid, v.id)
+                return
+            }
+            if (phase === 0) {
+                if (!tc.g.ok) { if (step > 20) { log("no content geometry"); running = false } return }
+                const p = tc.g.pivot, c = tc.g.corners[2]
+                tc.scriptGesture("c2", c[0], c[1], p[0] + (c[0] - p[0]) * 0.55, p[1] + (c[1] - p[1]) * 0.55, true)
+                log("scaled: " + JSON.stringify(tc.g.t))
+            } else if (phase === 1) {
+                const p = tc.g.pivot, r = tc.g.rotate
+                const a = Math.atan2(r[1] - p[1], r[0] - p[0]) + 20 * Math.PI / 180
+                const d = Math.hypot(r[0] - p[0], r[1] - p[1])
+                tc.scriptGesture("rotate", r[0], r[1], p[0] + d * Math.cos(a), p[1] + d * Math.sin(a), true)
+                log("rotated: " + JSON.stringify(tc.g.t))
+            } else if (phase === 2) {
+                const p = tc.g.pivot
+                tc.scriptGesture("move", p[0], p[1], p[0] + 60, p[1] - 30, true)
+                log("moved: " + JSON.stringify(tc.g.t))
+            } else if (phase === 3) {
+                // One undo step per gesture: undo must revert the move only.
+                sv.send({ kind: "edit.undo" })
+            } else if (phase === 4) {
+                const l = sv.curLayer
+                log("after undo: x=" + l.x + " y=" + l.y + " scale=" + l.scaleX + " rotation=" + l.rotation
+                    + (l.x === -216 && l.rotation === 20 ? " (move undone, rotation kept: ONE STEP PER GESTURE)" : " (UNEXPECTED)"))
+                sv.send({ kind: "edit.redo" })
+            } else if (phase === 5) {
+                const l = sv.curLayer
+                log("layer row: x=" + l.x + " y=" + l.y + " scale=" + l.scaleX + "×" + l.scaleY + " rotation=" + l.rotation)
+                const info = JSON.parse(Backend.previewInfo(sv.cur ? sv.cur.uid : ""))
+                log("preview mean=" + (info.mean !== undefined ? info.mean.toFixed(1) : "-")
+                    + " lit=" + (info.lit !== undefined ? (info.lit * 100).toFixed(0) + "%" : "-"))
+                // Leave a move in progress next to the left edge: guide + readout visible.
+                const p = tc.g.pivot
+                const minX = Math.min(...tc.g.corners.map(q => q[0]))
+                tc.scriptGesture("move", p[0], p[1], p[0] - (minX - tc.g.canvas.x) + 4, p[1], false)
+                log("snapping guides: " + JSON.stringify(tc.guides))
+                running = false
+            }
+            phase += 1
         }
     }
 }

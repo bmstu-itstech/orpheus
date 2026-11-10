@@ -4,19 +4,33 @@ use serde_json::{Value, json};
 
 use sd_model::cue::{ContinueMode, Cue, kinds};
 use sd_model::entities::{Asset, PlaylistItem, PluginRef};
-use sd_model::ids::{AssetId, CueId, PlayerId, PlaylistId};
-use sd_model::{CommandPayload, Document, TimeUs};
+use sd_model::ids::{AssetId, CueId, PlayerId, PlaylistId, SequenceId};
+use sd_model::{CommandPayload, Document, Sequence, TimeUs};
 
 use crate::rows;
 
-fn main_seq(doc: &Document) -> Result<&sd_model::Sequence, String> {
-    doc.main_cue_list()
+/// The Cue List `list` (the active one, from [`crate::cue_lists::current_id`]); the first
+/// Cue List when `list` is `None` or unknown.
+pub fn target_list<'a>(
+    doc: &'a Document,
+    list: Option<&SequenceId>,
+) -> Result<&'a Sequence, String> {
+    doc.cue_list_or_main(list)
         .map(|s| &**s)
         .ok_or_else(|| "the project has no Cue List".to_owned())
 }
 
+/// The Cue List that contains cue `id`.
+pub fn list_of_cue<'a>(doc: &'a Document, id: &str) -> Result<&'a Sequence, String> {
+    let cid = CueId::from_raw(id);
+    doc.cue_lists()
+        .find(|s| s.find(&cid).is_some())
+        .map(|s| &**s)
+        .ok_or_else(|| format!("cue {id} not found"))
+}
+
 fn find_cue<'a>(doc: &'a Document, id: &str) -> Result<&'a Cue, String> {
-    main_seq(doc)?
+    list_of_cue(doc, id)?
         .find(&CueId::from_raw(id))
         .ok_or_else(|| format!("cue {id} not found"))
 }
@@ -56,7 +70,7 @@ fn param_value(ty: &str, text: &str) -> Result<Value, String> {
 /// CUE-14: apply an Inspector patch (`{"name": "...", "preWait": 1.5, "param": {...}}`) to the
 /// cue and build `cue.update`.
 pub fn cue_update(doc: &Document, cue_id: &str, patch: &Value) -> Result<CommandPayload, String> {
-    let seq = main_seq(doc)?;
+    let seq = list_of_cue(doc, cue_id)?;
     let mut cue = find_cue(doc, cue_id)?.clone();
     cue.children.clear(); // cue.update keeps existing children
     let obj = patch.as_object().ok_or("patch must be an object")?;
@@ -97,27 +111,40 @@ pub fn cue_update(doc: &Document, cue_id: &str, patch: &Value) -> Result<Command
     })
 }
 
-/// Next free integer cue number in the main list.
+/// Next free integer cue number in the active Cue List (each list numbers its own cues;
+/// numbers resolve in the active list first, see `sd-engine`).
 pub fn next_number(doc: &Document) -> String {
-    let max = doc
-        .main_cue_list()
-        .map(|s| {
-            s.all_cues()
-                .iter()
-                .filter_map(|c| c.number.split('.').next()?.parse::<u64>().ok())
-                .max()
-                .unwrap_or(0)
-        })
+    crate::cue_lists::current(doc).map_or_else(|| "1".to_owned(), |s| next_number_in(s))
+}
+
+/// Next free integer cue number in `seq`.
+pub fn next_number_in(seq: &Sequence) -> String {
+    let max = seq
+        .all_cues()
+        .iter()
+        .filter_map(|c| c.number.split('.').next()?.parse::<u64>().ok())
+        .max()
         .unwrap_or(0);
     (max + 1).to_string()
 }
 
-/// `(parent, index)` to insert before `before` (or append at top level).
+/// The list to insert into: the one holding `before`, else `list` (the active one).
+fn insert_list<'a>(
+    doc: &'a Document,
+    list: Option<&SequenceId>,
+    before: Option<&str>,
+) -> Result<&'a Sequence, String> {
+    match before.filter(|b| !b.is_empty()) {
+        Some(b) => list_of_cue(doc, b),
+        None => target_list(doc, list),
+    }
+}
+
+/// `(parent, index)` in `seq` to insert before `before` (or append at top level).
 fn insert_position(
-    doc: &Document,
+    seq: &Sequence,
     before: Option<&str>,
 ) -> Result<(Option<CueId>, Option<usize>), String> {
-    let seq = main_seq(doc)?;
     let Some(before) = before.filter(|b| !b.is_empty()) else {
         return Ok((None, None));
     };
@@ -138,12 +165,14 @@ fn insert_position(
     Ok((parent, Some(idx)))
 }
 
-/// CUE-12: a cue for an asset dropped onto the Cue List (kind from the asset kind).
+/// CUE-12: a cue for an asset dropped onto the Cue List `list` (kind from the asset kind).
 pub fn cue_for_asset(
     doc: &Document,
+    list: Option<&SequenceId>,
     asset: &Asset,
     before: Option<&str>,
 ) -> Result<CommandPayload, String> {
+    let seq = insert_list(doc, list, before)?;
     let kind = rows::cue_kind_for_asset(asset.kind)
         .ok_or_else(|| format!("«{}» cannot be played by a cue", asset.display_name()))?;
     let params = match kind {
@@ -163,46 +192,48 @@ pub fn cue_for_asset(
         .map(|(n, _)| n)
         .unwrap_or(asset.display_name());
     let cue = Cue::new(kind, name)
-        .with_number(&next_number(doc))
+        .with_number(&next_number_in(seq))
         .with_params(params);
-    let (parent, index) = insert_position(doc, before)?;
+    let (parent, index) = insert_position(seq, before)?;
     Ok(CommandPayload::CueInsert {
-        sequence: main_seq(doc)?.id.clone(),
+        sequence: seq.id.clone(),
         parent,
         index,
         cue,
     })
 }
 
-/// New empty cue of `kind` before `before` (or at the end).
+/// New empty cue of `kind` in Cue List `list` before `before` (or at the end).
 pub fn new_cue(
     doc: &Document,
+    list: Option<&SequenceId>,
     kind: &str,
     name: &str,
     before: Option<&str>,
 ) -> Result<CommandPayload, String> {
-    let (parent, index) = insert_position(doc, before)?;
+    let seq = insert_list(doc, list, before)?;
+    let (parent, index) = insert_position(seq, before)?;
     Ok(CommandPayload::CueInsert {
-        sequence: main_seq(doc)?.id.clone(),
+        sequence: seq.id.clone(),
         parent,
         index,
-        cue: Cue::new(kind, name).with_number(&next_number(doc)),
+        cue: Cue::new(kind, name).with_number(&next_number_in(seq)),
     })
 }
 
-/// Drag-reorder: move `id` so that it ends up before `before` (or last at top level).
+/// Drag-reorder: move `id` so that it ends up before `before` (or last at top level) — within
+/// the cue's own Cue List.
 pub fn cue_move(doc: &Document, id: &str, before: Option<&str>) -> Result<CommandPayload, String> {
-    let seq = main_seq(doc)?;
-    find_cue(doc, id)?;
+    let seq = list_of_cue(doc, id)?;
     if before == Some(id) {
         return Err("cue dropped onto itself".to_owned());
     }
-    let (parent, index) = match insert_position(doc, before)? {
+    let (parent, index) = match insert_position(seq, before)? {
         (p, Some(i)) => (p, i),
         (p, None) => (p, seq.children.len()),
     };
     // Moving down within the same parent: the removal shifts the target index by one.
-    let cur = insert_position(doc, Some(id))?;
+    let cur = insert_position(seq, Some(id))?;
     let index = if cur.0 == parent && cur.1.is_some_and(|c| c < index) {
         index - 1
     } else {
@@ -217,8 +248,7 @@ pub fn cue_move(doc: &Document, id: &str, before: Option<&str>) -> Result<Comman
 }
 
 pub fn cue_remove(doc: &Document, id: &str) -> Result<CommandPayload, String> {
-    let seq = main_seq(doc)?;
-    find_cue(doc, id)?;
+    let seq = list_of_cue(doc, id)?;
     Ok(CommandPayload::CueRemove {
         sequence: seq.id.clone(),
         id: CueId::from_raw(id),
@@ -360,7 +390,7 @@ mod tests {
         let d = doc();
         let CommandPayload::CueInsert {
             cue, index, parent, ..
-        } = cue_for_asset(&d, &asset(AssetKind::Pdf, "talk.pdf"), Some("B")).unwrap()
+        } = cue_for_asset(&d, None, &asset(AssetKind::Pdf, "talk.pdf"), Some("B")).unwrap()
         else {
             panic!("expected cue.insert")
         };
@@ -368,7 +398,67 @@ mod tests {
         assert_eq!(cue.name, "talk");
         assert_eq!(cue.number, "4");
         assert_eq!((parent, index), (None, Some(1)));
-        assert!(cue_for_asset(&d, &asset(AssetKind::Other, "x.bin"), None).is_err());
+        assert!(cue_for_asset(&d, None, &asset(AssetKind::Other, "x.bin"), None).is_err());
+    }
+
+    /// Two Cue Lists: gestures without an anchor go to the active list, gestures on a cue go
+    /// to that cue's list; numbering is per list.
+    #[test]
+    fn cue_12_edits_target_the_active_cue_list() {
+        let mut d = doc();
+        let mut b = Sequence::new("B", sd_model::cue::SequenceKind::CueList);
+        let mut x = Cue::new(kinds::MEMO, "X").with_number("7");
+        x.id = CueId::from_raw("X");
+        b.children.push(x);
+        let bid = b.id.clone();
+        d.sequences.push(Arc::new(b));
+        let main = d.sequences[0].id.clone();
+
+        let CommandPayload::CueInsert { sequence, cue, .. } =
+            new_cue(&d, Some(&bid), kinds::WAIT, "W", None).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!((sequence, cue.number.as_str()), (bid.clone(), "8"));
+        let CommandPayload::CueInsert { sequence, cue, .. } =
+            cue_for_asset(&d, Some(&bid), &asset(AssetKind::Audio, "s.wav"), None).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!((sequence, cue.number.as_str()), (bid.clone(), "8"));
+        // No / unknown list → the first one.
+        let CommandPayload::CueInsert { sequence, cue, .. } =
+            new_cue(&d, None, kinds::WAIT, "W", None).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!((sequence, cue.number.as_str()), (main.clone(), "4"));
+        // Dropped before a cue of list A while B is active → list A.
+        let CommandPayload::CueInsert {
+            sequence, index, ..
+        } = new_cue(&d, Some(&bid), kinds::WAIT, "W", Some("B")).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!((sequence, index), (main, Some(1)));
+        // Update / remove / move find the cue's own list.
+        let CommandPayload::CueUpdate { sequence, .. } =
+            cue_update(&d, "X", &json!({"name": "Y"})).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(sequence, bid);
+        let CommandPayload::CueRemove { sequence, .. } = cue_remove(&d, "X").unwrap() else {
+            panic!()
+        };
+        assert_eq!(sequence, bid);
+        let CommandPayload::CueMove {
+            sequence, index, ..
+        } = cue_move(&d, "X", None).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!((sequence, index), (bid, 0));
     }
 
     #[test]

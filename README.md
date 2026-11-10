@@ -65,7 +65,31 @@ scripts/build.sh            # macOS / Linux: bootstrap → build → run
 | `cargo xtask check [--strict]` | fmt, clippy `-D warnings`, тесты, check-deps, cargo-deny, cargo-audit, qmllint |
 | `cargo xtask check-deps` | Проверка правил зависимостей между модулями (§8.8) |
 | `cargo xtask gen-schemas` | Генерация JSON-схем API в `docs/api/` |
-| `cargo xtask package` | Release-сборка в `dist/orpheus-<версия>-<платформа>/` |
+| `cargo xtask package` | Release-сборка в `dist/orpheus-<версия>-<платформа>/`: macOS — `Orpheus.app` + `.dmg`; Linux — AppDir + `.tar.gz`; Windows — windeployqt + установщик Inno Setup + zip |
+| `cargo xtask install [--user]` | Собрать пакет и **установить** (см. ниже) |
+| `cargo xtask icons` | Пересоздать PNG/ICO/ICNS из `assets/icons/orpheus-1024.png` |
+
+## Установка и запуск одним кликом
+
+```bash
+cargo xtask install            # собрать и установить
+```
+
+| ОС | Что делает `cargo xtask install` | Запуск | Статус проверки |
+|---|---|---|---|
+| macOS | Собирает `Orpheus.app` (Qt внутри, ad-hoc подпись) и копирует в `/Applications` (`--user` — в `~/Applications`; чужой `Orpheus.app` с другим bundle id не перезаписывается) | Launchpad / Spotlight / Finder; `open -a Orpheus` | проверено на macOS arm64 (`--user`) |
+| Linux | Копирует бинарники в `~/.local/bin`, `orpheus.desktop`, иконки hicolor и mime-тип `.sdshow` в `~/.local/share` — пункт появляется в меню приложений | меню приложений | **не проверено** (нет Linux-машины) |
+| Windows | Запускает установщик Inno Setup (`/SILENT /CURRENTUSER`), если он собран; иначе копирует в `%LOCALAPPDATA%\Programs\Orpheus` и добавляет ярлык в «Пуск» | меню «Пуск» | **не проверено** (нет Windows-машины) |
+
+Готовые артефакты без установки: `cargo xtask package` → `dist/orpheus-<версия>-<платформа>.dmg`
+(перетащить `Orpheus.app` на `Applications`), `….tar.gz` (Linux), `orpheus-<версия>-setup.exe`
+и `.zip` (Windows). Без подписи Apple/Microsoft ОС покажет предупреждение: macOS — правый клик →
+«Открыть» (или `xattr -dr com.apple.quarantine /Applications/Orpheus.app` для скачанной копии).
+Иконка приложения — `assets/icons/`. Ассоциация `.sdshow` объявлена на всех ОС, но проект —
+это *папка* `<имя>.sdshow`; двойной клик в Finder/файловом менеджере открывает его только если
+ОС считает такую папку документом (macOS — да, объявлен package-тип; Windows/Linux — нет).
+На macOS файл приходит событием `QFileOpenEvent`, а не аргументом командной строки — оно в
+приложении пока не обработано (используйте `File → Open` или `orpheus <путь>`).
 
 ## Предварительные требования (BLD-04)
 

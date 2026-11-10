@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic as C
 import QtQuick.Layouts
 import QtQuick.Window
+import QtCore
 import org.orpheus.ui
 
 // Main window (§17.2). Layout only — state comes from Backend (Rust), actions go back as
@@ -34,7 +35,31 @@ C.ApplicationWindow {
     // screenshot mode: "--screenshot-view <view>[@WxH]" (e.g. "menu@1280x720")
     readonly property string shotView: Backend.option("screenshotView").split("@")[0]
 
+    // Splitter positions (SplitView.saveState) — per machine, not in screenshot mode.
+    readonly property bool persistLayout: Backend.option("screenshot") === ""
+    Settings {
+        id: layoutStore
+        category: "layout"
+        property var inner
+        property var outer
+    }
+    function saveLayout() {
+        if (!win.persistLayout || !win.layoutReady) return
+        layoutStore.inner = innerSplit.saveState()
+        layoutStore.outer = outerSplit.saveState()
+    }
+    property bool layoutReady: false
+    function restoreLayout() {
+        if (win.persistLayout) {
+            if (layoutStore.inner) innerSplit.restoreState(layoutStore.inner)
+            if (layoutStore.outer) outerSplit.restoreState(layoutStore.outer)
+        }
+        win.layoutReady = true
+    }
+
     function send(o) { Backend.send(JSON.stringify(o)) }
+    // Finder "open document" (.sdshow double click / Dock drop), see cpp/helpers.cpp.
+    function openFileUrl(url) { projectSwitch.openAt(url) }
     function pad(n) { return String(n).padStart(2, "0") }
 
     Timer {
@@ -61,6 +86,7 @@ C.ApplicationWindow {
         if (r === "help") shortcuts.open()
         else if (r === "delete" && win.editable && win.st.selectedId) Backend.removeCue(win.st.selectedId)
         else if (r === "palette") palette.open()
+        else if (r === "cuelist.new") win.runCommand("cuelist.new")
     }
 
     Item {
@@ -112,96 +138,111 @@ C.ApplicationWindow {
                 clock: win.clock
                 elapsed: win.elapsed
             }
-            RowLayout {
+            // Resizable areas: drag the thin borders; sizes persist per machine (QtCore Settings,
+            // not in screenshot mode). Outer split = work area above | mixer below.
+            C.SplitView {
+                id: outerSplit
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 0
-                LibraryPanel {
-                    visible: win.libraryVisible
-                    Layout.preferredWidth: Theme.s.sidebar
-                    Layout.fillHeight: true
-                    ghost: ghost
-                    editable: win.editable
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 0
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 38
-                        color: Theme.c.panel
-                        TabStrip {
-                            anchors.left: parent.left
-                            anchors.leftMargin: Theme.sp.sm
-                            anchors.bottom: parent.bottom
-                            model: [qsTr("Cue List"), qsTr("Player"), qsTr("Screens"), qsTr("Timeline")]
-                            current: win.centerTab
-                            onPicked: (i) => { win.centerTab = i; keyRoot.forceActiveFocus() }
-                        }
-                        Divider { anchors.bottom: parent.bottom; width: parent.width }
+                orientation: Qt.Vertical
+                handle: SplitHandle { orientation: Qt.Vertical }
+                onResizingChanged: if (!resizing) win.saveLayout()
+
+                C.SplitView {
+                    id: innerSplit
+                    C.SplitView.fillHeight: true
+                    C.SplitView.minimumHeight: 240
+                    orientation: Qt.Horizontal
+                    handle: SplitHandle { orientation: Qt.Horizontal }
+                    onResizingChanged: if (!resizing) win.saveLayout()
+
+                    LibraryPanel {
+                        visible: win.libraryVisible
+                        C.SplitView.preferredWidth: Theme.s.sidebar
+                        C.SplitView.minimumWidth: 180
+                        C.SplitView.maximumWidth: 560
+                        ghost: ghost
+                        editable: win.editable
                     }
-                    StackLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        currentIndex: win.centerTab
-                        CueListView { ghost: ghost; editable: win.editable; selectedId: win.st.selectedId || "" }
-                        PlayerView { st: win.st; ghost: ghost; editable: win.editable }
-                        ScreensView { st: win.st; ghost: ghost; onIdentifyRequested: win.identifyMonitors() }
-                        TimelineView { id: timelineView; ghost: ghost; editable: win.editable }
-                    }
-                }
-                Rectangle {
-                    visible: win.inspectorVisible
-                    Layout.preferredWidth: Theme.s.inspector
-                    Layout.fillHeight: true
-                    color: Theme.c.panel
-                    Divider { vertical: true; height: parent.height }
                     ColumnLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 1
+                        C.SplitView.fillWidth: true
+                        C.SplitView.minimumWidth: 420
                         spacing: 0
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 38
                             color: Theme.c.panel
                             TabStrip {
-                                id: rightTabs
                                 anchors.left: parent.left
                                 anchors.leftMargin: Theme.sp.sm
                                 anchors.bottom: parent.bottom
-                                model: [qsTr("Inspector"), qsTr("Presentation")]
-                            }
-                            Btn {
-                                anchors.right: parent.right
-                                anchors.rightMargin: Theme.sp.sm
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: rightTabs.current === 1
-                                kind: "ghost"
-                                icon: "⧉"
-                                tip: qsTr("Open Presenter View in a separate window")
-                                onClicked: presenterWin.visible = true
+                                model: [qsTr("Cue List"), qsTr("Player"), qsTr("Screens"), qsTr("Timeline")]
+                                current: win.centerTab
+                                onPicked: (i) => { win.centerTab = i; keyRoot.forceActiveFocus() }
                             }
                             Divider { anchors.bottom: parent.bottom; width: parent.width }
                         }
                         StackLayout {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            Layout.margins: Theme.sp.md
-                            // never let a child's minimum size push the column wider
-                            Layout.minimumWidth: 0
-                            Layout.maximumWidth: Theme.s.inspector - 2 * Theme.sp.md
-                            currentIndex: rightTabs.current
-                            InspectorPanel { cue: win.st.selected || null; editable: win.editable }
-                            PresenterPanel { st: win.st; compact: true }
+                            currentIndex: win.centerTab
+                            CueListView { ghost: ghost; editable: win.editable; selectedId: win.st.selectedId || "" }
+                            PlayerView { st: win.st; ghost: ghost; editable: win.editable }
+                            ScreensView { st: win.st; ghost: ghost; onIdentifyRequested: win.identifyMonitors() }
+                            TimelineView { id: timelineView; ghost: ghost; editable: win.editable }
+                        }
+                    }
+                    Rectangle {
+                        visible: win.inspectorVisible
+                        C.SplitView.preferredWidth: Theme.s.inspector
+                        C.SplitView.minimumWidth: 240
+                        C.SplitView.maximumWidth: 640
+                        color: Theme.c.panel
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 0
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 38
+                                color: Theme.c.panel
+                                TabStrip {
+                                    id: rightTabs
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: Theme.sp.sm
+                                    anchors.bottom: parent.bottom
+                                    model: [qsTr("Inspector"), qsTr("Presentation")]
+                                }
+                                Btn {
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: Theme.sp.sm
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: rightTabs.current === 1
+                                    kind: "ghost"
+                                    icon: "⧉"
+                                    tip: qsTr("Open Presenter View in a separate window")
+                                    onClicked: presenterWin.visible = true
+                                }
+                                Divider { anchors.bottom: parent.bottom; width: parent.width }
+                            }
+                            StackLayout {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.margins: Theme.sp.md
+                                // never let a child's minimum size push the column wider
+                                Layout.minimumWidth: 0
+                                currentIndex: rightTabs.current
+                                InspectorPanel { cue: win.st.selected || null; editable: win.editable }
+                                PresenterPanel { st: win.st; compact: true }
+                            }
                         }
                     }
                 }
-            }
-            MixerPanel {
-                visible: win.mixerVisible
-                Layout.fillWidth: true
-                Layout.preferredHeight: Theme.s.mixer
+                MixerPanel {
+                    visible: win.mixerVisible
+                    C.SplitView.preferredHeight: Theme.s.mixer
+                    C.SplitView.minimumHeight: 96
+                    C.SplitView.maximumHeight: 420
+                }
             }
             StatusBar {
                 Layout.fillWidth: true
@@ -274,6 +315,7 @@ C.ApplicationWindow {
             { id: "toggle.toolbar", title: qsTr("Show/hide the toolbar") },
             { id: "plugins", title: qsTr("Plugins…") },
             { id: "settings", title: qsTr("Settings…") },
+            { id: "cuelist.new", title: qsTr("New cue list"), hint: Labels.shortcut("Ctrl+Shift+N") },
             { id: "shortcuts", title: qsTr("Keyboard shortcuts"), hint: "F1" },
             { id: "about", title: qsTr("About Orpheus") },
             { id: "quit", title: qsTr("Quit") }
@@ -284,12 +326,15 @@ C.ApplicationWindow {
     // Menu bar, toolbar and palette all end here. Editing / project switching is refused in
     // Show mode (SAFE-01) even if a disabled item slipped through (the core blocks edits too).
     function runCommand(id) {
-        const editOnly = ["new", "open", "demo", "undo", "redo", "delete", "plugins", "settings",
+        const editOnly = ["new", "open", "demo", "undo", "redo", "delete", "plugins", "settings", "cuelist.new",
                           "toggle.library", "toggle.inspector", "toggle.mixer", "toggle.toolbar", "presentationPanel"]
         if (win.showMode && (editOnly.indexOf(id) >= 0 || id.indexOf("recent:") === 0
                              || id.indexOf("cue.add:") === 0 || id.indexOf("tab:") === 0)) return
         if (id.indexOf("recent:") === 0) return projectSwitch.openRecent(id.substring(7))
         if (id.indexOf("cue.add:") === 0) { const k = id.substring(8); Backend.addCue(k, Labels.kind(k), ""); return }
+        // Cue lists: new (Edit mode) / switch (allowed in Show mode, runtime `transport.list`)
+        if (id === "cuelist.new") { win.centerTab = 0; Backend.cueListEdit("new", JSON.stringify({ name: qsTr("Cue List", "new list name") })); return }
+        if (id.indexOf("cuelist:") === 0) { win.send({ kind: "transport.list", sequence: id.substring(8) }); Backend.setView("selectedCue", ""); return }
         if (id.indexOf("tab:") === 0) { win.centerTab = Number(id.substring(4)); return }
         if (id.indexOf("runmode:") === 0) { win.send({ kind: "show.mode", mode: id.substring(8) }); return }
         if (id.indexOf("lang:") === 0) { Backend.setUiLanguage(id.substring(5), true); return }
@@ -381,6 +426,7 @@ C.ApplicationWindow {
         }
     }
     Component.onCompleted: {
+        win.restoreLayout()
         Backend.request("warnings", "")
         if (Backend.option("screenshot") === "") Backend.request("recovery", "")
         if (Backend.option("screenshot") !== "") {

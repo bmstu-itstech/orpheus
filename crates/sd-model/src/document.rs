@@ -76,6 +76,17 @@ impl Document {
             .iter()
             .find(|s| s.kind == crate::cue::SequenceKind::CueList)
     }
+    /// All Cue Lists in project order.
+    pub fn cue_lists(&self) -> impl Iterator<Item = &Arc<Sequence>> {
+        self.sequences
+            .iter()
+            .filter(|s| s.kind == crate::cue::SequenceKind::CueList)
+    }
+    /// The Cue List `id` if it exists, else the first Cue List.
+    pub fn cue_list_or_main(&self, id: Option<&SequenceId>) -> Option<&Arc<Sequence>> {
+        id.and_then(|id| self.cue_lists().find(|s| &s.id == id))
+            .or_else(|| self.main_cue_list())
+    }
     /// Timeline by id, name or slug of the name.
     pub fn timeline(&self, key: &str) -> Option<&Arc<Timeline>> {
         self.timelines

@@ -322,6 +322,16 @@ static RU: &[(&str, &str)] = &[
     ),
     ("only videos can loop", "Зациклить можно только видео"),
     ("the project has no Cue List", "В проекте нет Cue List"),
+    // ── Cue Lists (cue_lists.rs) ──
+    ("cue list {} not found", "Cue List {0} не найден"),
+    (
+        "the last Cue List cannot be deleted",
+        "Последний Cue List удалить нельзя",
+    ),
+    (
+        "unknown cue list operation `{}`",
+        "Неизвестное действие со списком cue «{0}»",
+    ),
     ("`{}` is not a number", "«{0}» — не число"),
     ("invalid JSON: {}", "Неверный JSON: {0}"),
     ("the project is closed", "Проект закрыт"),

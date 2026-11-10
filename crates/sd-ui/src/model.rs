@@ -233,8 +233,9 @@ impl Worker {
         let d = &self.doc;
         let rt = &self.rt;
         let v = &self.view;
-        let models: [(&str, Vec<Value>); 10] = [
+        let models: [(&str, Vec<Value>); 11] = [
             ("cues", rows::cue_rows(d, rt, v)),
+            ("cueLists", crate::cue_lists::list_rows(d, rt)),
             ("assets", rows::asset_rows(d, &v.library_filter)),
             ("playlists", rows::playlist_rows(d, v)),
             ("playlistItems", rows::playlist_item_rows(d, rt, v)),
@@ -372,6 +373,11 @@ impl Worker {
             "panics": rt.panics,
             "jobs": jobs,
             "hasCueList": rows::has_cue_list(d),
+            "cueList": crate::cue_lists::active(d, rt).map(|s| json!({
+                "id": s.id.as_str(),
+                "name": s.name,
+                "count": d.cue_lists().count(),
+            })).unwrap_or(Value::Null),
         })
     }
 
@@ -381,6 +387,9 @@ impl Worker {
         rx: Receiver<Request>,
         deliver: Box<dyn Fn(UiUpdate) + Send>,
     ) {
+        crate::cue_lists::set_current(
+            crate::cue_lists::active(&self.doc, &self.rt).map(|s| s.id.clone()),
+        );
         let first = self.diff();
         deliver(first);
         let min_gap = Duration::from_millis(33);
@@ -424,6 +433,10 @@ impl Worker {
                 }
             }
             last = Instant::now();
+            // Gesture builders (Backend) add cues to the list the operator sees.
+            crate::cue_lists::set_current(
+                crate::cue_lists::active(&self.doc, &self.rt).map(|s| s.id.clone()),
+            );
             let upd = self.diff();
             if !upd.is_empty() {
                 deliver(upd);
@@ -453,7 +466,7 @@ mod tests {
         let mut w = Worker::new(h.clone());
         let first = w.diff();
         assert!(first.state.is_some());
-        assert_eq!(first.rows.len(), 10);
+        assert_eq!(first.rows.len(), 11);
         assert!(w.diff().is_empty(), "nothing changed");
         let seq = h.snapshot().sequences[0].id.clone();
         h.request(Command::ui(CommandPayload::CueInsert {
@@ -466,7 +479,11 @@ mod tests {
         w.apply_event(&Event::DocumentChanged { changes: vec![] });
         let upd = w.diff();
         let names: Vec<_> = upd.rows.iter().map(|r| r.0.as_str()).collect();
-        assert_eq!(names, vec!["cues"]);
+        assert_eq!(
+            names,
+            vec!["cues", "cueLists"],
+            "cue rows + the tab's count"
+        );
         assert!(upd.rows[0].1.contains("Hello"));
         h.shutdown();
     }
@@ -494,6 +511,56 @@ mod tests {
         assert_eq!(upd.new_alerts.len(), 2);
         w.clear_alerts();
         assert_eq!(w.state_json()["alerts"]["total"], 1);
+        h.shutdown();
+    }
+
+    #[test]
+    fn cue_10_rows_and_next_follow_the_active_cue_list() {
+        let h = core();
+        let mut w = Worker::new(h.clone());
+        let first = h.snapshot().sequences[0].id.clone();
+        h.request(Command::ui(CommandPayload::CueInsert {
+            sequence: first,
+            parent: None,
+            index: None,
+            cue: Cue::new(kinds::MEMO, "In main").with_number("1"),
+        }))
+        .unwrap();
+        let cmds = crate::cue_lists::op(&h.snapshot(), "new", &json!({"name": "Encore"})).unwrap();
+        let CommandPayload::SequenceAdd { sequence } = &cmds[0] else {
+            panic!()
+        };
+        let enc = sequence.id.clone();
+        h.request(Command::ui(cmds[0].clone())).unwrap();
+        h.request(Command::ui(CommandPayload::CueInsert {
+            sequence: enc.clone(),
+            parent: None,
+            index: None,
+            cue: Cue::new(kinds::MEMO, "In encore").with_number("1"),
+        }))
+        .unwrap();
+        w.apply_event(&Event::DocumentChanged { changes: vec![] });
+        let upd = w.diff();
+        let rows_of = |u: &UiUpdate, n: &str| {
+            u.rows
+                .iter()
+                .find(|r| r.0 == n)
+                .map(|r| r.1.clone())
+                .unwrap_or_default()
+        };
+        assert!(rows_of(&upd, "cues").contains("In main"));
+        assert!(rows_of(&upd, "cueLists").contains("Encore"));
+        assert_eq!(w.state_json()["cueList"]["count"], 2);
+        // No engine in this test: feed what the Show Runner reports on `transport.list`.
+        w.apply_event(&Event::RuntimeChanged(
+            sd_model::event::RuntimeEvent::ActiveCueList {
+                sequence: Some(enc.clone()),
+            },
+        ));
+        let upd = w.diff();
+        let cues = rows_of(&upd, "cues");
+        assert!(cues.contains("In encore") && !cues.contains("In main"));
+        assert_eq!(w.state_json()["cueList"]["name"], "Encore");
         h.shutdown();
     }
 

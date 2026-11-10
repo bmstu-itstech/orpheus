@@ -12,8 +12,10 @@ pub mod actions;
 mod bridge;
 pub mod clipboard;
 pub mod context;
+pub mod cue_lists;
 pub mod fader;
 pub mod frames;
+pub mod fsbrowse;
 pub mod i18n;
 pub mod keys;
 pub mod messages;
@@ -27,6 +29,7 @@ pub mod services;
 pub mod sysload;
 pub mod theme;
 pub mod timeline_view;
+pub mod transform_edit;
 
 use std::path::PathBuf;
 use std::sync::Arc;

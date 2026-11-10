@@ -101,7 +101,11 @@ fn update(s: Screen) -> CommandPayload {
 /// * `screen.remove` `{screen}`;
 /// * `layer.add` `{screen, name?}` — on top; `layer.remove` `{screen, layer}`;
 /// * `layer.set` `{screen, layer, name?, opacity?, blend?, fit?, x?, y?, scaleX?, scaleY?,
-///   rotation?, independent?}` (nothing changed → no command);
+///   rotation?, anchorX?, anchorY?, independent?}` (nothing changed → no command); the
+///   interactive transform editor sends this too (one per live step, grouped into one undo
+///   record per gesture by the bridge);
+/// * `layer.nudge` `{screen, layer, dx, dy}` — move by canvas pixels (arrow keys);
+/// * `layer.resetTransform` `{screen, layer}` — position 0, scale 1, rotation 0;
 /// * `layer.move` `{screen, layer, index}` — `index` 0 = bottom;
 /// * `output.add` `{name?, deviceId?, screen?}` — a display output, mapped to `screen`;
 /// * `output.set` `{output, name?, deviceId?, enabled?}`; `output.remove` `{output}`;
@@ -206,6 +210,8 @@ pub fn screen_op(doc: &Document, op: &str, a: &Value) -> Result<Vec<CommandPaylo
                 ("scaleX", &mut t.scale_x),
                 ("scaleY", &mut t.scale_y),
                 ("rotation", &mut t.rotation_deg),
+                ("anchorX", &mut t.anchor_x),
+                ("anchorY", &mut t.anchor_y),
             ] {
                 if let Some(v) = f32_arg(a, k) {
                     *field = v;
@@ -213,12 +219,39 @@ pub fn screen_op(doc: &Document, op: &str, a: &Value) -> Result<Vec<CommandPaylo
             }
             t.scale_x = t.scale_x.clamp(0.0, 100.0);
             t.scale_y = t.scale_y.clamp(0.0, 100.0);
+            t.anchor_x = t.anchor_x.clamp(0.0, 1.0);
+            t.anchor_y = t.anchor_y.clamp(0.0, 1.0);
             if let Some(v) = a.get("independent").and_then(Value::as_bool) {
                 l.independent = v;
             }
             if s.layers[i] == before {
                 return Ok(Vec::new());
             }
+            vec![update(s)]
+        }
+        "layer.nudge" => {
+            let mut s = screen(doc, a)?.clone();
+            let i = layer_index(&s, a)?;
+            let (dx, dy) = (
+                f32_arg(a, "dx").unwrap_or(0.0),
+                f32_arg(a, "dy").unwrap_or(0.0),
+            );
+            if dx == 0.0 && dy == 0.0 {
+                return Ok(Vec::new());
+            }
+            let t = &mut s.layers[i].transform;
+            t.x = ((t.x + dx) * 100.0).round() / 100.0;
+            t.y = ((t.y + dy) * 100.0).round() / 100.0;
+            vec![update(s)]
+        }
+        "layer.resetTransform" => {
+            let mut s = screen(doc, a)?.clone();
+            let i = layer_index(&s, a)?;
+            let t = crate::transform_edit::reset(&s.layers[i].transform);
+            if t == s.layers[i].transform {
+                return Ok(Vec::new());
+            }
+            s.layers[i].transform = t;
             vec![update(s)]
         }
         "layer.move" => {
@@ -337,8 +370,7 @@ pub fn screen_op(doc: &Document, op: &str, a: &Value) -> Result<Vec<CommandPaylo
                 .display_name()
                 .rsplit_once('.')
                 .map_or(asset.display_name(), |(n, _)| n);
-            let seq = doc
-                .main_cue_list()
+            let seq = crate::cue_lists::current(doc)
                 .ok_or_else(|| "the project has no Cue List".to_owned())?;
             let cue = Cue::new(kinds::MEDIA, name)
                 .with_number(&crate::actions::next_number(doc))
@@ -566,6 +598,63 @@ mod tests {
         run(&mut d, "layer.remove", &json!({"screen": s, "layer": "FX"}));
         assert_eq!(d.screens[0].layers.len(), 2);
         assert!(screen_op(&d, "layer.remove", &json!({"screen": s, "layer": "nope"})).is_err());
+    }
+
+    #[test]
+    fn vid_10_layer_nudge_reset_and_anchor() {
+        let mut d = doc();
+        let s = sid(&d);
+        let l = d.screens[0].layers[0].id.as_str().to_owned();
+        run(
+            &mut d,
+            "layer.nudge",
+            &json!({"screen": s, "layer": l, "dx": 10, "dy": -1}),
+        );
+        run(
+            &mut d,
+            "layer.nudge",
+            &json!({"screen": s, "layer": l, "dx": 0.1}),
+        );
+        let t = &d.screens[0].layers[0].transform;
+        assert_eq!((t.x, t.y), (10.1, -1.0));
+        assert!(
+            screen_op(&d, "layer.nudge", &json!({"screen": s, "layer": l}))
+                .unwrap()
+                .is_empty()
+        );
+        run(
+            &mut d,
+            "layer.set",
+            &json!({"screen": s, "layer": l, "scaleX": 0.5, "rotation": 45,
+                    "anchorX": 0, "anchorY": 7}),
+        );
+        let t = &d.screens[0].layers[0].transform;
+        assert_eq!(
+            (t.anchor_x, t.anchor_y),
+            (0.0, 1.0),
+            "anchor clamped to 0…1"
+        );
+        run(
+            &mut d,
+            "layer.resetTransform",
+            &json!({"screen": s, "layer": l}),
+        );
+        let t = &d.screens[0].layers[0].transform;
+        assert_eq!(
+            (t.x, t.y, t.scale_x, t.scale_y, t.rotation_deg),
+            (0.0, 0.0, 1.0, 1.0, 0.0)
+        );
+        assert_eq!(t.anchor_x, 0.0, "anchor kept");
+        assert!(
+            screen_op(
+                &d,
+                "layer.resetTransform",
+                &json!({"screen": s, "layer": l})
+            )
+            .unwrap()
+            .is_empty(),
+            "already reset → no undo step"
+        );
     }
 
     #[test]

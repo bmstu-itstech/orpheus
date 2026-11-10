@@ -26,8 +26,9 @@ pub struct Clipboard {
     pub assets: Vec<Asset>,
 }
 
+/// Paste target: the active Cue List (see [`crate::cue_lists`]).
 fn main_seq(doc: &Document) -> Result<&sd_model::Sequence, String> {
-    doc.main_cue_list()
+    crate::cue_lists::current(doc)
         .map(|s| &**s)
         .ok_or_else(|| "the project has no Cue List".to_owned())
 }
@@ -60,13 +61,13 @@ fn position<'a>(
 /// CUE-13: duplicate a cue (with its children) right after itself, numbered between it and
 /// the next cue without renumbering anything (CUE-04).
 pub fn cue_duplicate(doc: &Document, id: &str) -> Result<CommandPayload, String> {
-    let seq = main_seq(doc)?;
+    let seq = crate::actions::list_of_cue(doc, id)?;
     let cid = CueId::from_raw(id);
     let (parent, idx, siblings) =
         position(&seq.children, &cid, None).ok_or_else(|| format!("cue {id} not found"))?;
     let orig = &siblings[idx];
     let mut copy = with_new_ids(orig);
-    let mut used = used_numbers(doc);
+    let mut used = used_numbers(seq);
     if !orig.number.is_empty() {
         let next = siblings.get(idx + 1).map(|c| c.number.as_str());
         let mut n = number_between(Some(&orig.number), next);
@@ -93,16 +94,12 @@ pub fn cue_duplicate(doc: &Document, id: &str) -> Result<CommandPayload, String>
     })
 }
 
-fn used_numbers(doc: &Document) -> Vec<String> {
-    doc.main_cue_list()
-        .map(|s| {
-            s.all_cues()
-                .iter()
-                .filter(|c| !c.number.is_empty())
-                .map(|c| c.number.clone())
-                .collect()
-        })
-        .unwrap_or_default()
+fn used_numbers(seq: &sd_model::Sequence) -> Vec<String> {
+    seq.all_cues()
+        .iter()
+        .filter(|c| !c.number.is_empty())
+        .map(|c| c.number.clone())
+        .collect()
 }
 
 /// Copied children keep their numbers only where those are still free; otherwise they become
@@ -150,10 +147,9 @@ fn referenced_assets(cue: &Cue, out: &mut Vec<AssetId>) {
 
 /// CUE-13: copy cues (by id, in list order) with the assets they use, as clipboard JSON.
 pub fn cues_copy(doc: &Document, ids: &[String]) -> Result<String, String> {
-    let seq = main_seq(doc)?;
-    let cues: Vec<Cue> = seq
-        .all_cues()
-        .into_iter()
+    let cues: Vec<Cue> = doc
+        .cue_lists()
+        .flat_map(|s| s.all_cues())
         .filter(|c| ids.iter().any(|i| i == c.id.as_str()))
         .cloned()
         .collect();
@@ -196,7 +192,10 @@ pub fn cues_paste(
     if clip.kind != CLIPBOARD_KIND || clip.version != 1 {
         return Err("not Orpheus cues (unknown clipboard format)".to_owned());
     }
-    let seq = main_seq(doc)?;
+    let seq = match before.filter(|b| !b.is_empty()) {
+        Some(b) => crate::actions::list_of_cue(doc, b)?,
+        None => main_seq(doc)?,
+    };
     let (parent, mut index) = match before.filter(|b| !b.is_empty()) {
         Some(b) => {
             let (p, i, _) = position(&seq.children, &CueId::from_raw(b), None)
@@ -211,8 +210,10 @@ pub fn cues_paste(
         .filter(|a| doc.asset(&a.id).is_none())
         .map(|asset| CommandPayload::AssetAdd { asset })
         .collect();
-    let mut next = crate::actions::next_number(doc).parse::<u64>().unwrap_or(1);
-    let mut used = used_numbers(doc);
+    let mut next = crate::actions::next_number_in(seq)
+        .parse::<u64>()
+        .unwrap_or(1);
+    let mut used = used_numbers(seq);
     for cue in &clip.cues {
         let mut c = with_new_ids(cue);
         if !c.number.is_empty() {

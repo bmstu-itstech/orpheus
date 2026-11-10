@@ -5,7 +5,7 @@
 > Подробности требований — `ORPHEUS_SPEC.md`; покрытие тестами — `docs/traceability.md`;
 > решения — `docs/adr/`.
 
-Последнее обновление: **2026-11-10**, ветка `dev`, коммит `817fc1f` (версия 0.1.0, тег не поставлен).
+Последнее обновление: **2026-11-10**, ветка `dev`, после `795d90b` — установщики, иконка, трансформация слоёв мышью, несколько cue-листов, изменяемые панели, дерево папок (версия 0.1.0, тег не поставлен).
 
 ## 1. Как продолжить (5 минут)
 
@@ -16,7 +16,9 @@ cargo xtask run                     # сборка + запуск (без про
 cargo xtask run -- target/demo/Demo.sdshow --windowed-outputs
 cargo xtask demo --force            # пересоздать демо-проект
 cargo xtask check                   # fmt, clippy -D warnings, тесты, check-deps, qmllint
-cargo xtask package                 # release + dist/orpheus-<ver>-macos-arm64/Orpheus.app (macdeployqt)
+cargo xtask package                 # release + dist/…/Orpheus.app + .dmg (macOS); AppDir+tar.gz (Linux); Inno Setup (Windows)
+cargo xtask install [--user]        # собрать и установить: /Applications (или ~/Applications), ~/.local (Linux), per-user setup (Windows)
+cargo xtask icons                   # перегенерировать иконки из assets/icons/orpheus-1024.png
 cargo test -p sd-app --test scenario_s1 --test scenario_s4 --test scenario_s5   # сценарии 0.1
 ```
 
@@ -65,7 +67,30 @@ macOS/Windows/Linux, запустить CI на GitHub, собрать паке�
 Открытые вопросы владельцу: сдвиг standby сигналом `transport` (как сейчас) vs как в QLab;
 триггер «старт шоу» = первый GO сеанса (ADR 0009).
 
-Сделано в этой итерации:
+**Итерация «удобство» (2026-11-10, после `795d90b`)** — по просьбе владельца, без продвижения по ТЗ:
+* Установка одним кликом: `cargo xtask install` (macOS — `Orpheus.app` в /Applications, Qt внутри,
+  `.dmg` с ярлыком Applications, ассоциация `.sdshow`, открытие проекта двойным кликом из Finder
+  через `QFileOpenEvent` → `openFileUrl` в Main/Start.qml); Linux — AppDir/`.desktop`/mime/иконки,
+  установка в `~/.local`; Windows — windeployqt + `packaging/windows/orpheus.iss` + иконка в exe
+  (`crates/sd-app/build.rs`). Linux/Windows **не проверены**. Тесты BLD-20…23 в xtask.
+* Иконка приложения (`assets/icons/`, собственный ассет автора), иконка окна (`cpp/helpers.cpp`).
+* Изменяемые области: `SplitView` + `qml/components/SplitHandle.qml` в главном окне и во вкладке
+  «Экраны»; размеры в `QtCore.Settings` (`layout`, `layout.screens`).
+* Библиотека: режим «Папки» — добавить папку, дерево (ленивое, только играемые типы), перетаскивание
+  файла = импорт + обычный drag ассета (`sd_ui::fsbrowse`, `bridge/fsbrowse.rs`,
+  `Backend.importFileNow`); папки хранятся в `QtCore.Settings` по пути проекта (не в проекте).
+* Несколько cue-листов («плейлистов»): вкладки над списком (создать/переименовать/дублировать/
+  переставить/удалить), меню «Шоу», ⌘/Ctrl+Shift+N, палитра; выбранный список = активный для GO;
+  у каждого свой standby; команда `transport.list`, событие `ActiveCueList`, `sequence.move`
+  (`sd_ui::cue_lists`, `crates/sd-engine/tests/cue_lists.rs`). Активный список не сохраняется.
+* «Экраны»: редактор трансформации как в Millumin — выбор кликом, перемещение, масштаб за
+  углы/края (Shift — пропорции, Alt — от опоры), поворот (Shift — шаг 15°), привязка к краям/центру,
+  стрелки, двойной клик — сброс, точка опоры 3×3; одно действие = один шаг undo. Геометрия
+  компоновщика перенесена в `sd_model::geom` (общая для UI и `sd-video`); `sd_ui::transform_edit`,
+  `bridge/screen_transform.rs`, `qml/views/TransformCanvas.qml`. Тесты `vid_10_*`.
+  Не проверено руками мышью; у PDF на слое нет рамки.
+
+Сделано в предыдущей итерации:
 1. ✅ Вкладка «Экраны» (Millumin-lite), сделано 2026-11-10:
    * экраны: добавить / переименовать / разрешение (пресеты + своё) / частота / фон / удалить;
    * слои: добавить / удалить / переименовать / порядок (перетаскивание за «⠿» и ↑↓) /
@@ -167,4 +192,5 @@ macOS/Windows/Linux, запустить CI на GitHub, собрать паке�
 | 2026-11-10 | `bdf5553` | Меню и панель инструментов внутри окна (QML, одинаково на всех ОС) вместо «☰»; `--screenshot-view menu[:N]\|overflow`, размер `@ШxВ` |
 | 2026-11-10 | `817fc1f` | PDF без PDFium: poppler CLI fallback (ADR 0010), рендерер в предпроверке/«О программе»/bootstrap, демо-PDF, фикс «документа под управлением» в Presenter View |
 | 2026-11-10 | `817fc1f` | VID-40 звук видео через sd-audio (ADR 0011): `sd_engine::video_sound`, `VoiceSpec::clock_locked`, `VideoEngine::show_at`, параметр `bus` у cue `media`, AAC-приминг, демо-ролик со звуком, тесты `vid_40_*` и звук ролика в S1 |
+| 2026-11-10 | (этот) | Установщики macOS/Linux/Windows, иконка, изменяемые панели, дерево папок, несколько cue-листов, трансформация слоёв мышью |
 | 2026-11-10 | `78e527f` | Версия 0.1.0 (`chore(release)`); тег не поставлен — ждёт ручной проверки S1/S4/S5 |

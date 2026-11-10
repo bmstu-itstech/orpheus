@@ -37,7 +37,15 @@ QString orpheus_system_languages()
     return QLocale::system().uiLanguages().join(QLatin1Char(','));
 }
 
+#include <QtCore/QEvent>
+#include <QtCore/QMetaObject>
+#include <QtCore/QPointer>
+#include <QtCore/QUrl>
+#include <QtGui/QFileOpenEvent>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QIcon>
+#include <QtGui/QImage>
+#include <QtGui/QPixmap>
 #include <QtQml/QQmlApplicationEngine>
 
 #if defined(_WIN32)
@@ -80,8 +88,56 @@ double orpheus_process_cpu_seconds()
 #endif
 }
 
-int orpheus_exec(const QString& url)
+namespace {
+// macOS hands documents opened from Finder (double click on a .sdshow, drop on the Dock icon)
+// to the app as QFileOpenEvent, not argv. Forward them to the root QML object's
+// `openFileUrl(url)`; events that arrive before the root exists are delivered after load.
+class FileOpenForwarder : public QObject {
+public:
+    QPointer<QObject> root;
+    QString pending;
+
+    void deliver(const QString& url)
+    {
+        if (root.isNull()) {
+            pending = url;
+            return;
+        }
+        QMetaObject::invokeMethod(root.data(), "openFileUrl", Qt::QueuedConnection,
+                                  Q_ARG(QVariant, QVariant(url)));
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::FileOpen) {
+            auto* fo = static_cast<QFileOpenEvent*>(event);
+            QUrl u = fo->url();
+            if (u.isEmpty()) {
+                u = QUrl::fromLocalFile(fo->file());
+            }
+            deliver(u.toString());
+            return true;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+};
+} // namespace
+
+int orpheus_exec(const QString& url, rust::Slice<const uint8_t> icon_png)
 {
+    if (icon_png.size() > 0) {
+        QImage img;
+        if (img.loadFromData(reinterpret_cast<const uchar*>(icon_png.data()), int(icon_png.size()), "PNG")) {
+            QGuiApplication::setWindowIcon(QIcon(QPixmap::fromImage(img)));
+        }
+    }
+    FileOpenForwarder forwarder;
+    QCoreApplication::instance()->installEventFilter(&forwarder);
+    struct Unfilter {
+        FileOpenForwarder* f;
+        ~Unfilter() { QCoreApplication::instance()->removeEventFilter(f); }
+    } unfilter { &forwarder };
     QQmlApplicationEngine engine;
     current_engine = &engine;
     struct Reset {
@@ -93,6 +149,11 @@ int orpheus_exec(const QString& url)
     engine.load(QUrl(url));
     if (engine.rootObjects().isEmpty()) {
         return 2;
+    }
+    forwarder.root = engine.rootObjects().first();
+    if (!forwarder.pending.isEmpty()) {
+        forwarder.deliver(forwarder.pending);
+        forwarder.pending.clear();
     }
     return QGuiApplication::exec();
 }

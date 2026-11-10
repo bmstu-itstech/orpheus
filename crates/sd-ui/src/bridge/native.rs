@@ -26,7 +26,7 @@ pub mod ffi {
         fn orpheus_install_translation(data: &[u8]) -> bool;
         fn orpheus_prepare_application();
         fn orpheus_system_languages() -> QString;
-        fn orpheus_exec(url: &QString) -> i32;
+        fn orpheus_exec(url: &QString, icon_png: &[u8]) -> i32;
         fn orpheus_retranslate();
         fn orpheus_process_cpu_seconds() -> f64;
     }
@@ -47,9 +47,12 @@ pub fn install_translation(data: &'static [u8]) -> bool {
     ffi::orpheus_install_translation(data)
 }
 
+/// Application/window icon (the project's own asset, see assets/README.md).
+static APP_ICON_PNG: &[u8] = include_bytes!("../../../../assets/icons/orpheus-256.png");
+
 /// Load `url` and run the Qt event loop (2 = the QML failed to load).
 pub fn exec(url: &str) -> i32 {
-    ffi::orpheus_exec(&cxx_qt_lib::QString::from(url))
+    ffi::orpheus_exec(&cxx_qt_lib::QString::from(url), APP_ICON_PNG)
 }
 
 /// Re-evaluate `qsTr` bindings after a language change.

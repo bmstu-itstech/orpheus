@@ -88,6 +88,8 @@ pub enum UiAction {
     StandbyNext,
     /// Remove the selected cue (Edit mode only; the core rejects it in Show mode).
     DeleteSelected,
+    /// Create a new Cue List (`Ctrl/Cmd+Shift+N`; QML supplies the translated name).
+    NewCueList,
     /// Send this command through the core.
     Command(CommandPayload),
     None,
@@ -104,6 +106,7 @@ impl UiAction {
             Self::StandbyPrev => "standby_prev",
             Self::StandbyNext => "standby_next",
             Self::DeleteSelected => "delete",
+            Self::NewCueList => "cuelist.new",
             Self::Command(_) => "command",
             Self::None => "",
         }
@@ -233,6 +236,7 @@ pub fn action_for(
             ("Z", false) => return UiAction::Undo,
             ("Z", true) | ("Y", false) => return UiAction::Redo,
             ("K", false) => return UiAction::CommandPalette,
+            ("N", true) => return UiAction::NewCueList,
             ("Slash", _) => return UiAction::ShortcutHelp,
             _ => {}
         }
@@ -403,5 +407,15 @@ mod tests {
             UiAction::None
         );
         assert_eq!(modifier_names(CONTROL | SHIFT), vec!["Ctrl", "Shift"]);
+        // New Cue List: Ctrl/Cmd+Shift+N, also with the Russian layout (Т = N).
+        assert_eq!(
+            action_for(0x4e, CONTROL | SHIFT, KeyArea::Main, defaults),
+            UiAction::NewCueList
+        );
+        assert_eq!(
+            action_for(0x0422, CONTROL | SHIFT, KeyArea::Main, defaults),
+            UiAction::NewCueList
+        );
+        assert_eq!(UiAction::NewCueList.name(), "cuelist.new");
     }
 }

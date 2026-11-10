@@ -337,6 +337,12 @@ impl ScreenRenderer {
         self.layers.iter().map(|l| l.position(now)).collect()
     }
 
+    /// Content size of every layer (see [`LayerState::content_size`]).
+    pub fn content_sizes(&self) -> Vec<Option<(f32, f32)>> {
+        let canvas = self.size();
+        self.layers.iter().map(|l| l.content_size(canvas)).collect()
+    }
+
     /// Duration of the current content of every layer (`None` = still / unknown).
     pub fn durations(&self) -> Vec<Option<TimeUs>> {
         self.layers.iter().map(LayerState::duration).collect()

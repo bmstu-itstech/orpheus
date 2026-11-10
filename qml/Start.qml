@@ -30,6 +30,8 @@ C.ApplicationWindow {
     property var office: null
     property bool identify: false
 
+    // Finder "open document" (.sdshow double click / Dock drop), see cpp/helpers.cpp.
+    function openFileUrl(url) { Backend.openProject(url, false) }
     function saveSettings(patch) {
         win.settings = Object.assign({}, win.settings, patch)
         Backend.setSettings(JSON.stringify(win.settings))

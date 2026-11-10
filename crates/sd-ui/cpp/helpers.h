@@ -18,4 +18,6 @@ void orpheus_retranslate();
 double orpheus_process_cpu_seconds();
 // Loads the main QML document into a QQmlApplicationEngine and runs the event loop.
 // Returns 2 if the document failed to load (instead of idling without a window).
-int orpheus_exec(const QString& url);
+// `icon_png` (may be empty) becomes the window icon; Finder "open document" events are
+// forwarded to the root object's `openFileUrl(url)`.
+int orpheus_exec(const QString& url, rust::Slice<const uint8_t> icon_png);

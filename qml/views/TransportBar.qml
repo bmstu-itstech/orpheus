@@ -46,7 +46,8 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 2
             Label {
-                text: qsTr("NEXT")
+                // with several cue lists: which one GO acts on
+                text: qsTr("NEXT") + (bar.st.cueList && bar.st.cueList.count > 1 ? "  ·  " + bar.st.cueList.name : "")
                 font.pixelSize: Theme.f.xs
                 font.weight: Font.DemiBold
                 font.letterSpacing: 1

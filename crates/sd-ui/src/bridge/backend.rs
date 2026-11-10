@@ -64,6 +64,8 @@ pub mod qobject {
         #[qinvokable]
         fn import_urls(self: &Backend, urls: &QString, target: &QString);
         #[qinvokable]
+        fn import_file_now(self: &Backend, path: &QString) -> QString;
+        #[qinvokable]
         fn set_bus_gain(self: &Backend, bus: &QString, pos: f64);
         #[qinvokable]
         fn commit_bus_gain(self: &Backend, bus: &QString, pos: f64);
@@ -129,6 +131,9 @@ pub mod qobject {
         fn layer_status(self: &Backend, layer: &QString) -> QString;
         #[qinvokable]
         fn preview_info(self: &Backend, screen: &QString) -> QString;
+        /// Cue List tabs: new / rename / remove / duplicate / move (`cue_lists::op`).
+        #[qinvokable]
+        fn cue_list_edit(self: &Backend, op: &QString, args: &QString);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -381,7 +386,8 @@ impl qobject::Backend {
             let a = doc
                 .asset(&AssetId::from_raw(&asset))
                 .ok_or_else(|| format!("asset {asset} not found"))?;
-            actions::cue_for_asset(doc, a, Some(&before)).map(|c| vec![c])
+            let list = crate::cue_lists::current_id();
+            actions::cue_for_asset(doc, list.as_ref(), a, Some(&before)).map(|c| vec![c])
         });
     }
 
@@ -402,7 +408,8 @@ impl qobject::Backend {
         let (kind, name, before) = (s(kind), s(name), s(before));
         self.build(move |doc| {
             let b = (!before.is_empty()).then_some(before.as_str());
-            actions::new_cue(doc, &kind, &name, b).map(|c| vec![c])
+            let list = crate::cue_lists::current_id();
+            actions::new_cue(doc, list.as_ref(), &kind, &name, b).map(|c| vec![c])
         });
     }
 
@@ -462,8 +469,11 @@ impl qobject::Backend {
                         .extend(assets.iter().cloned());
                     if let Some(before) = target.strip_prefix("cues:") {
                         let mut before = before.to_owned();
+                        let list = crate::cue_lists::current_id();
                         for a in assets.iter().rev() {
-                            if let Ok(c) = actions::cue_for_asset(&next, a, Some(&before)) {
+                            if let Ok(c) =
+                                actions::cue_for_asset(&next, list.as_ref(), a, Some(&before))
+                            {
                                 if let CommandPayload::CueInsert { cue, .. } = &c {
                                     before = cue.id.as_str().to_owned();
                                 }
@@ -480,6 +490,43 @@ impl qobject::Backend {
                 let _ = tx.send(CmdJob::Build(build));
                 toast_from(&qt, "info", format!("imported:{n}"), String::new());
             });
+    }
+
+    /// Library folder tree (UI-11): a file dragged out of the tree must carry an asset id like
+    /// any library item. Probe it right now (one file; the Qt thread waits for the probe) and
+    /// queue `asset.add` — the command thread is FIFO, so the cue/layer/playlist command built
+    /// on drop sees the asset. An already imported file returns its existing id. Empty string
+    /// on failure (the reason arrives as a toast).
+    pub fn import_file_now(&self, path: &QString) -> QString {
+        let Some(ctx) = ctx() else {
+            return QString::default();
+        };
+        let p = PathBuf::from(s(path));
+        let asset = match ctx.services.import_files(std::slice::from_ref(&p)).pop() {
+            Some(Ok(a)) => a,
+            Some(Err(e)) => {
+                toast_from(&self.qt(), "warning", e, String::new());
+                return QString::default();
+            }
+            None => return QString::default(),
+        };
+        if let Some(have) = ctx
+            .core
+            .snapshot()
+            .library
+            .assets
+            .iter()
+            .find(|a| a.media_ref.path_rel == asset.media_ref.path_rel)
+        {
+            return QString::from(have.id.as_str());
+        }
+        let id = QString::from(asset.id.as_str());
+        if let Some(tx) = self.rust().cmd_tx.clone() {
+            let build: Build =
+                Box::new(move |_doc: &Document| Ok(vec![CommandPayload::AssetAdd { asset }]));
+            let _ = tx.send(CmdJob::Build(build));
+        }
+        id
     }
 
     pub fn set_bus_gain(&self, bus: &QString, pos: f64) {
@@ -925,6 +972,14 @@ impl qobject::Backend {
             CmdJob::Persist(f)
         } else {
             CmdJob::Build(f)
+        });
+    }
+
+    pub fn cue_list_edit(&self, op: &QString, args: &QString) {
+        let (op, args) = (s(op), s(args));
+        self.build(move |doc| {
+            let a: Value = serde_json::from_str(&args).map_err(|e| e.to_string())?;
+            crate::cue_lists::op(doc, &op, &a)
         });
     }
 

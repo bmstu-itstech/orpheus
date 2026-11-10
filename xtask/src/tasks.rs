@@ -218,12 +218,55 @@ pub fn gen_schemas(args: &[String]) -> Result<()> {
 /// `cargo xtask package` — release build + staging directory `dist/orpheus-<ver>-<platform>/`.
 pub fn package_dist(args: &[String]) -> Result<()> {
     let mut deploy = true;
+    let mut dmg = true;
     for a in args {
         match a.as_str() {
             "--no-deploy" => deploy = false,
+            "--no-dmg" => dmg = false,
             bad => bail!("unknown package option `{bad}`"),
         }
     }
+    stage_package(deploy, dmg).map(|_| ())
+}
+
+/// `cargo xtask install [--user] [--no-deploy]`: package, then install for this OS
+/// (macOS: Orpheus.app → /Applications or ~/Applications; Linux: ~/.local; Windows: installer).
+pub fn install(args: &[String]) -> Result<()> {
+    let mut deploy = true;
+    let mut user = false;
+    for a in args {
+        match a.as_str() {
+            "--no-deploy" => deploy = false,
+            "--user" => user = true,
+            bad => bail!("unknown install option `{bad}`"),
+        }
+    }
+    let staged = stage_package(deploy, false)?;
+    match std::env::consts::OS {
+        "macos" => {
+            let apps = if user {
+                PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?)
+                    .join("Applications")
+            } else {
+                PathBuf::from("/Applications")
+            };
+            let dest = crate::package_macos::install_app(&staged.dist.join("Orpheus.app"), &apps)?;
+            println!("\ninstalled: {}", dest.display());
+            println!("launch: open '{}'", dest.display());
+            Ok(())
+        }
+        "windows" => crate::package_windows::install(&staged.dist, &staged.version),
+        _ => crate::package_linux::install(&staged.dist, &staged.version),
+    }
+}
+
+/// Result of [`stage_package`].
+pub struct Staged {
+    pub dist: PathBuf,
+    pub version: String,
+}
+
+fn stage_package(deploy: bool, dmg: bool) -> Result<Staged> {
     run(cargo().args(["build", "--release"]))?;
 
     let meta = metadata()?;
@@ -277,7 +320,24 @@ pub fn package_dist(args: &[String]) -> Result<()> {
             .with_context(|| format!("removing bin/{file}"))?;
         copied.retain(|c| *c != format!("bin/{file}"));
         copied.push("Orpheus.app".into());
+        if dmg {
+            // Not `with_extension`: the folder name contains dots ("orpheus-0.1.0-…").
+            let mut dmg_name = dist.file_name().unwrap_or_default().to_os_string();
+            dmg_name.push(".dmg");
+            let dmg_path = dist.with_file_name(dmg_name);
+            crate::package_macos::make_dmg(&b.path, &dmg_path)?;
+            println!("package: disk image {}", dmg_path.display());
+        }
         bundle = Some(b);
+    }
+    let mut platform_notes = Vec::new();
+    match std::env::consts::OS {
+        "linux" => {
+            platform_notes =
+                crate::package_linux::package(&dist, &dist.join("bin"), &version, deploy)?;
+        }
+        "windows" => platform_notes = crate::package_windows::package(&dist, &version, deploy)?,
+        _ => {}
     }
     for doc in [
         "LICENSE",
@@ -299,34 +359,25 @@ pub fn package_dist(args: &[String]) -> Result<()> {
         copied.join(", "),
         dist.display()
     );
-    println!("\nTODO (platform-specific steps, not automated yet — §18.3):");
-    match std::env::consts::OS {
-        "windows" => println!(
-            "  - windeployqt the app (Qt DLLs + QML imports); add libmpv-2.dll and pdfium.dll\n  \
-             - build the NSIS/WiX installer from packaging/windows/; portable ZIP\n  \
-             - optional code signing"
-        ),
-        "macos" => {
-            if let Some(b) = &bundle {
-                println!(
-                    "  - Orpheus.app: {} (Qt deployed: {})",
-                    b.path.display(),
-                    if b.qt_deployed { "yes" } else { "no" }
-                );
-                for n in &b.notes {
-                    println!("  - {n}");
-                }
-            }
+    println!("\nplatform steps (§18.3):");
+    if let Some(b) = &bundle {
+        println!(
+            "  - Orpheus.app: {} (Qt deployed: {})",
+            b.path.display(),
+            if b.qt_deployed { "yes" } else { "no" }
+        );
+        for n in &b.notes {
+            println!("  - {n}");
         }
-        _ => println!(
-            "  - linuxdeploy + linuxdeploy-plugin-qt → AppImage (build on the oldest supported \
-             Ubuntu LTS)\n  - .deb and Flatpak manifest (packaging/linux/)"
-        ),
     }
+    for n in &platform_notes {
+        println!("  - {n}");
+    }
+    println!("  - not automated: code signing, libmpv/PDFium bundling, .deb, Flatpak");
     println!(
         "  (archives, SHA-256 checksums and the SBOM are produced by .github/workflows/release.yml)"
     );
-    Ok(())
+    Ok(Staged { dist, version })
 }
 
 #[cfg(test)]

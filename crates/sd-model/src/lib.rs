@@ -11,6 +11,7 @@ pub mod document;
 pub mod entities;
 pub mod error;
 pub mod event;
+pub mod geom;
 pub mod ids;
 pub mod time;
 pub mod timeline;
