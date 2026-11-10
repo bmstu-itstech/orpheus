@@ -10,8 +10,11 @@
 //! 4. a video clip (GO 3), when it ends background music follows automatically (auto-follow);
 //! 5. no clicks anywhere (AUD-37), one operator, three GO presses.
 //!
+//! The clip is a real video with a sound track when ffmpeg is installed: its sound plays
+//! through the audio engine on the Master bus (VID-40) and is checked here.
+//!
 //! Not covered here (manual script `docs/manual-tests-0.1.md`): the real PDF/PPTX rendering,
-//! the picture on a projector, the video's own sound (VID-40, needs libmpv) and real devices.
+//! the picture on a projector and real devices.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -35,6 +38,7 @@ fn state(show: &sd_app::offline::OfflineShow, n: &str) -> CueState {
 #[test]
 fn s1_meeting_playlist_fade_presentation_clicker_video_background_music() {
     let dir = tempfile::tempdir().unwrap();
+    let mut clip_has_sound = false;
     let (root, doc) = project(dir.path(), |root, d| {
         let a = tone(root, "walk-in-1.wav", 440.0, 3.0);
         let b = tone(root, "walk-in-2.wav", 550.0, 3.0);
@@ -44,7 +48,8 @@ fn s1_meeting_playlist_fade_presentation_clicker_video_background_music() {
         add_asset(d, "background", AssetKind::Audio, &bg);
         let deck = placeholder(root, "media/report.pdf");
         add_asset(d, "report", AssetKind::Pdf, &deck);
-        let clip = placeholder(root, "media/clip.mp4");
+        let (clip, sound) = video_with_sound(root, "media/clip.mp4", 3.0);
+        clip_has_sound = sound;
         add_asset(d, "clip", AssetKind::Video, &clip);
 
         let player = Arc::make_mut(&mut d.players[0]);
@@ -170,10 +175,20 @@ fn s1_meeting_playlist_fade_presentation_clicker_video_background_music() {
         show.rms(t_video + secs(3.0) + secs(1.2), t_video + secs(5.5)) > 0.2,
         "background music after the clip (auto-follow, 1 s fade-in)"
     );
-    assert!(
-        show.rms(t_video + secs(0.1), t_video + secs(2.9)) < 0.001,
-        "nothing else sounds during the clip (its own sound is VID-40, not in this headless run)"
-    );
+    if clip_has_sound {
+        // VID-40: the clip's own sound (660 Hz, amplitude 0.25 → rms ≈ 0.18) plays with it.
+        let rms = show.rms(t_video + secs(0.2), t_video + secs(2.8));
+        assert!(
+            (0.12..0.25).contains(&rms),
+            "video with sound: rms {rms} during the clip"
+        );
+    } else {
+        eprintln!("ffmpeg not found — the clip is a placeholder without sound");
+        assert!(
+            show.rms(t_video + secs(0.1), t_video + secs(2.9)) < 0.001,
+            "nothing else sounds during the clip"
+        );
+    }
 
     // ── 5. Whole run: no clicks (largest step of a 0.5-amplitude 550 Hz sine ≈ 0.036).
     let end = show.now();

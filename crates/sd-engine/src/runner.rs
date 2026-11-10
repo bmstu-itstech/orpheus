@@ -120,6 +120,8 @@ pub struct ShowRunner {
     pub(crate) layer_published: HashSet<String>,
     /// TRG-01 time-of-day / show-start triggers.
     pub(crate) triggers: crate::triggers::TriggerState,
+    /// Video sound bookkeeping (VID-40).
+    pub(crate) vs: crate::video_sound::VideoSoundState,
 }
 
 impl std::fmt::Debug for ShowRunner {
@@ -157,6 +159,7 @@ impl ShowRunner {
             layer_media: HashMap::new(),
             layer_published: HashSet::new(),
             triggers: Default::default(),
+            vs: Default::default(),
         };
         r.sync_document(&[DocChange::All]);
         r
@@ -202,6 +205,9 @@ impl ShowRunner {
     }
     pub fn audio(&self) -> &dyn AudioEngine {
         &*self.e.audio
+    }
+    pub fn video(&self) -> &dyn VideoEngine {
+        &*self.e.video
     }
 
     /// Publish player positions into `hub` (slot `player.<id>`, ≈ 20 Hz) for UIs and remotes:
@@ -576,7 +582,7 @@ impl ShowRunner {
                 self.e.video.clear(s, t);
                 self.slot_owner.remove(s);
                 self.docs.remove(s);
-                self.layer_media.remove(s);
+                self.remove_layer_media(s, fade);
             }
         }
         for c in &run.pending_children {
@@ -651,7 +657,7 @@ impl ShowRunner {
                 self.e.audio.pause(*v, fade);
             }
             for s in &r.slots {
-                self.e.video.pause(s);
+                self.pause_slot(s, true);
             }
             if r.plugin {
                 if let Some(p) = &self.e.plugins {
@@ -691,7 +697,7 @@ impl ShowRunner {
                 self.e.audio.resume(*v, fade);
             }
             for s in &r.slots {
-                self.e.video.resume(s);
+                self.pause_slot(s, false);
             }
             if r.plugin {
                 if let Some(p) = &self.e.plugins {
@@ -873,7 +879,7 @@ impl ShowRunner {
                             .pause(*v, Ramp::linear(TimeUs::from_millis(100)));
                     }
                     for s in &r.slots {
-                        self.e.video.pause(s);
+                        self.pause_slot(s, true);
                     }
                     if r.plugin {
                         if let Some(p) = &self.e.plugins {
@@ -898,7 +904,7 @@ impl ShowRunner {
                             .resume(*v, Ramp::linear(TimeUs::from_millis(100)));
                     }
                     for s in &r.slots {
-                        self.e.video.resume(s);
+                        self.pause_slot(s, false);
                     }
                     if r.plugin {
                         if let Some(p) = &self.e.plugins {
@@ -968,8 +974,15 @@ impl ShowRunner {
     fn process_engine_events(&mut self) {
         for ev in self.e.audio.poll() {
             match ev {
-                AudioEvent::VoiceFinished(v) | AudioEvent::VoiceFailed(v, _) => {
-                    self.voice_finished(v)
+                AudioEvent::VoiceFinished(v) => {
+                    if !self.layer_voice_ended(v, None) {
+                        self.voice_finished(v);
+                    }
+                }
+                AudioEvent::VoiceFailed(v, e) => {
+                    if !self.layer_voice_ended(v, Some(&e)) {
+                        self.voice_finished(v);
+                    }
                 }
                 AudioEvent::Device {
                     status, message, ..
@@ -998,6 +1011,11 @@ impl ShowRunner {
                     "voice limit reached; oldest voice faded out",
                     "",
                 ),
+                AudioEvent::Preloaded {
+                    ok: false,
+                    error,
+                    path,
+                } if self.video_preload_failed(&path, error.as_deref().unwrap_or_default()) => {}
                 AudioEvent::Preloaded {
                     ok: false,
                     error,
@@ -1113,6 +1131,7 @@ impl ShowRunner {
     }
 
     fn slot_finished(&mut self, slot: &LayerSlot) {
+        self.slot_content_ended(slot);
         self.layer_finished(slot);
         if let Some(id) = self.slot_owner.get(slot).cloned() {
             self.finish_cue(&id, CueState::Finished);

@@ -21,7 +21,7 @@ USAGE:
 
 COMMANDS:
     bootstrap [--yes] [--strict]   Check prerequisites (Rust, C++ compiler, CMake, Ninja, Qt 6,
-                                   libmpv, PDFium; optional LibreOffice, cargo-deny/audit,
+                                   libmpv, PDFium or poppler; optional LibreOffice, cargo-deny/audit,
                                    qmllint, mdBook) and print per-OS instructions. Installs
                                    nothing unless --yes is given.
     build [--release] [ARGS]       cargo build of the application crates

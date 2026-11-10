@@ -124,7 +124,15 @@ impl ShowRunner {
                 self.e
                     .video
                     .prepare(&slot, &content)
-                    .map_err(|e| CommandError::invalid(e.to_string()))
+                    .map_err(|e| CommandError::invalid(e.to_string()))?;
+                // VID-40: preload the video's sound next to the decoder preroll (P-5).
+                if let LayerContent::Video { path, .. } = &content {
+                    let asset = self.asset(&p.asset)?;
+                    if let Some(spec) = self.video_voice_spec(&p, &asset, path) {
+                        self.preload_video_sound(&spec);
+                    }
+                }
+                Ok(())
             }
             kinds::DOCUMENT => {
                 let p: DocumentParams = parse(&cue.params).map_err(CommandError::invalid)?;
@@ -174,11 +182,11 @@ impl ShowRunner {
     /// Execute a cue's action after its pre-wait. Failures mark the cue `Broken`, raise an
     /// alert and let the show continue (§8.7).
     pub(crate) fn execute(&mut self, cue: &Cue) {
-        self.armed.remove(&cue.id);
+        let was_armed = self.armed.remove(&cue.id);
         let res = match cue.kind.as_str() {
             kinds::AUDIO => self.exec_audio(cue),
             kinds::PLAYER => self.exec_player(cue).map(|()| true),
-            kinds::MEDIA => self.exec_media(cue),
+            kinds::MEDIA => self.exec_media(cue, was_armed),
             kinds::DOCUMENT => self.exec_document(cue).map(|()| true),
             kinds::FADE => self.exec_fade(cue),
             kinds::SCREEN => self.exec_screen(cue).map(|()| true),
@@ -305,10 +313,10 @@ impl ShowRunner {
         }
     }
 
-    fn exec_media(&mut self, cue: &Cue) -> Result<bool, CommandError> {
+    fn exec_media(&mut self, cue: &Cue, armed: bool) -> Result<bool, CommandError> {
         let p: MediaParams = parse(&cue.params).map_err(CommandError::invalid)?;
         let slot = self.resolve_slot(p.screen.as_deref(), &p.layer)?;
-        let is_image = self.show_media(&slot, &p, Some(&cue.id))?;
+        let is_image = self.show_media(&slot, &p, Some(&cue.id), armed)?;
         self.take_slot(&slot, &cue.id);
         if is_image {
             if let Some(d) = cue.timing.duration_us {
@@ -361,7 +369,10 @@ impl ShowRunner {
                     },
                 );
                 self.take_slot(&slot, &cue.id);
-                self.layer_media.remove(&slot);
+                self.remove_layer_media(
+                    &slot,
+                    crate::video_sound::transition_fade(p.transition.to_engine()),
+                );
                 self.presenter = Some(slot.clone());
                 if total > 0 {
                     self.show_page(&slot, p.transition.to_engine())?;
@@ -369,9 +380,10 @@ impl ShowRunner {
                 Ok(())
             }
             DocAction::Close => {
-                self.e.video.clear(&slot, p.transition.to_engine());
+                let t = p.transition.to_engine();
+                self.e.video.clear(&slot, t);
                 self.docs.remove(&slot);
-                self.layer_media.remove(&slot);
+                self.remove_layer_media(&slot, crate::video_sound::transition_fade(t));
                 Ok(())
             }
             action => {
@@ -532,13 +544,23 @@ impl ShowRunner {
             FadeTarget::Layer { screen, layer } => {
                 let slot = self.resolve_slot(Some(screen), layer)?;
                 self.e.video.set_opacity(&slot, p.to.clamp(0.0, 1.0), ramp);
+                // Opacity is not volume — but a fade that ends the layer takes its sound
+                // along over the same time (VID-40).
+                if p.stop_when_done {
+                    self.stop_slot_audio(&slot, ramp);
+                }
             }
             FadeTarget::Cue { cue: target } => {
-                let voices = self
+                let mut voices = self
                     .runs
                     .get(target)
                     .map(|r| r.voices.clone())
                     .unwrap_or_default();
+                // The sound of videos the cue shows (VID-40).
+                let slots = self.runs.get(target).map(|r| r.slots.clone());
+                for s in slots.unwrap_or_default() {
+                    voices.extend(self.slot_audio(&s));
+                }
                 for v in voices {
                     self.e.audio.set_voice_gain(v, p.to, ramp);
                 }
@@ -630,7 +652,7 @@ impl ShowRunner {
                         self.set_state(&owner, CueState::Stopped);
                     }
                     self.docs.remove(&slot);
-                    self.layer_media.remove(&slot);
+                    self.remove_layer_media(&slot, Ramp::INSTANT);
                 }
             }
         }

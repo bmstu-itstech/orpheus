@@ -120,6 +120,11 @@ fn rt_01_callback_does_not_allocate_with_many_voices_and_fades() {
         s.fade_in = Ramp::new(TimeUs::from_millis(200), Curve::EqualPower);
         s.fade_out = Ramp::new(TimeUs::from_millis(500), Curve::Log);
         s.at = Some(e.clock() + TimeUs::from_millis((i * 7) as i64));
+        if i % 8 == 1 {
+            // VID-40 video sound: clock-locked, planned in the past → skips the late part
+            s.clock_locked = true;
+            s.at = Some(e.clock().saturating_sub(TimeUs::from_millis(40)));
+        }
         ids.push(e.start(s).unwrap());
     }
     let mut block = vec![0.0f32; 512 * 2];

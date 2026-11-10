@@ -4,6 +4,7 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
+use symphonia::core::codecs::audio::well_known::CODEC_ID_AAC;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
@@ -32,7 +33,14 @@ struct Opened {
     time_base: Option<TimeBase>,
     format: StreamFormat,
     bits: Option<u32>,
+    /// Encoder delay to drop from the start of the decoded stream (frames).
+    delay: u64,
 }
+
+/// AAC encoder delay ("priming") of 1024 frames. symphonia neither reads the MP4 edit list
+/// nor trims it, so without this the sound of every AAC file (and of MP4/MOV/MKV videos)
+/// would start ≈ 21 ms late — measured in `vid_40_video_containers_audio_track_decodes_in_sync`.
+const AAC_PRIMING: u64 = 1024;
 
 fn open_reader(path: &Path) -> Result<Opened, AudioError> {
     let file = File::open(path).map_err(|e| AudioError::io(path, &e))?;
@@ -67,6 +75,11 @@ fn open_reader(path: &Path) -> Result<Opened, AudioError> {
     let sample_rate = params.sample_rate.filter(|r| *r > 0).ok_or_else(|| {
         AudioError::Unsupported(format!("{}: unknown sample rate", path.display()))
     })?;
+    let delay = if params.codec == CODEC_ID_AAC {
+        AAC_PRIMING
+    } else {
+        0
+    };
     let source_channels = params
         .channels
         .as_ref()
@@ -76,7 +89,7 @@ fn open_reader(path: &Path) -> Result<Opened, AudioError> {
     let format = StreamFormat {
         sample_rate,
         source_channels: u16::try_from(source_channels).unwrap_or(u16::MAX),
-        total_frames: num_frames,
+        total_frames: num_frames.map(|n| n.saturating_sub(delay)),
     };
     Ok(Opened {
         reader,
@@ -85,6 +98,7 @@ fn open_reader(path: &Path) -> Result<Opened, AudioError> {
         time_base,
         format,
         bits: params.bits_per_sample,
+        delay,
     })
 }
 
@@ -103,6 +117,8 @@ pub struct SymphoniaDecoder {
     pos: u64,
     /// A seek happened and no packet decoded since (enables the reopen fallback).
     just_seeked: bool,
+    /// Encoder delay dropped at the start (frame 0 = first real frame).
+    delay: u64,
 }
 
 impl std::fmt::Debug for SymphoniaDecoder {
@@ -125,9 +141,10 @@ impl SymphoniaDecoder {
             time_base: o.time_base,
             format: o.format,
             scratch: Vec::new(),
-            skip: 0,
+            skip: o.delay,
             pos: 0,
             just_seeked: false,
+            delay: o.delay,
         })
     }
 
@@ -139,7 +156,7 @@ impl SymphoniaDecoder {
         self.decoder = o.decoder;
         self.track_id = o.track_id;
         self.time_base = o.time_base;
-        self.skip = self.pos;
+        self.skip = self.pos + self.delay;
         self.just_seeked = false;
         Ok(())
     }
@@ -175,7 +192,9 @@ impl Decoder for SymphoniaDecoder {
 
     fn seek(&mut self, frame: u64) -> Result<(), AudioError> {
         let rate = u128::from(self.format.sample_rate);
-        let ns = (u128::from(frame) * 1_000_000_000 / rate).min(i64::MAX as u128) as i64;
+        // Position on the decoder's own timeline (which still includes the encoder delay).
+        let raw = frame + self.delay;
+        let ns = (u128::from(raw) * 1_000_000_000 / rate).min(i64::MAX as u128) as i64;
         let to = SeekTo::Time {
             time: Time::from_nanos(ns),
             track_id: Some(self.track_id),
@@ -198,7 +217,7 @@ impl Decoder for SymphoniaDecoder {
                     Ok(s) => s,
                     Err(_) => {
                         // Last resort: decode from the start and discard (exact, slower).
-                        self.skip = frame;
+                        self.skip = raw;
                         self.pos = frame;
                         return Ok(());
                     }
@@ -207,7 +226,7 @@ impl Decoder for SymphoniaDecoder {
         };
         self.decoder.reset();
         let actual = self.ts_to_frame(seeked.actual_ts);
-        self.skip = frame.saturating_sub(actual);
+        self.skip = raw.saturating_sub(actual);
         self.just_seeked = true;
         self.pos = frame;
         Ok(())

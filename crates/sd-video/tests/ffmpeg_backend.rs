@@ -281,3 +281,61 @@ fn vid_13_content_finished_and_clear_on_end() {
     );
     assert_eq!(last, '?', "cleared to the black background, got {last}");
 }
+
+/// VID-40 / CLK-03 with the real ffmpeg decoder: an unprepared clip shown with a planned start
+/// is on the clip timeline of that start once the decoder is up (the slow process start is
+/// skipped, not added), so the picture stays where its sound — scheduled for the same moment —
+/// is. Prints the measured decoder start-up time.
+#[test]
+fn vid_40_show_at_real_decoder_keeps_the_planned_timeline() {
+    let Some(ff) = ffmpeg() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let clip = red_blue(&ff, dir.path());
+    let mut r = renderer(&ff);
+    let start = Instant::now();
+    let now = || TimeUs(i64::try_from(start.elapsed().as_micros()).unwrap());
+    r.handle(
+        ScreenCmd::ShowAt(0, video(&clip, OnEnd::Hold), Transition::Cut, TimeUs::ZERO),
+        TimeUs::ZERO,
+    );
+    let mut ready = None;
+    while start.elapsed() < Duration::from_secs(20) {
+        let t = now();
+        let f = r.render(t);
+        if centre_colour(&f.image.pixels, 64, 64) != '?' {
+            ready = Some(t);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let ready = ready.expect("first frame");
+    eprintln!(
+        "VID-40: ffmpeg first frame after {} ms",
+        ready.as_micros() / 1000
+    );
+    let t = now();
+    r.render(t);
+    let pos = r.position(0, t).unwrap();
+    assert!(
+        (pos - t).0.abs() <= FRAME,
+        "position {pos:?} must follow the planned start (now {t:?})"
+    );
+    // At 0.7 s of the planned timeline the clip shows its blue half, whenever it got ready.
+    let at = TimeUs::from_millis(700).max(t + TimeUs::from_millis(50));
+    if at < TimeUs::from_millis(950) {
+        let f = frame_settled_at(&mut r, at);
+        assert_eq!(f, 'b', "picture on the planned timeline");
+    }
+}
+
+/// Renders `at` until the decoder has delivered that frame (≤ 2 s).
+fn frame_settled_at(r: &mut ScreenRenderer, at: TimeUs) -> char {
+    let t0 = Instant::now();
+    loop {
+        let c = centre_colour(&r.render(at).image.pixels, 64, 64);
+        if c == 'b' || t0.elapsed() > Duration::from_secs(2) {
+            return c;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}

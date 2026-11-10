@@ -32,6 +32,28 @@ pub(super) fn soffice_standard_paths() -> Vec<PathBuf> {
     v
 }
 
+/// Common poppler install folders (conda / scoop / choco put `pdftoppm.exe` on `PATH`, which is
+/// searched first; these are fallbacks for installs that did not update `PATH`).
+pub(super) fn tool_dirs() -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    if let Some(home) = std::env::var_os("USERPROFILE") {
+        let home = PathBuf::from(home);
+        v.push(
+            home.join("scoop")
+                .join("apps")
+                .join("poppler")
+                .join("current")
+                .join("bin"),
+        );
+        v.push(home.join("miniconda3").join("Library").join("bin"));
+        v.push(home.join("anaconda3").join("Library").join("bin"));
+    }
+    if let Some(pd) = std::env::var_os("ProgramData") {
+        v.push(PathBuf::from(pd).join("chocolatey").join("bin"));
+    }
+    v
+}
+
 pub(super) fn bundled_lib_dirs(exe_dir: &Path) -> Vec<PathBuf> {
     vec![exe_dir.join("bin")]
 }

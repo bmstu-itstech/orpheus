@@ -21,6 +21,7 @@ pub mod shuffle;
 pub mod testing;
 pub mod timeline;
 pub mod triggers;
+pub mod video_sound;
 
 use std::path::PathBuf;
 

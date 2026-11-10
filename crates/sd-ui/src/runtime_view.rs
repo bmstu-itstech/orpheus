@@ -110,17 +110,19 @@ impl RuntimeView {
                 black,
                 white,
             } => {
-                self.doc_pages.insert(
-                    target.clone(),
-                    DocPage {
-                        target: target.clone(),
-                        asset: asset.clone(),
-                        page: *page,
-                        total: *total,
-                        black: *black,
-                        white: *white,
-                    },
-                );
+                let dp = DocPage {
+                    target: target.clone(),
+                    asset: asset.clone(),
+                    page: *page,
+                    total: *total,
+                    black: *black,
+                    white: *white,
+                };
+                // The engine reports pages per layer (`Main/2`); the document it changed last
+                // is the one under control (DOC-31: the last opened/navigated document — the
+                // runner's snapshot also lists the controlled document last).
+                self.doc_pages.insert("presenter".into(), dp.clone());
+                self.doc_pages.insert(target.clone(), dp);
             }
             RuntimeEvent::OutputStatus { output, status } => {
                 self.outputs.insert(output.clone(), *status);
@@ -193,5 +195,22 @@ mod tests {
             state: CueState::Idle,
         });
         assert!(v.cue_states.is_empty());
+    }
+
+    #[test]
+    fn doc_31_layer_doc_page_becomes_the_document_under_control() {
+        let mut v = RuntimeView::default();
+        v.apply(&RuntimeEvent::DocPage {
+            target: "Main/2".into(),
+            asset: None,
+            page: 2,
+            total: 4,
+            black: false,
+            white: false,
+        });
+        assert_eq!(
+            v.presenter().map(|d| (d.target.as_str(), d.page)),
+            Some(("Main/2", 2))
+        );
     }
 }

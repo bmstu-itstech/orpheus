@@ -278,6 +278,8 @@ static RU: &[(&str, &str)] = &[
         "Presentations not converted yet",
         "Презентации ещё не сконвертированы",
     ),
+    ("PDF renderer ready", "Рендерер PDF готов"),
+    ("PDF renderer not available", "Рендерер PDF недоступен"),
     ("Plugin loaded", "Плагин загружен"),
     ("Plugin failed", "Сбой плагина"),
     ("Plugin missing", "Плагин не найден"),
@@ -386,6 +388,11 @@ static FIX: &[(&str, &str, &str)] = &[
         "settings.libreoffice",
         "Install LibreOffice or set its path in Settings",
         "Установите LibreOffice или укажите путь к нему в настройках",
+    ),
+    (
+        "settings.pdf_renderer",
+        "Install poppler (macOS: brew install poppler; Linux: poppler-utils package; Windows: conda/choco/scoop) or reinstall Orpheus with PDFium",
+        "Установите poppler (macOS: brew install poppler; Linux: пакет poppler-utils; Windows: conda/choco/scoop) или переустановите Orpheus с PDFium",
     ),
     (
         "docs.convert_all",

@@ -53,6 +53,10 @@ pub struct AppSettings {
     /// LibreOffice `soffice` binary (DOC-02); `None` = auto-detect.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub libreoffice_path: Option<PathBuf>,
+    /// Folder of poppler's `pdfinfo` / `pdftoppm` (fallback PDF renderer when PDFium is not
+    /// available, ADR 0010); `None` = auto-detect.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poppler_path: Option<PathBuf>,
     /// Extra plugin search folders.
     pub plugin_dirs: Vec<PathBuf>,
     /// DAT-05 media roots, searched in order for `{MEDIA}/…`.
@@ -76,6 +80,7 @@ impl Default for AppSettings {
             language: String::new(),
             hotkey_profile: "default".into(),
             libreoffice_path: None,
+            poppler_path: None,
             plugin_dirs: Vec::new(),
             media_roots: Vec::new(),
             cache_limit_bytes: DEFAULT_CACHE_LIMIT,

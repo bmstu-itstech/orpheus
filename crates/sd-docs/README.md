@@ -6,7 +6,7 @@ Implements `sd_core::engines::DocumentEngine` for PDF and presentations:
 
 ```
 PDF  ──────────────────────────────────────┐
-PPTX ─► LibreOffice headless ─► PDF (cache, DOC-05) ─► PDFium ─► RGBA pages (LRU, DOC-10)
+PPTX ─► LibreOffice headless ─► PDF (cache, DOC-05) ─► PDFium | poppler CLI ─► RGBA pages (LRU, DOC-10)
   └──► speaker notes (ZIP + XML, DOC-21) ──────────────────────► DocInfo.notes
 ```
 
@@ -26,7 +26,8 @@ It also provides the engine-independent `DocumentNavigator` (DOC-12/14/16) and
 | DOC-17 | each `AssetId` has its own state / cache keys |
 | DOC-21/22 | `notes.rs` (PPTX notes; `<name>.notes.md` next to a PDF) |
 | DOC-32 | `navigator::ClickDebouncer` |
-| DOC-40/41, SEC-01 | render-only PDFium; size / page / pixel limits, render timeout, typed errors, panics contained |
+| DOC-01 (renderer) | `backend/auto.rs` — PDFium, else poppler CLI (`backend/poppler.rs`), else `NoPdfRenderer` (ADR 0010) |
+| DOC-40/41, SEC-01 | render-only PDFium / poppler CLI (separate process, deadline, capped output); size / page / pixel limits, render timeout, typed errors, panics contained |
 
 ## Public API
 
@@ -42,7 +43,7 @@ engine.close(&asset);               // also cancels a running conversion
 engine.converter_status();          // None while detecting; Some(Err(LibreOfficeNotFound)) → DOC-03 wizard
 ```
 
-* `DocsConfig` — cache dir, optional PDFium / `soffice` paths, limits, timeouts, cache budget,
+* `DocsConfig` — cache dir, optional PDFium / poppler / `soffice` paths, limits, timeouts, cache budget,
   prefetch radius.
 * `DocsEngine::with_parts(config, Arc<dyn PdfBackend>, Arc<dyn PresentationConverter>)` —
   injection point for tests and a future sandboxed backend (DOC-42).
@@ -68,7 +69,8 @@ translates them.
 
 Loaded **dynamically at runtime** via `pdfium-render` (features `pdfium_latest`, `thread_safe`;
 no `static`, no `image`). Nothing is linked at build time; if the library is missing, PDF
-documents fail with `DocsError::PdfiumUnavailable` and the rest of the app works.
+documents fall back to the poppler CLI (below); with neither, they fail with
+`DocsError::NoPdfRenderer` and the rest of the app works.
 
 Search order (`backend/pdfium.rs`):
 
@@ -88,6 +90,38 @@ Security (DOC-40): render-only use. `pdfium-render` initialises the form environ
 JavaScript platform and no action callbacks, and the prebuilt binaries are built without V8/XFA,
 so document JavaScript never runs and links/launch/submit actions are never followed. PDFium
 runs in-process; a native crash inside PDFium cannot be caught (DOC-42, P2: separate process).
+
+## poppler CLI fallback (ADR 0010)
+
+`DocsEngine::new` uses `backend::auto::AutoBackend`: **PDFium if it loads, else poppler's
+command-line tools, else `DocsError::NoPdfRenderer`** (hint with per-OS install commands). The
+choice is made on first open and kept once it succeeds; while nothing is available every open
+probes again (installing poppler needs no restart). `sd_docs::detect_pdf_renderer(&config)`
+reports the active renderer (`RendererInfo { kind, detail }`) — used by the pre-show check
+(PRE-04 row, sd-app), About and logs.
+
+`backend::poppler::PopplerBackend` (no new crates, external processes like ffmpeg/LibreOffice):
+
+* open: `pdfinfo -f 1 -l 2147483647 <abs.pdf>` → page count, crop-box sizes, `/Rotate`
+  (`LC_ALL=C`, 30 s deadline, output ≤ 16 MB; password → `Unsupported`, other failures →
+  `Corrupt`);
+* render: `pdftoppm -f N -l N -cropbox -scale-to-x W -scale-to-y H <abs.pdf>` → binary PPM on
+  stdout, parsed in memory (no temp files); `-scale-to-*` swapped for 90°/270° pages; output
+  forced to exactly W×H; deadline = `render_timeout`, process killed after it; stdout capped.
+* search order: `DocsConfig::poppler_path` (settings `poppler_path`; exclusive), `ORPHEUS_POPPLER`,
+  next to the executable (`.`, `poppler/bin`, `poppler/Library/bin`),
+  `third_party/poppler/[<platform>/]{bin,Library/bin}`, `PATH`, then `/opt/homebrew/bin`,
+  `/usr/local/bin`, `/opt/local/bin`, `/usr/bin` (Linux: + Linuxbrew; Windows: scoop/conda/choco
+  folders). Both `pdfinfo` and `pdftoppm` must be in the same folder and `pdftoppm -v` must run.
+
+Install: macOS `brew install poppler`; Debian/Ubuntu `sudo apt install poppler-utils`; Fedora
+`sudo dnf install poppler-utils`; Windows `conda install -c conda-forge poppler` /
+`choco install poppler` / `scoop install poppler`. Never installed automatically or bundled
+(GPL, separate process).
+
+Measured (Apple Silicon, poppler 26.09.0, release): 1080p page 28 ms (simple) / 65 ms (LibreOffice
+slide with text), `pdfinfo` open 20–40 ms; with ±3 prefetch the next slide is a cache hit (µs).
+Tests: `cargo test --release -p sd-docs real -- --nocapture` (skip with a `NOTE:` without poppler).
 
 ## LibreOffice
 

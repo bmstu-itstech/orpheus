@@ -9,6 +9,9 @@ pub struct DocsConfig {
     pub cache_dir: PathBuf,
     /// Explicit PDFium library (file or directory). `None` = search (see README).
     pub pdfium_library: Option<PathBuf>,
+    /// Fallback PDF renderer: folder with poppler's `pdfinfo` / `pdftoppm` (or the path of one
+    /// of them). `None` = search (`ORPHEUS_POPPLER`, bundled, `PATH`, well-known folders).
+    pub poppler_path: Option<PathBuf>,
     /// DOC-02: explicit `soffice` executable. `None` = search standard paths and `PATH`.
     pub soffice_path: Option<PathBuf>,
     /// DOC-41: refuse files larger than this.
@@ -32,6 +35,7 @@ impl DocsConfig {
         Self {
             cache_dir: cache_dir.into(),
             pdfium_library: None,
+            poppler_path: None,
             soffice_path: None,
             max_file_bytes: 1024 * 1024 * 1024,
             max_pages: 10_000,

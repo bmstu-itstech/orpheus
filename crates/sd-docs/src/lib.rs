@@ -1,7 +1,7 @@
 //! # sd-docs
 //!
-//! Document engine (§13): PDF via PDFium (dynamically loaded), PPTX via LibreOffice headless
-//! → PDF → PDFium, speaker notes, rendered-page LRU cache with background prefetch, and the
+//! Document engine (§13): PDF via PDFium (dynamically loaded; poppler CLI tools as the fallback,
+//! ADR 0010), PPTX via LibreOffice headless → PDF → the same renderer, speaker notes, rendered-page LRU cache with background prefetch, and the
 //! engine-independent [`DocumentNavigator`]. See `README.md`.
 //!
 //! The application constructs [`DocsEngine::new`] and hands it to the Show Runner as a
@@ -22,7 +22,9 @@ mod platform;
 mod testutil;
 mod util;
 
+pub use backend::auto::{AutoBackend, RendererInfo, RendererKind, detect_pdf_renderer};
 pub use backend::pdfium::PdfiumBackend;
+pub use backend::poppler::{PopplerBackend, PopplerTools};
 pub use backend::{BackendDocument, PdfBackend};
 pub use config::DocsConfig;
 pub use engine::DocsEngine;

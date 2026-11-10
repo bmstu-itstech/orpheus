@@ -64,8 +64,8 @@ pub trait VideoSource: Send + std::fmt::Debug {
     fn dropped_frames(&self) -> u64 {
         0
     }
-    /// Embedded audio control (VID-14/VID-40). Returns `false` when the backend does not
-    /// play audio (ffmpeg pipe backend — see README "Limitations").
+    /// Embedded audio control (VID-14). Returns `false` when the backend does not play audio
+    /// (ffmpeg pipe backend: the sound is played by sd-audio instead, VID-40 / ADR 0011).
     fn set_volume(&mut self, _volume_db: f32, _mute: bool, _ramp: Ramp) -> bool {
         false
     }

@@ -3,7 +3,8 @@
 //!
 //! Generated, not checked in: three sine-tone WAVs, an optional test video (only when `ffmpeg`
 //! is on PATH), a player playlist and a Cue List that exercises player / fade / audio / memo /
-//! media cues.
+//! media cues; plus a 4-slide PDF deck with document cues when a PDF renderer (PDFium or the
+//! poppler fallback, ADR 0010) is available.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -13,6 +14,19 @@ use sd_storage::project::{
     FileMap, SaveOptions, document_to_value, save_project, value_to_document,
 };
 use serde_json::{Value, json};
+
+mod slides;
+
+/// Writes `media/slides.pdf` if a PDF renderer is available. Returns whether it was created.
+fn demo_slides(media: &Path) -> bool {
+    let mut cfg = sd_docs::DocsConfig::new(std::env::temp_dir().join("orpheus-docs"));
+    cfg.poppler_path = crate::shell::load_settings().poppler_path;
+    if let Err(e) = sd_docs::detect_pdf_renderer(&cfg) {
+        tracing::info!(error = %e, "no PDF renderer: the demo has no slides");
+        return false;
+    }
+    std::fs::write(media.join("slides.pdf"), slides::slides_pdf()).is_ok()
+}
 
 /// Interleaved stereo 16-bit PCM WAV with a sine tone and short fade in/out.
 fn sine_wav(freq: f32, seconds: f32, gain: f32) -> Vec<u8> {
@@ -44,7 +58,9 @@ fn sine_wav(freq: f32, seconds: f32, gain: f32) -> Vec<u8> {
     b
 }
 
-/// 20 s 1280×720 test video via ffmpeg, if available. Returns whether it was created.
+/// 20 s 1280×720 test video via ffmpeg, if available, with a sound track: a short 880 Hz
+/// beep at the start of every second (VID-40 — the sound plays through the audio engine on
+/// the Master bus; the beeps make A/V sync easy to judge). Returns whether it was created.
 fn test_video(path: &Path) -> bool {
     Command::new("ffmpeg")
         .args([
@@ -55,12 +71,21 @@ fn test_video(path: &Path) -> bool {
             "lavfi",
             "-i",
             "testsrc2=size=1280x720:rate=30:duration=20",
+            "-f",
+            "lavfi",
+            "-i",
+            "aevalsrc=exprs='0.25*sin(2*PI*880*t)*lt(mod(t,1),0.1)':s=48000:d=20",
             "-pix_fmt",
             "yuv420p",
             "-c:v",
             "libx264",
             "-preset",
             "veryfast",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-shortest",
         ])
         .arg(path)
         .stdin(Stdio::null())
@@ -108,6 +133,15 @@ pub fn create_demo(root: &Path, name: &str) -> Result<bool> {
         v["outputs"]["outputs"] = json!([{ "id": "out-1", "kind": "display", "device_id": "",
                                           "name": "Проектор", "enabled": true }]);
         v["screens"][0]["mappings"] = json!([{ "output": "out-1" }]);
+    }
+    let has_slides = demo_slides(&media);
+    if has_slides {
+        assets.push(asset("slides", "pdf", "slides.pdf"));
+        if !has_video {
+            v["outputs"]["outputs"] = json!([{ "id": "out-1", "kind": "display", "device_id": "",
+                                              "name": "Проектор", "enabled": true }]);
+            v["screens"][0]["mappings"] = json!([{ "output": "out-1" }]);
+        }
     }
     v["library"]["assets"] = Value::Array(assets);
     v["players"][0]["playlists"][0]["items"] =
@@ -159,6 +193,25 @@ pub fn create_demo(root: &Path, name: &str) -> Result<bool> {
             json!({ "action": "play", "player": "Main" }),
         ),
     ]);
+    if has_slides {
+        cues.extend([
+            cue(
+                "c6",
+                "6",
+                "Слайды (PDF)",
+                "document",
+                json!({ "asset": "slides", "screen": "Main", "layer": 2, "action": "open",
+                        "page": 1, "on_end": "hold" }),
+            ),
+            cue(
+                "c7",
+                "7",
+                "Следующий слайд",
+                "document",
+                json!({ "screen": "Main", "layer": 2, "action": "next" }),
+            ),
+        ]);
+    }
     v["sequences"][0]["children"] = Value::Array(cues);
 
     let doc = value_to_document(v, root)?;
@@ -188,5 +241,19 @@ mod tests {
             "{issues:?}"
         );
         assert!(root.join("media/jingle.wav").is_file());
+    }
+
+    #[test]
+    fn vid_40_demo_video_has_a_sound_track() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("v.mp4");
+        if !test_video(&p) {
+            eprintln!("ffmpeg not available — skipping");
+            return;
+        }
+        let info = sd_audio::probe(&p).unwrap();
+        assert_eq!(info.sample_rate, 48_000);
+        let d = info.duration.unwrap().as_secs_f64();
+        assert!((d - 20.0).abs() < 0.1, "{d}");
     }
 }

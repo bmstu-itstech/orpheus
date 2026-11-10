@@ -204,6 +204,21 @@ impl ShellServices for AppShell {
         }
     }
 
+    fn pdf_renderer(&self) -> LibreOfficeInfo {
+        let mut cfg = sd_docs::DocsConfig::new(std::env::temp_dir().join("orpheus-docs"));
+        cfg.poppler_path = load_settings().poppler_path;
+        match sd_docs::detect_pdf_renderer(&cfg) {
+            Ok(r) => LibreOfficeInfo {
+                found: true,
+                detail: r.detail,
+            },
+            Err(e) => LibreOfficeInfo {
+                found: false,
+                detail: e.to_string(),
+            },
+        }
+    }
+
     fn recent_projects(&self) -> Vec<RecentProject> {
         load_settings()
             .recent_projects

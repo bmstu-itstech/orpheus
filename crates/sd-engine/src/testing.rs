@@ -23,6 +23,8 @@ pub enum Call {
         bus: BusId,
         at: Option<TimeUs>,
         fade_in: TimeUs,
+        gain_db: f32,
+        clock_locked: bool,
     },
     Stop {
         voice: VoiceId,
@@ -31,6 +33,7 @@ pub enum Call {
     Pause(VoiceId),
     Resume(VoiceId),
     Seek(VoiceId, TimeUs),
+    VoiceGain(VoiceId, f32),
     Preload(PathBuf),
     BusGain {
         bus: BusId,
@@ -146,6 +149,8 @@ impl AudioEngine for FakeAudio {
                 bus: spec.bus.clone(),
                 at: spec.at,
                 fade_in: spec.fade_in.duration,
+                gain_db: spec.gain_db,
+                clock_locked: spec.clock_locked,
             },
         );
         self.voices.insert(
@@ -199,11 +204,14 @@ impl AudioEngine for FakeAudio {
         let now = self.clock.now();
         if let Some(v) = self.voices.get_mut(&voice) {
             v.file_start = position;
-            v.starts_at = now;
+            // not started yet: keeps its planned start
+            v.starts_at = v.starts_at.max(now);
             v.paused_total = TimeUs::ZERO;
         }
     }
-    fn set_voice_gain(&mut self, _v: VoiceId, _db: f32, _r: Ramp) {}
+    fn set_voice_gain(&mut self, v: VoiceId, db: f32, _r: Ramp) {
+        log(&self.calls, Call::VoiceGain(v, db));
+    }
     fn set_bus_gain(&mut self, bus: &BusId, db: f32, ramp: Ramp) {
         log(
             &self.calls,
@@ -250,14 +258,28 @@ impl AudioEngine for FakeAudio {
     }
 }
 
-/// Fake video engine: records calls; videos finish after a configured duration.
+/// A playing fake video: media position = `in_point + (now − origin)` while running.
+#[derive(Debug, Clone, Copy)]
+struct FakePlay {
+    /// Clock time at which the media position is `in_point` (planned start, CLK-03).
+    origin: TimeUs,
+    in_point: TimeUs,
+    paused_at: Option<TimeUs>,
+    looping: bool,
+}
+
+/// Fake video engine: records calls; videos finish after a configured duration and report
+/// a clock-based position (honouring `show_at`, pause, resume and seek).
 #[derive(Debug)]
 pub struct FakeVideo {
     pub clock: ManualClock,
     pub calls: CallLog,
     pub video_duration: TimeUs,
-    playing: HashMap<LayerSlot, (TimeUs, bool)>,
+    playing: HashMap<LayerSlot, FakePlay>,
     pub shown: HashMap<LayerSlot, String>,
+    /// Planned start (clock time of the first frame, CLK-03) of the last video per slot;
+    /// shared so tests can read it after the engine was boxed.
+    pub planned: Arc<Mutex<HashMap<LayerSlot, TimeUs>>>,
 }
 
 impl FakeVideo {
@@ -268,7 +290,13 @@ impl FakeVideo {
             video_duration: TimeUs::from_secs(30),
             playing: HashMap::new(),
             shown: HashMap::new(),
+            planned: Arc::default(),
         }
+    }
+
+    fn pos(&self, p: &FakePlay) -> TimeUs {
+        let now = p.paused_at.unwrap_or_else(|| self.clock.now());
+        p.in_point + (now - p.origin).clamp_non_negative()
     }
 }
 
@@ -294,7 +322,16 @@ impl VideoEngine for FakeVideo {
         &mut self,
         slot: &LayerSlot,
         content: LayerContent,
+        t: Transition,
+    ) -> Result<(), EngineError> {
+        self.show_at(slot, content, t, TimeUs::ZERO)
+    }
+    fn show_at(
+        &mut self,
+        slot: &LayerSlot,
+        content: LayerContent,
         _t: Transition,
+        start_in: TimeUs,
     ) -> Result<(), EngineError> {
         let d = describe(&content);
         log(
@@ -304,13 +341,22 @@ impl VideoEngine for FakeVideo {
                 content: d.clone(),
             },
         );
-        if let LayerContent::Video { looping, .. } = &content {
+        if let LayerContent::Video {
+            looping, in_point, ..
+        } = &content
+        {
+            self.planned
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(slot.clone(), self.clock.now() + start_in);
             self.playing.insert(
                 slot.clone(),
-                (
-                    self.clock.now() + self.video_duration,
-                    *looping == LoopMode::Forever,
-                ),
+                FakePlay {
+                    origin: self.clock.now() + start_in,
+                    in_point: *in_point,
+                    paused_at: None,
+                    looping: *looping == LoopMode::Forever,
+                },
             );
         } else {
             self.playing.remove(slot);
@@ -325,12 +371,36 @@ impl VideoEngine for FakeVideo {
     }
     fn pause(&mut self, s: &LayerSlot) {
         log(&self.calls, Call::VideoPause(s.clone()));
+        let now = self.clock.now();
+        if let Some(p) = self.playing.get_mut(s) {
+            p.paused_at.get_or_insert(now);
+        }
     }
     fn resume(&mut self, s: &LayerSlot) {
         log(&self.calls, Call::VideoResume(s.clone()));
+        let now = self.clock.now();
+        if let Some(p) = self.playing.get_mut(s) {
+            if let Some(at) = p.paused_at.take() {
+                // Not started yet when paused → starts now.
+                p.origin = if at < p.origin {
+                    now
+                } else {
+                    p.origin + (now - at)
+                };
+            }
+        }
     }
     fn seek(&mut self, s: &LayerSlot, position: TimeUs) {
         log(&self.calls, Call::VideoSeek(s.clone(), position));
+        let now = self.clock.now();
+        if let Some(p) = self.playing.get_mut(s) {
+            let rel = (position - p.in_point).clamp_non_negative();
+            let base = p.paused_at.unwrap_or(now).max(p.origin);
+            p.origin = base - rel;
+            if let Some(at) = p.paused_at.as_mut() {
+                *at = base;
+            }
+        }
     }
     fn set_props(&mut self, _s: &LayerSlot, _p: &LayerProps, _r: Ramp) {}
     fn set_opacity(&mut self, slot: &LayerSlot, opacity: f32, _r: Ramp) {
@@ -352,15 +422,18 @@ impl VideoEngine for FakeVideo {
     fn test_pattern(&mut self, screen: &ScreenId, on: bool) {
         log(&self.calls, Call::TestPattern(screen.clone(), on));
     }
-    fn position(&self, _s: &LayerSlot) -> Option<TimeUs> {
-        None
+    fn position(&self, s: &LayerSlot) -> Option<TimeUs> {
+        self.playing.get(s).map(|p| self.pos(p))
     }
     fn poll(&mut self) -> Vec<VideoEvent> {
-        let now = self.clock.now();
         let done: Vec<_> = self
             .playing
             .iter()
-            .filter(|(_, (end, lp))| !lp && now >= *end)
+            .filter(|(_, p)| {
+                !p.looping
+                    && p.paused_at.is_none()
+                    && self.pos(p) >= p.in_point + self.video_duration
+            })
             .map(|(s, _)| s.clone())
             .collect();
         done.into_iter()

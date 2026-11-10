@@ -1,5 +1,5 @@
 //! Platform-specific bits (§8.8 rule 6): standard LibreOffice locations, PDFium platform
-//! directory names, and child-process tree handling. Everything else is portable.
+//! directory names, poppler tool folders, and child-process tree handling. Everything else is portable.
 
 use std::path::PathBuf;
 use std::process::{Child, Command};
@@ -43,6 +43,17 @@ pub(crate) fn pdfium_platform_dir() -> Option<&'static str> {
         ("windows", "x86") => Some("win-x86"),
         _ => None,
     }
+}
+
+/// Well-known folders of command-line tools (poppler's `pdfinfo` / `pdftoppm`), searched
+/// after `PATH`.
+pub(crate) fn tool_dirs() -> Vec<PathBuf> {
+    imp::tool_dirs()
+}
+
+/// `name` with the platform executable suffix (`.exe` on Windows).
+pub(crate) fn exe_name(name: &str) -> String {
+    format!("{name}{}", std::env::consts::EXE_SUFFIX)
 }
 
 /// Extra directories next to the executable where a bundled PDFium may live

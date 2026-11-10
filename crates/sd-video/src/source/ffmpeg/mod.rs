@@ -1,8 +1,8 @@
 //! FFmpeg CLI pipe backend (§7.1 fallback "FFmpeg + own compositor"): frames are decoded by an
 //! `ffmpeg` child process into RGBA and presented by timestamp against the screen clock.
 //!
-//! Limitations (README): no embedded audio (VID-40 is libmpv's job, VID-41 moves it to
-//! sd-audio), one process per playing video, loop restarts may cause a short hold.
+//! Limitations (README): no embedded audio (the Show Runner plays it through sd-audio, VID-40 /
+//! ADR 0011), one process per playing video, loop restarts may cause a short hold.
 
 mod decoder;
 pub mod locate;

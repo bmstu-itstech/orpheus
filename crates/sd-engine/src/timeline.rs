@@ -903,7 +903,7 @@ impl ShowRunner {
                             Transition::Cut
                         };
                         self.take_slot_for_timeline(&slot);
-                        self.layer_media.remove(&slot);
+                        self.remove_layer_media(&slot, Ramp::INSTANT);
                         self.e
                             .video
                             .show(&slot, content, transition)
@@ -1103,7 +1103,7 @@ impl ShowRunner {
                 AutomationTarget::LayerVolume { screen, layer } => {
                     let l = LayerRef::Number((*layer).max(1) as usize);
                     if let Ok(slot) = self.resolve_slot(screen.as_deref(), &l) {
-                        self.e.video.set_volume(&slot, v as f32, ramp);
+                        self.set_slot_volume(&slot, v as f32, ramp);
                     }
                 }
             }

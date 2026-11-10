@@ -1,5 +1,9 @@
 //! The PDF rasterizer behind a small trait, so that all engine logic (cache, prefetch,
 //! PPTX pipeline, notes) is testable without PDFium.
+//!
+//! Implementations: [`pdfium::PdfiumBackend`] (primary, dynamically loaded),
+//! [`poppler::PopplerBackend`] (fallback: poppler CLI tools as external processes) and
+//! [`auto::AutoBackend`], which picks the first available of the two (ADR 0010).
 
 use std::path::Path;
 
@@ -7,9 +11,11 @@ use sd_core::engines::RgbaImage;
 
 use crate::error::DocsError;
 
+pub mod auto;
 #[cfg(test)]
 pub(crate) mod fake;
 pub mod pdfium;
+pub mod poppler;
 
 /// Opens PDF files. Implementations must be safe to call from several threads.
 pub trait PdfBackend: Send + Sync + std::fmt::Debug {

@@ -241,6 +241,12 @@ pub fn build_pptx(slides: &[TestSlide], scramble: bool) -> Vec<u8> {
 
 /// A minimal, well-formed PDF with one page per `(w, h)` (points), with a correct xref table.
 pub fn build_pdf(pages: &[(f32, f32)]) -> Vec<u8> {
+    let with_rot: Vec<(f32, f32, u32)> = pages.iter().map(|&(w, h)| (w, h, 0)).collect();
+    build_pdf_rotated(&with_rot)
+}
+
+/// Like [`build_pdf`], with a `/Rotate` per page: `(width, height, rotate)`.
+pub fn build_pdf_rotated(pages: &[(f32, f32, u32)]) -> Vec<u8> {
     let mut objs: Vec<String> = Vec::new();
     let n = pages.len();
     // 1: catalog, 2: pages, 3..: page objects, then content stream (shared)
@@ -251,9 +257,9 @@ pub fn build_pdf(pages: &[(f32, f32)]) -> Vec<u8> {
         "<< /Type /Pages /Kids [{}] /Count {n} >>",
         kids.join(" ")
     ));
-    for (w, h) in pages {
+    for (w, h, rot) in pages {
         objs.push(format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Contents {content_id} 0 R >>"
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Rotate {rot} /Contents {content_id} 0 R >>"
         ));
     }
     let stream = "0 0 1 rg 10 10 50 50 re f";

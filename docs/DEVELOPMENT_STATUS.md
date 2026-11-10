@@ -28,6 +28,12 @@ cargo test -p sd-app --test scenario_s1 --test scenario_s4 --test scenario_s5   
 - В интеграционных тестах нужен `#![allow(clippy::unwrap_used, clippy::expect_used)]`.
 - Не установлены: libmpv (видео идёт через ffmpeg CLI), PDFium (нужно вписать SHA-256 в
   `crates/sd-docs/scripts/fetch-pdfium.sh` и запустить), cargo-deny/audit, mdbook.
+- PDF/PPTX рисует **poppler CLI** (`/opt/homebrew/bin/pdfinfo`, `pdftoppm`, poppler 26.09.0) —
+  запасной путь при отсутствии PDFium (ADR 0010); LibreOffice 25.8 — `/Applications/LibreOffice.app`.
+  Проверка слайдов в приложении: `cargo xtask demo --force`, затем
+  `target/debug/orpheus target/demo/Demo.sdshow --screenshot out.png --screenshot-view presenter-doc`
+  (запускает первый document-cue и снимает Presenter View); `--screenshot-view about|preshow`
+  показывают активный рендерер. Замеры: `cargo test --release -p sd-docs real -- --nocapture`.
 - Диагностика UI: `--screenshot out.png --screenshot-view <view>`;
   `ORPHEUS_UI_TEST=new:<путь>|open:<путь>` — сценарий «Новый/Открыть» без системного диалога;
   `ORPHEUS_FPS_LOG=1` — частота кадров окон выхода.
@@ -39,9 +45,9 @@ cargo test -p sd-app --test scenario_s1 --test scenario_s4 --test scenario_s5   
 | M0 Основание | ✅ почти | CI ни разу не запускался на GitHub; S-2 libmpv, S-4 PDFium не проверены |
 | M1 Ядро | ✅ | — |
 | M2 Аудио | ✅ P0 | soak-тест 1 ч, Windows/Linux, отдельные устройства на шину |
-| M3 Экраны/видео | 🟡 | вкладка «Экраны» готова (см. §3); вывод на реальный 2-й монитор не проверен, звук видео, OSC-адреса `layer.*` |
-| M4 Документы | 🟡 | PDFium не проверен; Presenter View с реальным PDF не проверен |
-| M5 Cue List/Show Runner/управление | 🟡 | аудит P0 сделан (`docs/release-0.1-audit.md`), S1/S4/S5 автоматизированы headless; **блокеры 0.1:** звук видео (VID-40), PDFium в пакете, ручной прогон S1/S4/S5 на 3 ОС + первый запуск CI |
+| M3 Экраны/видео | 🟡 | вкладка «Экраны» готова (см. §3); вывод на реальный 2-й монитор не проверен, OSC-адреса `layer.*`; звук видео — через sd-audio (ADR 0011), видео в Timeline без звука |
+| M4 Документы | 🟡 | PDFium не проверен; рендер через poppler CLI (ADR 0010) и Presenter View с реальным PDF проверены (скриншот) |
+| M5 Cue List/Show Runner/управление | 🟡 | аудит P0 сделан (`docs/release-0.1-audit.md`), S1/S4/S5 автоматизированы headless; **блокеры 0.1:** ручной прогон S1/S4/S5 на 3 ОС + первый запуск CI (VID-40 закрыт) |
 | M6 Timeline | ✅ P1 | волна в клипах, редактирование огибающей мышью, выбор цели автоматизации |
 | M7 Плагины | 🟡 | окно менеджера есть; SDK Python/TS, hot-reload |
 | M8 Board и P1 | ⏳ | не начат |
@@ -87,10 +93,31 @@ cargo test -p sd-app --test scenario_s1 --test scenario_s4 --test scenario_s5   
    * ручной прогон — `docs/manual-tests-0.1.md`; чек-лист — `docs/release-checklist.md` §0;
      заметки — `CHANGELOG.md` `[0.1.0] - unreleased`.
 
+4. ✅ PDF без PDFium (2026-11-10, ADR 0010): `sd-docs` `backend::poppler` (`pdfinfo` +
+   `pdftoppm` → PPM в памяти) и `backend::auto` (PDFium → poppler → понятная ошибка);
+   настройка `poppler_path`; рендерер в предпроверке (PRE-04), «О программе», логе, `xtask
+   bootstrap`; демо с 4-слайдовым PDF и document-cue (если рендерер есть); исправлен Presenter
+   View (документ под управлением не доходил до UI). Release: 1080p 28–65 мс/страница,
+   переключение на предзагруженный слайд — мкс. Снят блокер №2 аудита.
+   Осталось: поле `poppler_path` в окне настроек (сейчас только `settings.toml`).
+
+5. ✅ Звук видео (2026-11-10, VID-40, ADR 0011): дорожку видео декодирует symphonia
+   (MP4/MOV/MKV с AAC/MP3/ALAC/FLAC/Vorbis/PCM) и играет `sd-audio` на шине — `bus` cue `media`
+   → шина `Video` → `Master`; `volume_db`, `mute`. Координация в `sd_engine::video_sound`:
+   картинка `VideoEngine::show_at` и голос `VoiceSpec { at, clock_locked }` в одно плановое
+   время (запас 30 мс armed / 150 мс иначе), опоздавшая сторона догоняет пропуском; пауза,
+   перемотка, цикл, очистка с затуханием, стоп, паника, глобальная пауза, документ на слое —
+   звук следует за картинкой (cue и `layer.*`). AAC-приминг (21 мс) теперь отбрасывается.
+   Измерено офлайн на реальных MP4/MOV: +7,6 мс (5 мс — look-ahead лимитера), после перемотки
+   и паузы +4 мс. Демо-ролик пищит в начале каждой секунды; S1 проверяет звук ролика.
+   Осталось: ручная проверка на звуковой карте и проекторе; поле «шина / громкость звука» в
+   инспекторе cue `media` (сейчас параметр в JSON cue); звук видео в Timeline; коррекция
+   дрейфа часов (CLK-05, P1).
+
 Дальше для релиза 0.1 (по порядку):
-1. VID-40 — звук видео: дорожка видео через sd-audio на шине cue (без новых бинарников; план в
-   аудите) или libmpv-бэкенд.
-2. PDFium: SHA-256 в `crates/sd-docs/scripts/fetch-pdfium.sh`, загрузка, укладка в пакет.
+1. ~~VID-40 — звук видео~~ — сделано (п. 5 выше); ручная проверка на железе.
+2. PDFium (не блокер — есть poppler): SHA-256 в `crates/sd-docs/scripts/fetch-pdfium.sh`,
+   загрузка, укладка в пакет.
 3. Пункты меню «Дублировать / Копировать / Вставить» (cue, плейлист) → `sd_ui::clipboard`;
    предупреждение PLG-03 в окне «Плагины».
 4. Отдельный коммит `chore(release): 0.1.0` (версия уже подготовлена в `Cargo.toml`, см. §5),
@@ -110,7 +137,13 @@ cargo test -p sd-app --test scenario_s1 --test scenario_s4 --test scenario_s5   
 - «При старте шоу» (TRG-01) = первый GO сессии — допущение (ADR 0009), подтвердить.
 - Тесты `AppRuntime` (в т.ч. `scenario_s5`, `release_01` в sd-app) читают настоящий
   `settings.toml` пользователя (как и прежние тесты runtime).
-- Звук видео (VID-40) не воспроизводится без libmpv; PDFium не поставляется.
+- PDFium не поставляется (PDF рисует poppler, если установлен; poppler тоже не поставляется).
+- Звук видео (VID-40): часы видео (монотонные) и звуковой карты не сводятся — дрейф ~20 ppm
+  даст 1 кадр рассинхрона за ~30 мин непрерывного ролика (CLK-05, P1); каждая пауза ролика может
+  сдвинуть звук на ≤ 5 мс; Opus/AC-3/MPEG-TS/AVI — картинка без звука (предупреждение); звук
+  AAC с праймингом ≠ 1024 (Apple, 2112) смещён на ~23 мс; видео в Timeline без звука.
+- poppler-рендер — процесс на каждую страницу: холодный рендер 1080p ~30–65 мс (release),
+  ~85–125 мс (debug); переключения слайдов спасает предзагрузка ±3.
 
 ## 5. Журнал
 
@@ -124,3 +157,5 @@ cargo test -p sd-app --test scenario_s1 --test scenario_s4 --test scenario_s5   
 | 2026-11-10 | — | Вкладка «Экраны»: экраны/слои/выходы, медиа на слой, транспорт слоя, команды `layer.*` |
 | 2026-11-10 | — | Аудит P0 релиза 0.1 (`docs/release-0.1-audit.md`), сквозные тесты S1/S4/S5, TRG-01 полностью, DOC-13, исправления Chase/AUD-30/паники в тике, логи в файл, `sd-cli collect\|relink`, `sd_ui::clipboard`, ручные тесты 0.1, чек-лист, черновик `[0.1.0]` в CHANGELOG; `cargo xtask package` собирает `Orpheus.app` (macdeployqt, ad-hoc подпись, запуск проверен на этой машине); версия `0.1.0` подготовлена в `Cargo.toml` — коммитить отдельно (`chore(release): 0.1.0`) |
 | 2026-11-10 | — | Меню и панель инструментов внутри окна (QML, одинаково на всех ОС) вместо «☰»; `--screenshot-view menu[:N]\|overflow`, размер `@ШxВ` |
+| 2026-11-10 | — | PDF без PDFium: poppler CLI fallback (ADR 0010), рендерер в предпроверке/«О программе»/bootstrap, демо-PDF, фикс «документа под управлением» в Presenter View |
+| 2026-11-10 | — | VID-40 звук видео через sd-audio (ADR 0011): `sd_engine::video_sound`, `VoiceSpec::clock_locked`, `VideoEngine::show_at`, параметр `bus` у cue `media`, AAC-приминг, демо-ролик со звуком, тесты `vid_40_*` и звук ролика в S1 |

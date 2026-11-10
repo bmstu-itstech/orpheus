@@ -27,6 +27,10 @@ pub struct VoiceParams {
     pub trim_start: u64,
     /// Micro fade for seek / hard stop (AUD-23).
     pub micro_fade: u32,
+    /// Locked to the master clock (`VoiceSpec::clock_locked`, VID-40): late data is skipped
+    /// instead of starting late; a voice without `start_at` is anchored at the first block it
+    /// waits in (also after a seek).
+    pub clock_locked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +48,17 @@ enum After {
     Pause,
     Stop,
     Swap,
+}
+
+/// Result of skipping the late part of a clock-locked voice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Skip {
+    /// Caught up: start now.
+    Done,
+    /// Not enough data yet: keep waiting (the anchor moved by what was skipped).
+    Wait,
+    /// The source ended while skipping.
+    Ended,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,7 +140,13 @@ impl Voice {
                 self.fade.ramp_to(0.0, frames.max(self.p.micro_fade), curve);
                 self.after = After::Pause;
             }
-            State::Waiting => self.state = State::Paused,
+            State::Waiting => {
+                self.state = State::Paused;
+                if self.p.clock_locked {
+                    // Re-anchored when resumed (the picture also starts on resume).
+                    self.p.start_at = None;
+                }
+            }
             _ => {}
         }
     }
@@ -134,6 +155,14 @@ impl Voice {
         let frames = frames.max(self.p.micro_fade);
         match self.state {
             State::Paused => {
+                if self.started && self.p.clock_locked && !self.source.ready() {
+                    // Seeked while paused and the new data is not there yet: anchor at the
+                    // resume point and skip what arrives late (stays with the picture).
+                    self.state = State::Waiting;
+                    self.p.start_at = None;
+                    self.p.fade_in = (frames, curve);
+                    return;
+                }
                 self.state = if self.started {
                     State::Playing
                 } else {
@@ -187,7 +216,11 @@ impl Voice {
         if self.state != State::Paused {
             self.state = State::Waiting;
         }
-        self.p.start_at = None;
+        if !(self.p.clock_locked && !self.started) {
+            // A clock-locked voice sought before it started keeps its planned start: it
+            // begins there at the new position (with its picture, VID-40).
+            self.p.start_at = None;
+        }
     }
 
     fn begin(&mut self) {
@@ -281,12 +314,22 @@ impl Voice {
                 if self.source.failed() {
                     return Outcome::Failed;
                 }
+                if self.p.clock_locked && self.p.start_at.is_none() {
+                    self.p.start_at = Some(block_start);
+                }
                 if !self.source.ready() {
                     return Outcome::Alive;
                 }
                 if let Some(at) = self.p.start_at {
                     if at >= block_start + n as u64 {
                         return Outcome::Alive;
+                    }
+                    if self.p.clock_locked && at < block_start {
+                        match self.skip_late(at, block_start - at, scratch) {
+                            Skip::Done => {}
+                            Skip::Wait => return Outcome::Alive,
+                            Skip::Ended => return Outcome::Finished,
+                        }
                     }
                     i = at.saturating_sub(block_start) as usize;
                 }
@@ -323,6 +366,35 @@ impl Voice {
             }
         }
         Outcome::Alive
+    }
+
+    /// Clock-locked voice that could not start at `at`: drop the `late` frames it should
+    /// already have played (into the scratch buffer, no allocation) so it starts in sync.
+    fn skip_late(&mut self, at: u64, late: u64, scratch: &mut [f32]) -> Skip {
+        let chunk = (scratch.len() / 2).max(1) as u64;
+        let mut left = late;
+        while left > 0 {
+            let want = left.min(chunk) as usize;
+            let got = self.source.read(&mut scratch[..want * 2]);
+            self.played += got as u64;
+            left -= got as u64;
+            if got < want {
+                break;
+            }
+        }
+        let skipped = late - left;
+        if skipped > 0 && self.p.fade_in.0 < self.p.micro_fade {
+            // Entering mid-signal: never start with a click.
+            self.p.fade_in = (self.p.micro_fade, Curve::Linear);
+        }
+        if left == 0 {
+            return Skip::Done;
+        }
+        if self.source.exhausted() {
+            return Skip::Ended;
+        }
+        self.p.start_at = Some(at + skipped);
+        Skip::Wait
     }
 
     fn finish_fade(&mut self, ctx: &mut Ctx<'_>) -> Outcome {

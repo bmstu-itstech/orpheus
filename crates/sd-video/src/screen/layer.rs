@@ -27,6 +27,9 @@ pub struct Item {
     fading_out: bool,
     on_end: OnEnd,
     last: Option<Texture>,
+    /// Planned start on the render clock (CLK-03, `show_at`): playback is anchored here even
+    /// if the source becomes ready later (it then starts at the position it should be at).
+    start_at: Option<TimeUs>,
 }
 
 impl Item {
@@ -43,7 +46,14 @@ impl Item {
             fading_out: false,
             on_end,
             last: None,
+            start_at: None,
         }
+    }
+
+    /// Anchor playback at `at` on the render clock (VID-40: in sync with the sound).
+    pub fn starting_at(mut self, at: TimeUs) -> Self {
+        self.start_at = Some(at);
+        self
     }
 
     pub fn status(&mut self) -> SourceStatus {
@@ -136,8 +146,16 @@ impl LayerState {
 
     pub fn pause(&mut self, now: TimeUs) {
         self.paused = true;
-        for it in self.items.iter_mut().filter(|i| i.started) {
-            it.source.pause(now);
+        for it in &mut self.items {
+            if it.started {
+                it.source.pause(now);
+            } else {
+                // Not started yet: starts on resume (the sound is re-anchored the same way).
+                it.start_at = None;
+            }
+        }
+        if let Some(p) = self.pending.as_mut() {
+            p.item.start_at = None;
         }
     }
 
@@ -290,7 +308,7 @@ impl LayerState {
         let paused = self.paused;
         for it in &mut self.items {
             if !it.started && !paused {
-                it.source.play(now);
+                it.source.play(it.start_at.unwrap_or(now));
                 it.started = true;
             }
             if let Some(t) = it.source.frame_at(now) {

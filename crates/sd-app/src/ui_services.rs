@@ -45,6 +45,7 @@ impl AppServices {
     pub fn new(rt: AppRuntime) -> Self {
         let mut docs_cfg = sd_docs::DocsConfig::new(rt.root.join(".cache").join("docs"));
         docs_cfg.soffice_path = rt.settings.libreoffice_path.clone();
+        docs_cfg.poppler_path = rt.settings.poppler_path.clone();
         let docs = sd_docs::DocsEngine::new(docs_cfg).ok();
         let debounce_us = rt
             .core
@@ -258,7 +259,7 @@ impl UiServices for AppServices {
                 .unwrap_or_default(),
             known_cue_kind: None,
         };
-        sd_engine::preshow::run(&doc, &self.resolver(), &env)
+        let mut rows: Vec<CheckRow> = sd_engine::preshow::run(&doc, &self.resolver(), &env)
             .into_iter()
             .map(|i| CheckRow {
                 id: i.id.to_owned(),
@@ -272,7 +273,9 @@ impl UiServices for AppServices {
                 detail: i.detail,
                 fix: i.fix,
             })
-            .collect()
+            .collect();
+        rows.extend(pdf_renderer_row(&doc, &settings, &self.root));
+        rows
     }
 
     fn plugins(&self) -> Vec<PluginRow> {
@@ -375,4 +378,39 @@ impl UiServices for AppServices {
             })
             .collect()
     }
+}
+
+/// PRE-04 (documents): which PDF renderer draws PDF/PPTX pages — PDFium, or the poppler CLI
+/// fallback (ADR 0010) — or that none is available. Only for projects with documents.
+fn pdf_renderer_row(
+    doc: &sd_model::Document,
+    settings: &AppSettings,
+    root: &Path,
+) -> Option<CheckRow> {
+    let has_docs = doc
+        .library
+        .assets
+        .iter()
+        .any(|a| matches!(a.kind, AssetKind::Pdf | AssetKind::Pptx));
+    if !has_docs {
+        return None;
+    }
+    let mut cfg = sd_docs::DocsConfig::new(root.join(".cache").join("docs"));
+    cfg.poppler_path = settings.poppler_path.clone();
+    Some(match sd_docs::detect_pdf_renderer(&cfg) {
+        Ok(r) => CheckRow {
+            id: "PRE-04".into(),
+            status: "ok".into(),
+            title: "PDF renderer ready".into(),
+            detail: r.detail,
+            fix: None,
+        },
+        Err(e) => CheckRow {
+            id: "PRE-04".into(),
+            status: "error".into(),
+            title: "PDF renderer not available".into(),
+            detail: e.to_string(),
+            fix: Some("settings.pdf_renderer".into()),
+        },
+    })
 }

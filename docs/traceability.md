@@ -161,13 +161,14 @@ DOCS-01/02) проверяются наличием артефактов и CI, 
 | DAT-09 | sd-storage | `dat_09_key_depends_on_content_and_handler_version`, `dat_09_lru_eviction_keeps_recently_used`, `dat_09_put_get_clear` |
 | DAT-10 | sd-storage | `dat_10_2_layout_matches_spec`, `dat_10_broken_file_reports_error_with_hint_and_defaults`, `dat_10_default_path_is_settings_toml`, `dat_10_missing_file_gives_defaults`, `dat_10_round_trip_partial_and_unknown_keys`, `dat_10_recent_projects_and_first_run_flag` |
 | DAT-11 | sd-storage | `dat_11_force_breaks_stale_lock`, `dat_11_second_lock_fails_with_owner_and_drop_releases`, `dat_11_stale_lock_of_dead_process_is_taken_over` |
+| DOC-01 | sd-docs | `doc_01_falls_back_to_poppler_when_pdfium_is_missing`, `doc_01_no_renderer_is_a_typed_error_naming_both`, `doc_01_active_renderer_is_reported`, `doc_01_no_pdf_renderer_hint_lists_poppler_install_per_os`, `doc_01_poppler_version_parsing`, `doc_01_poppler_override_is_the_only_candidate_and_missing_is_typed`, `doc_01_poppler_located_in_folder_with_both_tools`, `doc_04_real_pptx_to_pdf_to_poppler_pipeline` |
 | DOC-02 | sd-docs | `doc_02_override_is_the_only_candidate_and_missing_is_typed`, `doc_02_version_parsing` |
 | DOC-03 | sd-docs | `doc_03_libreoffice_not_found_hint_mentions_install_and_pdf_alternative`, `doc_03_missing_libreoffice_fails_with_hint` |
-| DOC-04 | sd-docs | `doc_04_05_07_21_pptx_converts_with_progress_notes_warning_and_cache`, `doc_04_close_cancels_running_conversion`, `doc_04_conversion_args`, `doc_04_conversions_run_one_at_a_time`, `doc_04_profile_file_urls_per_os` …, `doc_04_profile_is_seeded_with_macros_disabled`, `doc_04_real_libreoffice_conversion_can_be_cancelled`, `doc_04_real_libreoffice_converts_generated_pptx`, `doc_04_real_libreoffice_pipeline_with_fake_rasterizer` |
+| DOC-04 | sd-docs | `doc_04_05_07_21_pptx_converts_with_progress_notes_warning_and_cache`, `doc_04_close_cancels_running_conversion`, `doc_04_conversion_args`, `doc_04_conversions_run_one_at_a_time`, `doc_04_profile_file_urls_per_os` …, `doc_04_profile_is_seeded_with_macros_disabled`, `doc_04_real_libreoffice_conversion_can_be_cancelled`, `doc_04_real_libreoffice_converts_generated_pptx`, `doc_04_real_libreoffice_pipeline_with_fake_rasterizer`, `doc_04_real_pptx_to_pdf_to_poppler_pipeline` |
 | DOC-05 | sd-docs | `doc_05_cached_conversion_used_when_libreoffice_disappears`, `doc_05_corrupt_cache_entry_is_a_miss`, `doc_05_store_and_lookup_by_sha_and_versions`, `doc_04_05_07_21_pptx_converts_with_progress_notes_warning_and_cache` |
 | DOC-07 | sd-docs | `doc_04_05_07_21_pptx_converts_with_progress_notes_warning_and_cache` |
 | DOC-09 | sd-docs | `doc_09_page_count_change_keeps_page_clamped` |
-| DOC-10 | sd-docs | `doc_10_cache_hit_does_not_render_again`, `doc_10_explicit_prefetch_hint`, `doc_10_fit_preserves_aspect_and_stays_inside`, `doc_10_large_document_opens_without_rendering_pages`, `doc_10_lru_evicts_least_recently_used_within_budget` …, `doc_10_real_pdfium_renders_mixed_page_sizes`, `doc_10_render_prefetches_three_pages_each_side_in_background` |
+| DOC-10 | sd-docs | `doc_10_cache_hit_does_not_render_again`, `doc_10_explicit_prefetch_hint`, `doc_10_fit_preserves_aspect_and_stays_inside`, `doc_10_large_document_opens_without_rendering_pages`, `doc_10_lru_evicts_least_recently_used_within_budget` …, `doc_10_real_pdfium_renders_mixed_page_sizes`, `doc_10_render_prefetches_three_pages_each_side_in_background`, `doc_10_real_poppler_renders_mixed_page_sizes_and_rotation`, `doc_10_real_poppler_1080p_render_time`, `doc_10_real_renderer_prefetch_makes_next_slide_instant`, `doc_10_pdfinfo_parsing_sizes_and_rotation`, `doc_10_pdfinfo_parsing_tolerates_decimal_comma_and_reports_gaps`, `doc_10_render_args_target_exact_size_and_swap_for_rotated_pages`, `doc_10_rgb_to_rgba_exact_and_resized` |
 | DOC-11 | sd-docs | `doc_11_landscape_and_portrait_pages_fit_the_same_box`, `doc_11_pdf_opens_via_poll_and_renders_mixed_sizes_fitted` |
 | DOC-12 | sd-docs, sd-engine | `doc_12_14_document_navigation_and_end_behaviour`, `doc_12_black_white_toggles_are_exclusive_and_navigation_unblanks`, `doc_12_next_prev_first_last_goto` |
 | DOC-13 | sd-engine | `doc_13_slide_transitions_cut_by_default_dissolve_clamped` |
@@ -178,10 +179,10 @@ DOCS-01/02) проверяются наличием артефактов и CI, 
 | DOC-22 | sd-docs | `doc_22_load_notes_md_from_disk`, `doc_22_notes_md_headings_map_to_pages`, `doc_22_pdf_notes_from_sidecar_markdown` |
 | DOC-23 | sd-ui | `doc_23_page_keys_parse_and_render_async` |
 | DOC-30 | sd-io-control, sd-ui | `doc_30_clicker_pages_in_presenter_context`, `doc_30_presentation_profile`, `doc_30_presentation_keys_in_main_and_presenter` |
-| DOC-31 | sd-engine | `doc_31_document_under_control_follows_last_document_cue` |
+| DOC-31 | sd-engine, sd-ui | `doc_31_document_under_control_follows_last_document_cue`, `doc_31_layer_doc_page_becomes_the_document_under_control` |
 | DOC-32 | sd-docs, sd-engine, sd-io-control | `doc_32_clicker_debounce`, `doc_32_debounce_ignores_repeats_within_window`, `doc_32_debounce_window` |
 | DOC-34 | sd-io-control | `doc_34_document_actions_over_http_osc_and_midi` |
-| DOC-41 | sd-docs | `doc_41_corrupt_missing_oversized_and_unsupported_files_are_typed_errors`, `doc_41_page_count_limit`, `doc_41_real_pdfium_rejects_corrupt_file`, `doc_41_render_box_is_clamped`, `doc_41_render_timeout_returns_instead_of_hanging` …, `doc_41_renderer_panic_is_contained` |
+| DOC-41 | sd-docs | `doc_41_corrupt_missing_oversized_and_unsupported_files_are_typed_errors`, `doc_41_page_count_limit`, `doc_41_real_pdfium_rejects_corrupt_file`, `doc_41_real_poppler_rejects_corrupt_and_missing_files`, `doc_41_hung_tool_is_killed_at_the_deadline`, `doc_41_ppm_parsing_accepts_valid_and_rejects_malformed`, `doc_41_render_box_is_clamped`, `doc_41_render_timeout_returns_instead_of_hanging` …, `doc_41_renderer_panic_is_contained` |
 | NFR-01 | sd-audio | `nfr_01_go_to_first_sample_of_preloaded_voice_within_30ms` |
 | NFR-02 | sd-audio | `nfr_02_buffer_is_clamped_to_64_2048`, `nfr_02_proxy_32_stereo_voices_with_fades_render_faster_than_real_time` |
 | NFR-03 | sd-video | `vid_30_nfr_03_prepared_video_is_on_screen_in_the_first_frame_after_show`, `vid_30_nfr_03_show_after_prepare_is_visible_on_the_next_frame` |
@@ -252,7 +253,7 @@ DOCS-01/02) проверяются наличием артефактов и CI, 
 | VID-11 | sd-model, sd-engine, sd-ui | `vid_11_layer_runtime_commands_parse`, `vid_11_layer_play_uses_the_media_cue_path_and_reports_media`, `vid_11_operator_takes_a_layer_from_a_cue_and_a_cue_takes_it_back`, `vid_11_cue_from_layer_targets_the_layer_by_id` |
 | VID-12 | sd-video, sd-engine | `vid_12_loop_toggle_reopens_at_the_current_position`, `vid_12_loop_modes`, `vid_12_loop_n_times_finishes_after_last_iteration`, `vid_12_loops_restart_at_the_in_point` |
 | VID-13 | sd-video, sd-engine | `vid_13_finished_video_is_reported_on_its_layer`, `vid_13_content_finished_and_clear_on_end`, `vid_13_on_end_clear_removes_content`, `vid_13_on_end_fade_out_ends_at_black`, `vid_13_on_end_hold_keeps_last_frame_and_reports_once` |
-| VID-14 | sd-video, sd-engine | `vid_14_seek_moves_position_and_rearms_end`, `vid_14_layer_transport_pause_resume_seek_clear`, `vid_14_frame_timing_and_in_point`, `vid_14_in_out_points` |
+| VID-14 | sd-video, sd-engine | `vid_14_seek_moves_position_and_rearms_end`, `vid_14_layer_transport_pause_resume_seek_clear`, `vid_14_frame_timing_and_in_point`, `vid_14_in_out_points`, `vid_40_bus_volume_mute_and_silent_files` (громкость/mute звука) |
 | VID-15 | sd-video | `vid_15_blend_modes` |
 | VID-22 | sd-video | `vid_22_gif_animation_frames_follow_the_clock`, `vid_22_still_formats_decode` |
 | VID-24 | sd-video | `vid_24_broken_and_missing_files_fail_with_typed_errors`, `vid_24_errors_have_hints_and_map_to_engine_errors`, `vid_24_parses_video_with_audio`, `vid_24_probe_reports_stream_facts_and_friendly_errors`, `vid_24_rejects_files_without_streams` |
@@ -260,9 +261,10 @@ DOCS-01/02) проверяются наличием артефактов и CI, 
 | VID-31 | sd-video | `vid_31_dissolve_items_form_a_group_whose_opacities_sum_to_layer_opacity`, `vid_31_dissolve_progression_on_screen`, `vid_31_dissolve_starts_when_incoming_is_ready_and_weights_sum_to_one`, `vid_31_group_crossfade_has_no_background_dip` |
 | VID-32 | sd-video | `vid_32_skipped_frames_are_counted_as_dropped` |
 | VID-34 | sd-video | `vid_34_lru_budget_evicts_least_recently_used` |
+| VID-40 | sd-audio, sd-video, sd-engine, sd-app | `vid_40_sound_starts_on_the_bus_at_the_pictures_planned_time`, `vid_40_armed_video_preloads_its_sound_and_starts_with_a_short_lead`, `vid_40_bus_volume_mute_and_silent_files`, `vid_40_layer_transport_moves_sound_with_picture`, `vid_40_global_pause_stop_panic_and_end_of_picture`, `vid_40_cue_stop_fade_cue_and_document_takeover`, `vid_40_video_sound_is_heard_where_the_picture_is`, `vid_40_unplayable_or_missing_sound_keeps_the_picture`, `vid_40_video_containers_audio_track_decodes_in_sync`, `vid_40_clock_locked_voice_skips_late_part_to_stay_on_the_clock`, `vid_40_show_at_anchors_playback_to_the_planned_start`, `vid_40_show_at_real_decoder_keeps_the_planned_timeline`, `vid_40_demo_video_has_a_sound_track`, `s1_meeting_playlist_fade_presentation_clicker_video_background_music` |
 
 ### P0 без теста с ID в имени
 
 Процессные (CI, GitHub, документы), архитектурные, UI и ручные проверки на 3 ОС — статус и причина по каждому в `docs/release-0.1-audit.md`:
 
-NFR-09, NFR-10, ARC-01, ARC-02, RT-03, RT-04, GL-01, REP-01, REP-02, REP-03, AUD-06, AUD-60, AUD-61, VID-09, VID-20, VID-33, VID-40, DOC-01, DOC-20, DOC-24, DOC-40, PLG-03, PLG-30, UI-02, UI-03, UI-04, UI-06, UI-15, BLD-01, BLD-03, BLD-04, BLD-10, BLD-11, QA-01, QA-02, QA-03, OBS-02, SEC-02, SEC-03, SEC-04, DOCS-01, DOCS-02, DOCS-05
+NFR-09, NFR-10, ARC-01, ARC-02, RT-03, RT-04, GL-01, REP-01, REP-02, REP-03, AUD-06, AUD-60, AUD-61, VID-09, VID-20, VID-33, DOC-01, DOC-20, DOC-24, DOC-40, PLG-03, PLG-30, UI-02, UI-03, UI-04, UI-06, UI-15, BLD-01, BLD-03, BLD-04, BLD-10, BLD-11, QA-01, QA-02, QA-03, OBS-02, SEC-02, SEC-03, SEC-04, DOCS-01, DOCS-02, DOCS-05

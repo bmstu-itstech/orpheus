@@ -85,6 +85,11 @@ pub struct VoiceSpec {
     pub looping: LoopMode,
     /// Start at this master-clock time (sample accurate, CLK-03); `None` = as soon as possible.
     pub at: Option<TimeUs>,
+    /// Keep the voice locked to the master clock (video sound, VID-40): when its data is not
+    /// ready at `at` (or right after a seek), the late part is skipped instead of starting
+    /// late, so the sound stays where the picture is. `false` (default) = start late, never
+    /// skip audio (gapless playlists, AUD-31).
+    pub clock_locked: bool,
 }
 
 impl VoiceSpec {
@@ -99,6 +104,7 @@ impl VoiceSpec {
             fade_out: Ramp::INSTANT,
             looping: LoopMode::Once,
             at: None,
+            clock_locked: false,
         }
     }
 }
@@ -277,6 +283,21 @@ pub trait VideoEngine: Send {
         content: LayerContent,
         transition: Transition,
     ) -> Result<(), EngineError>;
+    /// Like [`show`](Self::show), but playback of the new content is anchored `start_in`
+    /// after this call (CLK-03: the runner plans "start at T", the engine translates T into
+    /// its own clock). Content that becomes ready later than that starts at the position it
+    /// should have reached, so it stays in sync with sound scheduled for the same T (VID-40).
+    /// Default: plain `show` (no anchoring).
+    fn show_at(
+        &mut self,
+        slot: &LayerSlot,
+        content: LayerContent,
+        transition: Transition,
+        start_in: TimeUs,
+    ) -> Result<(), EngineError> {
+        let _ = start_in;
+        self.show(slot, content, transition)
+    }
     fn clear(&mut self, slot: &LayerSlot, transition: Transition);
     fn pause(&mut self, slot: &LayerSlot);
     fn resume(&mut self, slot: &LayerSlot);

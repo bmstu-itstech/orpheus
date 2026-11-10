@@ -64,6 +64,50 @@ pub fn placeholder(root: &Path, rel: &str) -> String {
     rel.to_owned()
 }
 
+/// A real `secs`-long test video with a 660 Hz tone as its sound (amplitude 0.25, 50 ms
+/// fades) when ffmpeg is installed (VID-40); otherwise a placeholder file. Returns the path
+/// and whether it has sound.
+pub fn video_with_sound(root: &Path, rel: &str, secs: f64) -> (String, bool) {
+    let p = root.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    let audio = format!(
+        "sine=frequency=660:sample_rate=48000:duration={secs},volume=volume=2:precision=float,afade=t=in:d=0.05,afade=t=out:st={}:d=0.05",
+        secs - 0.05
+    );
+    let ok = ["/opt/homebrew/bin/ffmpeg", "ffmpeg"].iter().any(|ff| {
+        std::process::Command::new(ff)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+            ])
+            .arg(format!("testsrc2=size=320x240:rate=25:duration={secs}"))
+            .args(["-f", "lavfi", "-i", &audio])
+            .args([
+                "-pix_fmt",
+                "yuv420p",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+            ])
+            .args(["-c:a", "aac", "-b:a", "128k"])
+            .arg(&p)
+            .stdin(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    });
+    if ok {
+        (rel.to_owned(), true)
+    } else {
+        (placeholder(root, rel), false)
+    }
+}
+
 pub fn push(doc: &mut Document, cues: Vec<Cue>) {
     Arc::make_mut(&mut doc.sequences[0]).children.extend(cues);
 }

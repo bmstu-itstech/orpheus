@@ -110,6 +110,11 @@ pub trait ShellServices: Send + Sync {
     fn test_tone(&self, device: &str) -> Result<(), String>;
     /// Look for LibreOffice (`path` empty = auto-detect).
     fn libreoffice(&self, path: &str) -> LibreOfficeInfo;
+    /// Which PDF renderer draws PDF/PPTX pages: PDFium, or the poppler CLI fallback (About,
+    /// diagnostics). `found = false` → `detail` says why none is available.
+    fn pdf_renderer(&self) -> LibreOfficeInfo {
+        LibreOfficeInfo::default()
+    }
     fn recent_projects(&self) -> Vec<RecentProject>;
     /// Validate a folder picked in "Open…"; returns the project folder.
     fn check_project(&self, path: &Path) -> Result<PathBuf, String>;

@@ -777,7 +777,7 @@ impl qobject::Backend {
     }
 
     /// App-level data (works without a project): `settings`, `audioDevices`, `recent`,
-    /// `libreoffice` (arg = path), `testTone` (arg = device), `projectsFolder`.
+    /// `libreoffice` (arg = path), `pdfRenderer`, `testTone` (arg = device), `projectsFolder`.
     pub fn shell_request(&self, kind: &QString, arg: &QString) {
         let Some(sh) = context::shell() else { return };
         let (kind, arg) = (s(kind), s(arg));
@@ -787,6 +787,7 @@ impl qobject::Backend {
             "audioDevices" => serde_json::to_value(sh.audio_devices()).unwrap_or(Value::Null),
             "recent" => serde_json::to_value(sh.recent_projects()).unwrap_or(Value::Null),
             "libreoffice" => serde_json::to_value(sh.libreoffice(&arg)).unwrap_or(Value::Null),
+            "pdfRenderer" => serde_json::to_value(sh.pdf_renderer()).unwrap_or(Value::Null),
             "testTone" => match sh.test_tone(&arg) {
                 Ok(()) => json!({"ok": true, "error": ""}),
                 Err(e) => json!({"ok": false, "error": messages::tr_ui(&e)}),

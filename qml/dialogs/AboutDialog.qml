@@ -7,7 +7,14 @@ Sheet {
     id: d
     title: qsTr("About Orpheus")
     width: 600
-    height: 470
+    height: 500
+    // Active PDF renderer (PDFium, or the poppler fallback — ADR 0010), from sd-app.
+    property var renderer: null
+    onOpened: Backend.shellRequest("pdfRenderer", "")
+    Connections {
+        target: Backend
+        function onReply(kind, json) { if (kind === "pdfRenderer") d.renderer = JSON.parse(json) }
+    }
     ColumnLayout {
         anchors.fill: parent
         spacing: Theme.sp.md
@@ -20,6 +27,16 @@ Sheet {
             dim: true
         }
         Label { text: qsTr("Licence: GNU GPL v3 or later"); }
+        Label {
+            Layout.fillWidth: true
+            text: d.renderer === null ? qsTr("PDF renderer: checking…")
+                : d.renderer.found ? qsTr("PDF renderer: %1").arg(d.renderer.detail)
+                : qsTr("PDF renderer: not available (%1)").arg(d.renderer.detail)
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+            font.pixelSize: Theme.f.sm
+            dim: true
+        }
         Divider { Layout.fillWidth: true }
         Label {
             Layout.fillWidth: true

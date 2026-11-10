@@ -223,6 +223,19 @@ fn hint(component: &str, os: Os) -> String {
         ("libreoffice", Os::Linux(Distro::Arch)) => {
             "sudo pacman -S libreoffice-fresh   (optional: only for PPTX import)"
         }
+        ("poppler", Os::Windows) => {
+            "conda install -c conda-forge poppler   |   choco install poppler   |   scoop install poppler   (optional: PDF fallback renderer; or unpack poppler into third_party\\poppler\\)"
+        }
+        ("poppler", Os::Macos) => "brew install poppler   (optional: PDF fallback renderer)",
+        ("poppler", Os::Linux(Distro::Debian)) => {
+            "sudo apt install poppler-utils   (optional: PDF fallback renderer)"
+        }
+        ("poppler", Os::Linux(Distro::Fedora)) => {
+            "sudo dnf install poppler-utils   (optional: PDF fallback renderer)"
+        }
+        ("poppler", Os::Linux(Distro::Arch)) => {
+            "sudo pacman -S poppler   (optional: PDF fallback renderer)"
+        }
         ("cargo-tools", _) => "cargo install --locked cargo-deny cargo-audit",
         ("mdbook", _) => "cargo install --locked mdbook   (optional: to build docs/book)",
         (_, Os::Linux(Distro::Unknown)) => "install it with your distribution's package manager",
@@ -600,7 +613,7 @@ fn check_pdfium(os: Os) -> Item {
     if os == Os::Linux(Distro::Unknown) {
         hints.push("(Linux) the pdfium-binaries linux-x64 build targets glibc".to_owned());
     }
-    hints.push("optional at build time: PDF rendering is loaded at run time; without it PDF slides are unavailable".to_owned());
+    hints.push("optional at build time: PDFium is loaded at run time; without it PDF/PPTX pages are drawn by the poppler CLI fallback (see «poppler» below), and without both they are unavailable".to_owned());
     Item::missing(
         N,
         Level::Optional,
@@ -608,6 +621,55 @@ fn check_pdfium(os: Os) -> Item {
         hints,
     )
     .with_fix(script.map(Fix::Script))
+}
+
+/// Fallback PDF renderer (ADR 0010): poppler's `pdfinfo` + `pdftoppm`, run as processes.
+/// Never installed automatically — only reported, with the per-OS command.
+fn check_poppler(os: Os) -> Item {
+    const N: &str = "poppler";
+    let (info, ppm) = if os == Os::Windows {
+        ("pdfinfo.exe", "pdftoppm.exe")
+    } else {
+        ("pdfinfo", "pdftoppm")
+    };
+    if let Some(p) = third_party_lib("poppler", &[ppm]) {
+        return Item::ok(N, Level::Optional, format!("third_party: {}", p.display()));
+    }
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    if os != Os::Windows {
+        dirs.extend(
+            [
+                "/opt/homebrew/bin",
+                "/usr/local/bin",
+                "/opt/local/bin",
+                "/usr/bin",
+            ]
+            .iter()
+            .map(PathBuf::from),
+        );
+    }
+    let found = dirs
+        .iter()
+        .find(|d| crate::util::executable_in(d, info).is_some())
+        .and_then(|d| crate::util::executable_in(d, ppm));
+    match found {
+        Some(p) => Item::ok(
+            N,
+            Level::Optional,
+            format!(
+                "{} (PDF fallback renderer when PDFium is absent)",
+                p.display()
+            ),
+        ),
+        None => Item::missing(
+            N,
+            Level::Optional,
+            "pdfinfo/pdftoppm not found (alternative to PDFium for PDF/PPTX pages)",
+            vec![hint("poppler", os)],
+        ),
+    }
 }
 
 fn check_libreoffice(os: Os) -> Item {
@@ -692,6 +754,7 @@ fn collect(os: Os) -> Vec<Item> {
         check_qt(os),
         check_mpv(os),
         check_pdfium(os),
+        check_poppler(os),
         check_libreoffice(os),
         check_cargo_tool(os, "cargo-deny", "deny"),
         check_cargo_tool(os, "cargo-audit", "audit"),
@@ -872,7 +935,16 @@ mod tests {
             Os::Linux(Distro::Arch),
         ];
         for os in oses {
-            for c in ["rust", "cxx", "cmake", "ninja", "qt", "mpv", "libreoffice"] {
+            for c in [
+                "rust",
+                "cxx",
+                "cmake",
+                "ninja",
+                "qt",
+                "mpv",
+                "libreoffice",
+                "poppler",
+            ] {
                 assert!(!hint(c, os).is_empty());
                 assert!(!hint(c, os).starts_with("see README"), "{c} on {os:?}");
             }

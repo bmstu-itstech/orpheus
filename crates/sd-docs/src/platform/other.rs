@@ -7,6 +7,13 @@ pub(super) fn soffice_standard_paths() -> Vec<PathBuf> {
     vec![PathBuf::from("/usr/local/bin/soffice")]
 }
 
+pub(super) fn tool_dirs() -> Vec<PathBuf> {
+    ["/usr/local/bin", "/usr/bin"]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect()
+}
+
 pub(super) fn bundled_lib_dirs(_exe_dir: &Path) -> Vec<PathBuf> {
     Vec::new()
 }

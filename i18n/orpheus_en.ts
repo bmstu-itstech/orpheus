@@ -16,6 +16,18 @@
         <translation>Licence: GNU GPL v3 or later</translation>
     </message>
     <message>
+        <source>PDF renderer: checking…</source>
+        <translation>PDF renderer: checking…</translation>
+    </message>
+    <message>
+        <source>PDF renderer: %1</source>
+        <translation>PDF renderer: %1</translation>
+    </message>
+    <message>
+        <source>PDF renderer: not available (%1)</source>
+        <translation>PDF renderer: not available (%1)</translation>
+    </message>
+    <message>
         <source>This program uses the Qt framework (Qt 6) under the GNU LGPL v3. Qt is dynamically linked; you may replace the Qt libraries with your own build. Qt source code: https://download.qt.io/. Copyright © The Qt Company Ltd. and other contributors.</source>
         <translation>This program uses the Qt framework (Qt 6) under the GNU LGPL v3. Qt is dynamically linked; you may replace the Qt libraries with your own build. Qt source code: https://download.qt.io/. Copyright © The Qt Company Ltd. and other contributors.</translation>
     </message>

@@ -140,3 +140,104 @@ fn aud_50_peaks_are_cancellable() {
     assert_eq!(back, pk);
     assert_eq!(pk.levels[0].min.len(), RATE.div_ceil(256));
 }
+
+/// Generate a 3 s test video whose sound is silent until exactly 1.000 s and then a 1 kHz
+/// tone (`audio` = ffmpeg audio codec args; `None` = no audio track).
+fn video_with_beep(ff: &Path, dst: &Path, audio: Option<&[&str]>) -> bool {
+    let mut cmd = Command::new(ff);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-y"])
+        .args([
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=25:duration=3",
+        ]);
+    if audio.is_some() {
+        cmd.args([
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=1000:sample_rate=48000:duration=3,volume=volume=0:enable='lt(t,1)'",
+        ]);
+    }
+    cmd.args([
+        "-pix_fmt",
+        "yuv420p",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+    ]);
+    match audio {
+        Some(a) => {
+            cmd.args(a);
+        }
+        None => {
+            cmd.arg("-an");
+        }
+    }
+    cmd.arg(dst).status().map(|s| s.success()).unwrap_or(false)
+}
+
+/// VID-40: the sound of common video containers (MP4/MOV with AAC, MKV with AAC/FLAC)
+/// decodes through symphonia, and the decoded sound is in sync with the container timeline
+/// (AAC encoder delay dropped: the beep at 1.000 s is decoded at 1.000 s, within 10 ms).
+/// Unsupported codecs (Opus) and silent videos fail with a typed error, never a panic.
+#[test]
+fn vid_40_video_containers_audio_track_decodes_in_sync() {
+    let Some(ff) = ffmpeg() else {
+        eprintln!("ffmpeg not found — skipping video sound decode test");
+        return;
+    };
+    let dir = temp_dir("video-audio");
+    let aac: &[&str] = &["-c:a", "aac", "-b:a", "128k"];
+    let flac: &[&str] = &["-c:a", "flac"];
+    let mut checked = 0;
+    for (name, file, args) in [
+        ("mp4/aac", "v.mp4", aac),
+        ("mov/aac", "v.mov", aac),
+        ("mkv/aac", "v-aac.mkv", aac),
+        ("mkv/flac", "v-flac.mkv", flac),
+    ] {
+        let path = dir.join(file);
+        if !video_with_beep(&ff, &path, Some(args)) {
+            eprintln!("ffmpeg could not create {name}; skipping it");
+            continue;
+        }
+        let info = probe(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let rate = info.sample_rate as f64;
+        let mut dec = open_decoder(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut buf = Vec::new();
+        while dec.read(&mut buf).unwrap() > 0 {}
+        let onset = left(&buf)
+            .iter()
+            .position(|x| x.abs() > 0.02)
+            .unwrap_or_else(|| panic!("{name}: silent"));
+        let offset_ms = (onset as f64 / rate - 1.0) * 1000.0;
+        eprintln!("VID-40 {name}: beep decoded at 1 s {offset_ms:+.1} ms");
+        // ≤ 1 frame is the spec; AAC priming alone would be +21 ms, so hold it to 10 ms.
+        assert!(
+            offset_ms.abs() <= 10.0,
+            "{name}: sound off by {offset_ms:.1} ms"
+        );
+        checked += 1;
+    }
+    assert!(checked > 0, "no video fixture could be generated");
+
+    let silent = dir.join("silent.mp4");
+    if video_with_beep(&ff, &silent, None) {
+        let e = open_decoder(&silent).err().expect("no audio track → error");
+        assert!(
+            matches!(e, sd_audio::AudioError::NoAudioTrack(_)),
+            "silent video: {e:?}"
+        );
+    }
+    let opus = dir.join("opus.mkv");
+    if video_with_beep(&ff, &opus, Some(&["-c:a", "libopus"])) {
+        // Not decodable by symphonia: a typed error (the app then plays the picture silent).
+        assert!(
+            open_decoder(&opus).is_err(),
+            "opus is not expected to decode"
+        );
+    }
+}

@@ -303,6 +303,23 @@ impl VideoEngine for SdVideoEngine {
         )
     }
 
+    /// CLK-03: `start_in` is translated to this engine's render clock right here, so the
+    /// planned start is the same moment as the runner's (and the sound's) "now + start_in".
+    fn show_at(
+        &mut self,
+        slot: &LayerSlot,
+        content: LayerContent,
+        transition: Transition,
+        start_in: TimeUs,
+    ) -> Result<(), EngineError> {
+        self.validate(&content)?;
+        let at = self.cfg.clock.now() + start_in.clamp_non_negative();
+        self.send(
+            &slot.screen,
+            ScreenCmd::ShowAt(slot.layer, content, transition, at),
+        )
+    }
+
     fn clear(&mut self, slot: &LayerSlot, transition: Transition) {
         self.send_quiet(&slot.screen, ScreenCmd::Clear(slot.layer, transition));
     }
@@ -329,7 +346,8 @@ impl VideoEngine for SdVideoEngine {
         );
     }
 
-    /// Limitation: the ffmpeg backend has no embedded audio (VID-40) — accepted and ignored.
+    /// The ffmpeg backend has no embedded audio: video sound is played by `sd-audio` on a bus
+    /// (VID-40, coordinated by the Show Runner) — accepted and ignored here.
     fn set_volume(&mut self, slot: &LayerSlot, volume_db: f32, ramp: Ramp) {
         self.send_quiet(
             &slot.screen,

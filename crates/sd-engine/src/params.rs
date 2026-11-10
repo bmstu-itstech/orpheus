@@ -156,10 +156,16 @@ pub struct MediaParams {
     pub in_us: TimeUs,
     #[serde(default)]
     pub out_us: Option<TimeUs>,
+    /// Level of the video's own sound (VID-14/40), dB.
     #[serde(default)]
     pub volume_db: f32,
+    /// No sound for this video (the audio track is not played at all).
     #[serde(default)]
     pub mute: bool,
+    /// Bus id or name for the video's sound (VID-40); default: a bus named `Video` if the
+    /// project has one, else `Master`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bus: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

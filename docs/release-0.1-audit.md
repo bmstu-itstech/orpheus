@@ -32,11 +32,11 @@
 
 | Статус | Строк |
 |---|---|
-| ✅ | 185 |
+| ✅ | 186 |
 | 🟢 | 15 |
 | 🟡 | 24 |
 | 🔧 | 0 |
-| ❌ | 2 |
+| ❌ | 1 |
 | 🖐 | 19 |
 
 Итого строк P0: **245**. Автотестов с ID требования в имени до аудита не было у 57 ID,
@@ -46,8 +46,8 @@
 
 | # | Пробел | Почему блокирует | Что сделать |
 |---|---|---|---|
-| 1 | **VID-40: звук видео не воспроизводится.** ffmpeg-бэкенд — только картинка; бэкенд libmpv — заготовка за feature `mpv`, libmpv не установлен. | S1: «затем видеоролик **со звуком**». | Либо довести libmpv-бэкенд и поставлять libmpv, либо (быстрее, без новых бинарников) играть звуковую дорожку видео через sd-audio на шине cue (symphonia уже умеет MP4/AAC): в `exec_media` стартовать голос рядом с видео, `voice_finished` не завершает cue, у которого есть слой. Это зона агента «Экраны» (`exec.rs`/`show_media` сейчас переписывается) — не делалось, чтобы не конфликтовать. |
-| 2 | **PDFium не поставляется** (и не установлен на машине разработчика): без него PDF/PPTX не рендерятся (DOC-01). В `crates/sd-docs/scripts/fetch-pdfium.sh` не вписаны SHA-256. | S1: «докладчик показывает PDF/PPTX». | Вписать хэши `pdfium-binaries`, скачать (с подтверждением), класть библиотеку в пакет (`Contents/Frameworks` на macOS, рядом с exe на Windows, `lib/` на Linux). |
+| 1 | ~~**VID-40: звук видео не воспроизводится.**~~ **Снят (2026-11-10, ADR 0011):** звуковую дорожку видео декодирует symphonia и играет `sd-audio` на шине (параметр `bus` cue `media`, иначе шина `Video`, иначе `Master`; громкость `volume_db`, `mute`); картинка и звук стартуют в одно плановое время мастер-часов (CLK-03), опоздавшая сторона догоняет пропуском. Пауза/продолжение, перемотка, цикл, очистка с затуханием, стоп, паника, глобальная пауза, документ на слое — звук следует за картинкой. Измерено: рассинхрон +7,6 мс (из них 5 мс — look-ahead лимитера Master), после перемотки и паузы +4 мс; AAC-приминг (21 мс) теперь отбрасывается. | S1: «затем видеоролик **со звуком**». | Остаётся (не блокер): ручная проверка на реальной звуковой карте/проекторе (`docs/manual-tests-0.1.md` 1.12); дрейф часов звуковой карты относительно монотонных часов видео не корректируется (CLK-05, P1); видео в Timeline — без звука. |
+| 2 | ~~**PDFium не поставляется**: без него PDF/PPTX не рендерятся (DOC-01).~~ **Снят (2026-11-10, ADR 0010):** если PDFium не загружается, страницы рисует poppler CLI (`pdfinfo` + `pdftoppm`, отдельный процесс, `brew install poppler` / `apt|dnf install poppler-utils` / conda·choco·scoop). Проверено в приложении: демо-проект с PDF, Presenter View показывает слайды; 1080p-страница 28–65 мс (release), переключение слайда — попадание в кэш (мкс). Активный рендерер — в предпроверке (PRE-04), «О программе», логе, `xtask bootstrap`. | S1: «докладчик показывает PDF/PPTX». | Остаётся (не блокер): вписать SHA-256 в `fetch-pdfium.sh` и класть PDFium в пакет — основной путь; poppler не поставляется, оператор ставит его сам (подсказки есть). |
 | 3 | **Ручной прогон S1/S4/S5 на 3 ОС** не выполнен; CI ни разу не запускался (NFR-09, BLD-10/11). Windows/Linux не собирались. | Прямой критерий выхода M5. | `docs/manual-tests-0.1.md`, `docs/release-checklist.md`; запустить CI на GitHub. |
 
 ### Желательно до 0.1 (не блокирует «можно провести мероприятие»)
@@ -196,7 +196,7 @@
 | VID-11 | Содержимое слоя: видео, изображение, документ (PDF/PPTX, §13), сплошной цвет. P1/плагины: текст/титры, живо… | ✅ | sd-core `LayerContent` (видео, изображение, растр документа, цвет), команды `layer.*` | `vid_11_layer_play_uses_the_media_cue_path_and_reports_media`, `vid_11_operator_takes_a_layer_from_a_cue_and_a_cue_takes_it_back`, `vid_11_layer_runtime_commands_parse` (+1) | — |
 | VID-12 | Режимы зацикливания: один раз / цикл / цикл N раз; P1 — ping-pong. | ✅ | sd-video | `vid_12_loop_toggle_reopens_at_the_current_position`, `vid_12_loop_modes`, `vid_12_loop_n_times_finishes_after_last_iteration` (+1) | — |
 | VID-13 | Поведение по окончании: удержать последний кадр / очистить слой / плавно погасить. | ✅ | sd-video | `vid_13_finished_video_is_reported_on_its_layer`, `vid_13_content_finished_and_clear_on_end`, `vid_13_on_end_clear_removes_content` (+2) | — |
-| VID-14 | Точки входа/выхода (in/out) и громкость/mute встроенного звука. | 🟡 | sd-video (in/out) | `vid_14_layer_transport_pause_resume_seek_clear`, `vid_14_frame_timing_and_in_point`, `vid_14_in_out_points` (+1) | громкость/mute встроенного звука — нет звука видео (VID-40) |
+| VID-14 | Точки входа/выхода (in/out) и громкость/mute встроенного звука. | ✅ | sd-video (in/out), sd-engine `video_sound` (громкость/mute/in/out звука) | `vid_14_layer_transport_pause_resume_seek_clear`, `vid_14_frame_timing_and_in_point`, `vid_14_in_out_points` (+1), `vid_40_bus_volume_mute_and_silent_files` | — |
 | VID-20 | Видео: H.264, H.265/HEVC, VP9, AV1 (в пределах возможностей декодера/железа), ProRes (где поддерживается де… | 🟡 | sd-video `source::ffmpeg` (системный ffmpeg CLI) | — | кодеки = возможности установленного ffmpeg; ffmpeg не поставляется в пакете |
 | VID-22 | Изображения: PNG, JPEG, WebP, BMP, GIF/APNG (анимация). P2 — SVG, последовательности изображений. | ✅ | sd-video `source::image` | `vid_22_gif_animation_frames_follow_the_clock`, `vid_22_still_formats_decode` | — |
 | VID-24 | Обнаружение неподдерживаемого/сломанного файла при импорте с понятным сообщением. | ✅ | sd-video `source::ffmpeg::probe` | `vid_24_broken_and_missing_files_fail_with_typed_errors`, `vid_24_errors_have_hints_and_map_to_engine_errors`, `vid_24_parses_video_with_audio` (+2) | — |
@@ -204,13 +204,13 @@
 | VID-31 | Переходы при замене содержимого слоя: Cut и Dissolve (длительность, кривая). P2 — wipe и «stinger». | ✅ | sd-video `screen::layer` | `vid_31_dissolve_items_form_a_group_whose_opacities_sum_to_layer_opacity`, `vid_31_dissolve_progression_on_screen`, `vid_31_dissolve_starts_when_incoming_is_ready_and_weights_sum_to_one` (+1) | — |
 | VID-32 | Счётчики пропущенных кадров и загрузки GPU/CPU в диагностическом оверлее (по горячей клавише). | 🟡 | sd-video (счётчик пропусков), оверлей `perf` | `vid_32_skipped_frames_are_counted_as_dropped` | загрузка GPU — нет |
 | VID-33 | Аппаратное декодирование по умолчанию (`NFR-04`) с отключаемым откатом на программное; переключатель в наст… | 🟡 | sd-video `FfmpegConfig::hw_decode` (`-hwaccel auto`, по умолчанию вкл.) | — | переключателя в Настройках нет |
-| VID-40 |  В v1 звук видео воспроизводит libmpv на выбранном аудиоустройстве; громкость, mute и fade управляются чере… | ❌ | sd-video: ffmpeg-бэкенд без звука; libmpv — заготовка за feature `mpv` | — | **звук видео не воспроизводится** без libmpv (S1 «видео со звуком») |
+| VID-40 |  В v1 звук видео воспроизводит libmpv на выбранном аудиоустройстве; громкость, mute и fade управляются чере… | ✅ | вместо libmpv — дорожка через sd-audio (ADR 0011, по сути VID-41): `sd_engine::video_sound`, `VoiceSpec::clock_locked`, `VideoEngine::show_at`, AAC-приминг в `symphonia_impl` | `vid_40_sound_starts_on_the_bus_at_the_pictures_planned_time`, `vid_40_layer_transport_moves_sound_with_picture`, `vid_40_global_pause_stop_panic_and_end_of_picture`, `vid_40_video_sound_is_heard_where_the_picture_is` (реальный MP4/MOV, офлайн), `vid_40_video_containers_audio_track_decodes_in_sync`, `vid_40_clock_locked_voice_skips_late_part_to_stay_on_the_clock`, `vid_40_show_at_real_decoder_keeps_the_planned_timeline` (+5), S1 | ручная проверка на железе; дрейф часов (CLK-05) не корректируется; Opus/AC-3/MPEG-TS — картинка без звука с предупреждением |
 
 ### §13 Документы
 
 | ID | Требование (кратко) | Статус | Где | Тест(ы) | Пробел |
 |---|---|---|---|---|---|
-| DOC-01 | Форматы: PDF, PPTX. P1 — PPT, ODP (через тот же конвейер). Keynote — через экспорт в PDF/PPTX (в документац… | ✅ | sd-docs (PDFium, LibreOffice → PDF) | — | PDFium не поставляется и не установлен на машине разработчика — без него PDF не рендерится |
+| DOC-01 | Форматы: PDF, PPTX. P1 — PPT, ODP (через тот же конвейер). Keynote — через экспорт в PDF/PPTX (в документац… | ✅ | sd-docs (PDFium или poppler CLI — ADR 0010; LibreOffice → PDF) | `doc_01_falls_back_to_poppler_when_pdfium_is_missing`, `doc_04_real_pptx_to_pdf_to_poppler_pipeline`, `doc_01_no_renderer_is_a_typed_error_naming_both` (+4) | PDFium по-прежнему не поставляется; без PDFium и poppler документов нет (понятная ошибка с подсказкой) |
 | DOC-02 | Поиск LibreOffice: автоматически по стандартным путям (`soffice`/`soffice.exe`/`/Applications/LibreOffice.a… | ✅ | sd-docs `libreoffice` | `doc_02_override_is_the_only_candidate_and_missing_is_typed`, `doc_02_version_parsing` | — |
 | DOC-03 | Мастер установки: если LibreOffice не найден — понятное сообщение с инструкцией и альтернативой «импортиров… | ✅ | sd-docs `libreoffice`, мастер UI-13 | `doc_03_libreoffice_not_found_hint_mentions_install_and_pdf_alternative`, `doc_03_missing_libreoffice_fails_with_hint` | — |
 | DOC-04 | Конвертация `soffice --headless --convert-to pdf` выполняется в отдельном профиле (`-env:UserInstallation=.… | ✅ | sd-docs `libreoffice` | `doc_04_05_07_21_pptx_converts_with_progress_notes_warning_and_cache`, `doc_04_close_cancels_running_conversion`, `doc_04_conversion_args` (+6) | — |
@@ -232,8 +232,8 @@
 | DOC-31 | Цель кликера — «Документ под управлением»: либо документ в текущем активном cue, либо выбранный пользовател… | ✅ | sd-engine (`presenter`) | `doc_31_document_under_control_follows_last_document_cue` | — |
 | DOC-32 | Защита от «дребезга»: повторные нажатия в пределах настраиваемого окна (по умолчанию 150 мс) игнорируются. | ✅ | sd-engine, sd-ui `services` | `doc_32_debounce_ignores_repeats_within_window`, `doc_32_clicker_debounce`, `doc_32_debounce_window` | — |
 | DOC-34 | Те же действия доступны по MIDI/OSC/HTTP (`§16`). | ✅ | sd-io-control (HTTP/OSC/MIDI → `doc.*`) | `doc_34_document_actions_over_http_osc_and_midi` | — |
-| DOC-40 | Исполнение JavaScript и внешних ссылок в PDF отключено. | 🟢 | sd-docs `backend::pdfium` (без JS-платформы) | — | автотест только при установленном PDFium |
-| DOC-41 | Файлы из внешних источников рассматриваются как недоверенные: ограничение размера и времени обработки, корр… | ✅ | sd-docs | `doc_41_corrupt_missing_oversized_and_unsupported_files_are_typed_errors`, `doc_41_page_count_limit`, `doc_41_real_pdfium_rejects_corrupt_file` (+3) | — |
+| DOC-40 | Исполнение JavaScript и внешних ссылок в PDF отключено. | 🟢 | sd-docs `backend::pdfium` (без JS-платформы), `backend::poppler` (`pdftoppm` только растеризует, отдельный процесс) | — | автотеста на JS нет |
+| DOC-41 | Файлы из внешних источников рассматриваются как недоверенные: ограничение размера и времени обработки, корр… | ✅ | sd-docs | `doc_41_corrupt_missing_oversized_and_unsupported_files_are_typed_errors`, `doc_41_page_count_limit`, `doc_41_real_pdfium_rejects_corrupt_file`, `doc_41_real_poppler_rejects_corrupt_and_missing_files`, `doc_41_hung_tool_is_killed_at_the_deadline`, `doc_41_ppm_parsing_accepts_valid_and_rejects_malformed` (+3) | — |
 
 ### §14 Cue / Show Runner / предпроверка / Show
 
@@ -401,7 +401,7 @@
 
 | Сценарий | Автотест (headless) | Проверяется | Остаётся вручную |
 |---|---|---|---|
-| S1 Собрание | `s1_meeting_playlist_fade_presentation_clicker_video_background_music` | реальный проект на диске, реальные WAV, реальный Show Runner и аудиодвижок (офлайн): плейлист с crossfade без провала → GO: затухание 2 с до тишины + открытие доклада (auto-continue) → кликер через профиль «Презентация» (PageDown/Left), дребезг 20 мс игнорируется → GO: ролик занимает слой, по окончании auto-follow запускает фоновую музыку с fade-in → нет щелчков на всём прогоне, нет клиппинга, 3 нажатия GO, журнал шоу | реальный PDF/PPTX (PDFium/LibreOffice), картинка на проекторе, **звук ролика (VID-40)**, реальный кликер, звуковая карта |
+| S1 Собрание | `s1_meeting_playlist_fade_presentation_clicker_video_background_music` | реальный проект на диске, реальные WAV, реальный Show Runner и аудиодвижок (офлайн): плейлист с crossfade без провала → GO: затухание 2 с до тишины + открытие доклада (auto-continue) → кликер через профиль «Презентация» (PageDown/Left), дребезг 20 мс игнорируется → GO: ролик занимает слой, по окончании auto-follow запускает фоновую музыку с fade-in → нет щелчков на всём прогоне, нет клиппинга, 3 нажатия GO, журнал шоу | реальный PDF/PPTX (PDFium/LibreOffice), картинка на проекторе, реальный кликер, звуковая карта (звук ролика проверяется: при наличии ffmpeg ролик — настоящий MP4 с тоном, VID-40) |
 | S4 Репетиция | `s4_rehearsal_jump_to_the_middle_chase_and_run_from_there` | прыжок к cue 7: подложка перезапущена на уровне после fade-cue (−12 дБ, по RMS), слайд 3, задник восстановлен, standby на cue 7 → GO: сцена 7, auto-follow сцена 8, подложка продолжает → прыжок назад к cue 4: слайд 1, задник убран, GO листает дальше; без щелчков; прыжки в журнале | то же на реальных выходах; удобство выбора cue в UI |
 | S5 Отказ оборудования | `s5_projector_and_sound_card_fail_and_return_the_show_goes_on` | весь `AppRuntime` (поток ядра, Show Runner, плагины, автосохранение) + реальный видеодвижок (два выхода в память) + реальный аудиодвижок на «выдёргиваемой» карте: пропал проектор → один Alert + статус выхода для UI, кадры на монитор идут, на проектор — нет; пропала карта → Alert «что случилось» + «шоу продолжается», следующий cue выполняется; вернулись → Info-алерты, кадры на проектор снова идут | реальные HDMI/USB, восстановление окна на мониторе, индикаторы в UI |
 

@@ -178,6 +178,7 @@ impl AppRuntime {
             .unwrap_or_else(|| root.join(".cache"));
         let mut docs_cfg = sd_docs::DocsConfig::new(cache.join("docs"));
         docs_cfg.soffice_path = settings.libreoffice_path.clone();
+        docs_cfg.poppler_path = settings.poppler_path.clone();
         let docs =
             sd_docs::DocsEngine::new(docs_cfg).context("cannot start the document engine")?;
         let plugin_cues = crate::plugins::PluginCues::new();

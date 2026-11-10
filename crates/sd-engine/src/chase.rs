@@ -274,6 +274,7 @@ impl ShowRunner {
             self.e.video.clear(&slot, Transition::Cut);
             self.docs.remove(&slot);
             self.slot_owner.remove(&slot);
+            self.remove_layer_media(&slot, Ramp::INSTANT);
         }
         let mut slots: Vec<_> = st.slots.into_iter().collect();
         slots.sort_by(|a, b| {
@@ -284,7 +285,7 @@ impl ShowRunner {
                 SlotState::Empty => {
                     self.e.video.clear(&slot, Transition::Cut);
                     self.docs.remove(&slot);
-                    self.layer_media.remove(&slot);
+                    self.remove_layer_media(&slot, Ramp::INSTANT);
                 }
                 SlotState::Media(cue) => {
                     let mut c = cue.clone();

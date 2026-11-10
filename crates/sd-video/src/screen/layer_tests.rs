@@ -280,3 +280,56 @@ fn vid_14_seek_moves_position_and_rearms_end() {
     );
     assert_eq!(step(&mut l, 2200).1, vec![LayerNote::Finished]);
 }
+
+/// VID-40 / CLK-03: content shown with a planned start is anchored to it — ready early, it
+/// waits on its first frame; ready late (slow decoder), it starts at the position it should
+/// have reached, so it stays in sync with the sound scheduled for the same moment.
+#[test]
+fn vid_40_show_at_anchors_playback_to_the_planned_start() {
+    // ready at once, planned 100 ms ahead
+    let mut l = LayerState::new(None, DEFAULT_FADE);
+    l.show(
+        Item::new(
+            &video(OnEnd::Hold, LoopMode::Once),
+            Fake::new(5000, LoopMode::Once, 0),
+        )
+        .starting_at(ms(1100)),
+        Transition::Cut,
+    );
+    let (input, _) = step(&mut l, 1000);
+    assert_eq!(input.items.len(), 1, "first frame on screen at once");
+    assert_eq!(l.position(ms(1000)), Some(TimeUs::ZERO), "held until T");
+    assert_eq!(l.position(ms(1350)), Some(ms(250)));
+
+    // ready 3 polls late: starts at the planned position, not from 0
+    let mut l = LayerState::new(None, DEFAULT_FADE);
+    l.show(
+        Item::new(
+            &video(OnEnd::Hold, LoopMode::Once),
+            Fake::new(5000, LoopMode::Once, 3),
+        )
+        .starting_at(ms(1000)),
+        Transition::Cut,
+    );
+    for t in [1000, 1040, 1080] {
+        assert!(step(&mut l, t).0.items.is_empty(), "still loading at {t}");
+    }
+    step(&mut l, 1120);
+    assert_eq!(l.position(ms(1120)), Some(ms(120)), "skipped the late part");
+
+    // paused before it started: anchored at resume (the sound re-anchors the same way)
+    let mut l = LayerState::new(None, DEFAULT_FADE);
+    l.show(
+        Item::new(
+            &video(OnEnd::Hold, LoopMode::Once),
+            Fake::new(5000, LoopMode::Once, 0),
+        )
+        .starting_at(ms(1000)),
+        Transition::Cut,
+    );
+    l.pause(ms(900));
+    step(&mut l, 1500);
+    l.resume(ms(2000));
+    step(&mut l, 2000);
+    assert_eq!(l.position(ms(2200)), Some(ms(200)));
+}

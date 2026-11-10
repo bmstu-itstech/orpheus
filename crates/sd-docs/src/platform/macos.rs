@@ -13,6 +13,19 @@ pub(super) fn soffice_standard_paths() -> Vec<PathBuf> {
     v
 }
 
+/// Homebrew (Apple Silicon and Intel), MacPorts and the system folder, for poppler tools.
+pub(super) fn tool_dirs() -> Vec<PathBuf> {
+    [
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/opt/local/bin",
+        "/usr/bin",
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .collect()
+}
+
 pub(super) fn bundled_lib_dirs(exe_dir: &Path) -> Vec<PathBuf> {
     vec![exe_dir.join("../Frameworks"), exe_dir.join("../lib")]
 }

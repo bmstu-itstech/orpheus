@@ -31,6 +31,8 @@ pub enum ScreenCmd {
     Configure(Arc<Screen>, usize),
     Prepare(usize, LayerContent),
     Show(usize, LayerContent, Transition),
+    /// Show with playback anchored at a render-clock time (CLK-03, VID-40).
+    ShowAt(usize, LayerContent, Transition, TimeUs),
     Clear(usize, Transition),
     Pause(usize),
     Resume(usize),
@@ -229,6 +231,13 @@ impl ScreenRenderer {
                     }
                 }
             }
+            ScreenCmd::ShowAt(l, c, t, at) => {
+                if let Some(src) = self.open(l, &c) {
+                    if let Some(layer) = self.layer(l) {
+                        layer.show(Item::new(&c, src).starting_at(at), t);
+                    }
+                }
+            }
             ScreenCmd::Clear(l, t) => self.with_layer(l, |x| x.clear(t, now)),
             ScreenCmd::Pause(l) => self.with_layer(l, |x| x.pause(now)),
             ScreenCmd::Resume(l) => self.with_layer(l, |x| x.resume(now)),
@@ -239,7 +248,7 @@ impl ScreenRenderer {
                 if !ok && !self.volume_warned {
                     self.volume_warned = true;
                     tracing::info!(
-                        "embedded video audio is not supported by this backend (VID-40)"
+                        "embedded video audio is played by the audio engine, not this backend (VID-40)"
                     );
                 }
             }

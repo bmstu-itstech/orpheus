@@ -414,3 +414,40 @@ fn aud_05_missing_file_is_a_typed_error_not_a_panic() {
     assert!(failed);
     assert!(!e.is_alive(v));
 }
+
+/// VID-40 / CLK-03: a clock-locked voice (video sound) that cannot start at its planned time
+/// skips the late part and plays what the picture shows at that moment; an ordinary voice
+/// starts late from the beginning (never skips audio, AUD-31).
+#[test]
+fn vid_40_clock_locked_voice_skips_late_part_to_stay_on_the_clock() {
+    let dir = temp_dir("locked");
+    // A ramp: the sample value tells which file frame is playing.
+    let n = RATE * 2;
+    let f = wav(&dir, "ramp.wav", RATE, 2, n, |i| i as f32 / n as f32 * 0.5);
+    let file_frame = |v: f32| (v / 0.5 * n as f32).round() as i64;
+    let late = 4_800u64; // planned start 100 ms in the past (decoder was slow)
+    for locked in [true, false] {
+        let (mut e, b) = engine(false);
+        e.render(RATE / 4);
+        let now = e.clock().to_samples(RATE_U32);
+        let mut s = spec(&f, &bus(&b, "SFX"));
+        s.at = Some(TimeUs::from_samples(now - late, RATE_U32));
+        s.clock_locked = locked;
+        e.start(s).unwrap();
+        let l = left(&e.render(RATE / 2));
+        // after the anti-click fade-in (5 ms) the content is the planned position
+        let k = 1_000usize;
+        let got = file_frame(l[k]);
+        let expected = if locked {
+            (late as usize + k) as i64
+        } else {
+            k as i64
+        };
+        assert!(
+            (got - expected).abs() <= 2,
+            "locked={locked}: plays file frame {got}, expected {expected}"
+        );
+        // no click on entry mid-signal (micro fade-in)
+        assert!(max_delta(&l[..k]) < 0.01, "locked={locked}: click on start");
+    }
+}

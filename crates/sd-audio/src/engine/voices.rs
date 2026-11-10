@@ -198,6 +198,7 @@ impl Engine {
             start_at: spec.at.map(|t| t.to_samples(rate)),
             trim_start,
             micro_fade: self.cfg.frames(self.cfg.micro_fade).max(1),
+            clock_locked: spec.clock_locked,
         };
         let voice = Box::new(Voice::new(params, source, Arc::clone(&voice_shared)));
         if let Err(e) = self.send(Cmd::AddVoice(voice)) {

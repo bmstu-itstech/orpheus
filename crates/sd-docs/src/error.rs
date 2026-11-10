@@ -21,6 +21,10 @@ pub enum DocsError {
         searched: Vec<PathBuf>,
         detail: String,
     },
+    #[error("poppler tools (pdfinfo, pdftoppm) not found")]
+    PopplerNotFound { searched: Vec<PathBuf> },
+    #[error("no PDF renderer is available (PDFium or poppler): {detail}")]
+    NoPdfRenderer { detail: String },
     #[error("LibreOffice not found")]
     LibreOfficeNotFound { searched: Vec<PathBuf> },
     #[error("LibreOffice {found} is too old (need {min} or newer)")]
@@ -71,6 +75,14 @@ impl DocsError {
                 "The PDFium library was not found. Reinstall Orpheus, or (developers) run \
                  crates/sd-docs/scripts/fetch-pdfium.sh, or set the PDFium library path in the \
                  settings."
+                    .into()
+            }
+            Self::PopplerNotFound { .. } | Self::NoPdfRenderer { .. } => {
+                "PDF pages are drawn with PDFium (shipped with Orpheus) or, as a fallback, with the \
+                 free poppler tools, and neither was found. Install poppler (macOS: brew install \
+                 poppler; Debian/Ubuntu: sudo apt install poppler-utils; Fedora: sudo dnf install \
+                 poppler-utils; Windows: conda/choco/scoop install poppler) or set its folder in \
+                 the settings, then open the document again."
                     .into()
             }
             Self::LibreOfficeNotFound { .. } => {
@@ -135,6 +147,22 @@ mod tests {
         let h = DocsError::LibreOfficeNotFound { searched: vec![] }.hint();
         assert!(h.contains("Install LibreOffice"));
         assert!(h.contains("import the PDF"));
+    }
+
+    #[test]
+    fn doc_01_no_pdf_renderer_hint_lists_poppler_install_per_os() {
+        let h = DocsError::NoPdfRenderer {
+            detail: String::new(),
+        }
+        .hint();
+        for needle in [
+            "brew install poppler",
+            "apt install poppler-utils",
+            "dnf install poppler-utils",
+            "scoop",
+        ] {
+            assert!(h.contains(needle), "{needle} missing from {h}");
+        }
     }
 
     #[test]

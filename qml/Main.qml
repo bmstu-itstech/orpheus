@@ -397,6 +397,9 @@ C.ApplicationWindow {
             // "screens-media": Screens tab without test pattern (with ORPHEUS_UI_TEST=screens-play
             // the view drops a video on a layer and logs the preview frames).
             if (win.shotView === "screens-media") shotTimer.interval = 6000
+            // "presenter-doc": start the first document cue, then grab Presenter View (real
+            // PDF rendering through PDFium or the poppler fallback, ADR 0010).
+            if (win.shotView === "presenter-doc") shotTimer.interval = 4000
             prepTimer.start()
             shotTimer.start()
         }
@@ -408,6 +411,12 @@ C.ApplicationWindow {
             const view = win.shotView
             if (view === "show") win.send({ kind: "app.mode", mode: "show" })
             if (view === "presenter") presenterWin.visible = true
+            if (view === "presenter-doc") {
+                const docCue = JSON.parse(Backend.rowsOf("cues")).find(r => r.kind === "document")
+                if (docCue) win.send({ kind: "cue.start", cue: { id: docCue.id } })
+                Backend.log("presenter-doc: started " + (docCue ? docCue.id : "no document cue"))
+                presenterWin.visible = true
+            }
             if (view === "player") win.centerTab = 1
             if (view === "timeline") win.centerTab = 3
             if (view === "timelineperf") { win.centerTab = 3; timelineView.runPerf() }
@@ -424,6 +433,7 @@ C.ApplicationWindow {
             if (view === "perf") { win.centerTab = 2; win.send({ kind: "transport.go" }) }
             if (view === "preshow") preshow.open()
             if (view === "palette") palette.open()
+            if (view === "about") about.open()
             // "menu" opens File; "menu:N" opens the N-th menu (0 File … 5 Help); "overflow"
             // opens the toolbar's » menu (narrow windows)
             if (view === "menu") menuBar.openMenu(0)
@@ -442,7 +452,8 @@ C.ApplicationWindow {
         interval: 1500
         onTriggered: {
             const path = Backend.option("screenshot")
-            const w = win.shotView === "presenter" ? presenterWin : win
+            const w = win.shotView.indexOf("presenter") === 0 ? presenterWin : win
+            if (win.shotView === "presenter-doc") Backend.log("presenter-doc: doc " + JSON.stringify(win.st.doc))
             if (WindowGrabber.grab(w, path)) Backend.log("screenshot saved: " + path)
             else Backend.log("screenshot: cannot grab/write " + path)
             Qt.quit()

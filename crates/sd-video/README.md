@@ -139,8 +139,14 @@ Small quads (< 64 K pixels) stay on the calling thread.
 
 ## Limitations (honest list)
 
-* **No embedded audio** in the ffmpeg backend: `set_volume` is accepted and ignored (logged once).
-  VID-40 expects libmpv to play it; the target design VID-41 moves video audio to `sd-audio`.
+* **No embedded audio** in this crate (by design, ADR 0011): the Show Runner plays the video's
+  sound through `sd-audio` on a bus (VID-40). `set_volume` is accepted and ignored here.
+  `VideoEngine::show_at(…, start_in)` (`ScreenCmd::ShowAt`) anchors the new content's timeline
+  at a planned render-clock time (`clock.now() + start_in` at the call), so a decoder that is
+  ready late starts at the position it should have reached — in sync with sound scheduled for
+  the same moment. Content paused before it started is anchored at the resume. The render
+  clock is the monotonic clock, not the audio device clock: their drift (ppm) is not
+  corrected (CLK-05).
 * One `ffmpeg` process per playing video; restarting at a loop point can hold the last frame for
   a frame or two (counted as dropped). Raw RGBA through a pipe costs ~250 MB/s for 1080p30;
   fine for 1–2 HD streams, not for many 4K streams — the GPU/libmpv path is the long-term answer.

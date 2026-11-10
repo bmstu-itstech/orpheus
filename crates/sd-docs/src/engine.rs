@@ -25,7 +25,7 @@ use sd_core::engines::{DocEvent, DocInfo, DocumentEngine, EngineError, RgbaImage
 use sd_model::ids::AssetId;
 
 use crate::PPTX_LIMITATIONS_WARNING;
-use crate::backend::pdfium::PdfiumBackend;
+use crate::backend::auto::AutoBackend;
 use crate::backend::{BackendDocument, PdfBackend};
 use crate::cache::{PageCache, RenderKey};
 use crate::config::DocsConfig;
@@ -180,9 +180,10 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>
 }
 
 impl DocsEngine {
-    /// Production engine: PDFium (loaded lazily on first use) + LibreOffice converter.
+    /// Production engine: PDFium (loaded lazily on first use) or, if it cannot be loaded, the
+    /// poppler CLI tools (ADR 0010) + LibreOffice converter.
     pub fn new(config: DocsConfig) -> Result<Self, DocsError> {
-        let backend = Arc::new(PdfiumBackend::new(config.pdfium_library.clone()));
+        let backend = Arc::new(AutoBackend::new(&config));
         let converter = Arc::new(LibreOfficeConverter::new(
             config.soffice_path.clone(),
             ConversionCache::new(config.cache_dir.clone()).profile_dir(),
@@ -893,5 +894,7 @@ impl ConvertWorker {
     }
 }
 
+#[cfg(test)]
+mod real_tests;
 #[cfg(test)]
 mod tests;

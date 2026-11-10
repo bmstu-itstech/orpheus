@@ -12,13 +12,20 @@ Voice (decoder → resampler → ring buffer · gain · fade · trim · loop · 
 ## Responsibility
 
 - Decoding MP3, AAC/M4A, FLAC, WAV, OGG Vorbis (+ALAC/AIFF) with `symphonia`, behind the `Decoder`
-  trait (AUD-01, AUD-06). Mono is up-mixed to stereo. Multichannel files keep the front pair until
+  trait (AUD-01, AUD-06). The sound of videos decodes the same way (VID-40): MP4/MOV/M4V
+  (`isomp4`) and MKV (`mkv`, a symphonia default) with AAC, MP3, ALAC, FLAC, Vorbis or PCM;
+  Opus, AC-3, MPEG-TS and AVI are not supported (typed error, the app plays the picture
+  silent). The AAC encoder delay (1024 frames ≈ 21 ms, not trimmed by symphonia) is dropped
+  by `SymphoniaDecoder`. Mono is up-mixed to stereo. Multichannel files keep the front pair until
   the P1 matrix exists (AUD-03). Input is resampled to the engine rate (default 48 kHz) with
   `rubato` on the IO threads (AUD-04).
 - `probe()` for import: duration, rate, channels, codec, title/artist/album, ReplayGain, and cover
   art. Every error is a typed `AudioError`; nothing panics (AUD-05).
 - Voices: trim start/end, gain, fade-in, automatic fade-out before the end, `LoopMode`, and
-  sample-accurate start at a master-clock time (CLK-03). Back-to-back scheduling is gapless
+  sample-accurate start at a master-clock time (CLK-03). A `clock_locked` voice (video sound,
+  VID-40) whose data is not ready at its time — or right after a seek — skips the late part
+  (in the RT callback, into the scratch buffer, with a 5 ms fade-in) instead of starting late,
+  so it stays with the picture; ordinary voices never skip. Back-to-back scheduling is gapless
   (AUD-31). Stop, pause and resume take fades; a hard stop and a seek use a 5 ms micro-fade
   (AUD-23).
 - Fade curves: linear, equal-power (default), S-curve and log. They are pure functions in
@@ -102,7 +109,10 @@ device (`device_id`, where empty means the system default), `fallback_to_default
   `RateAdapter`. The engine rate itself is fixed for the engine's lifetime.
 - Seeking inside `LoopMode::Times(n)` restarts the loop count from the seek point.
 - If a stream is not ready at its scheduled `at` time (not preloaded and still buffering), it
-  starts late rather than skipping audio. Preload cues for sample-accurate starts.
+  starts late rather than skipping audio (unless `clock_locked`). Preload cues for
+  sample-accurate starts.
+- The AAC delay is the fixed 1024 frames of AAC-LC: the MP4 edit list is not read, so files
+  with a different priming (e.g. 2112 from Apple encoders) keep the difference (≈ 23 ms).
 - EQ (AUD-44), ducking (AUD-36) and LUFS normalisation (AUD-42) are P1 and not implemented.
 - The real-device soak test (NFR-02: 1 h, 0 xruns) is out of scope here. The tests include a
   proxy only: 32 stereo voices with fades render about 10× faster than real time in a debug build.

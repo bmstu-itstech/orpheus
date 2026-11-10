@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use sd_core::engines::{LayerContent, LayerSlot, Ramp, Transition};
+use sd_core::engines::{LayerContent, LayerSlot, Ramp, Transition, VoiceId};
 use sd_model::command::CommandPayload as C;
 use sd_model::cue::CueState;
 use sd_model::entities::{AssetKind, Curve};
@@ -13,6 +13,7 @@ use sd_model::{CommandError, Document, TimeUs};
 
 use crate::params::{LayerRef, LoopSpec, MediaParams, TransitionKind, TransitionSpec};
 use crate::runner::ShowRunner;
+use crate::video_sound::{AV_LEAD_ARMED, AV_LEAD_UNARMED, transition_fade};
 
 /// What a layer slot shows (video / image started by a cue or by `layer.play`).
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +29,10 @@ pub struct LayerMedia {
     pub finished: bool,
     /// Owning cue; `None` = started by the operator in the Screens workspace.
     pub cue: Option<CueId>,
+    /// The video's own sound playing on a bus (VID-40); `None` = silent / muted / ended.
+    pub audio: Option<VoiceId>,
+    /// File the sound comes from (for one-time failure reports).
+    pub(crate) audio_path: Option<std::path::PathBuf>,
 }
 
 /// `layer` argument of `layer.*` commands: 1-based number, else layer id or name.
@@ -46,19 +51,43 @@ fn fade_transition(fade: Option<TimeUs>) -> Transition {
 
 impl ShowRunner {
     /// Show media on a slot — the single path for `media` cues and `layer.play`.
+    /// A video's sound starts on its bus at the same planned time as the picture (VID-40,
+    /// CLK-03); `armed` = decoder and sound were prepared (shorter lead).
     /// Returns `true` for still images.
     pub(crate) fn show_media(
         &mut self,
         slot: &LayerSlot,
         p: &MediaParams,
         cue: Option<&CueId>,
+        armed: bool,
     ) -> Result<bool, CommandError> {
         let content = self.media_content(p)?;
         let is_image = matches!(content, LayerContent::Image { .. });
-        self.e
-            .video
-            .show(slot, content, p.transition.to_engine())
-            .map_err(|e| CommandError::invalid(e.to_string()))?;
+        let transition = p.transition.to_engine();
+        let sound = match &content {
+            LayerContent::Video { path, .. } => {
+                let path = path.clone();
+                let asset = self.doc.asset(&p.asset).cloned();
+                asset.and_then(|a| self.video_voice_spec(p, &a, &path))
+            }
+            _ => None,
+        };
+        let lead = if armed {
+            AV_LEAD_ARMED
+        } else {
+            AV_LEAD_UNARMED
+        };
+        let shown = if is_image {
+            self.e.video.show(slot, content, transition)
+        } else {
+            self.e.video.show_at(slot, content, transition, lead)
+        };
+        shown.map_err(|e| CommandError::invalid(e.to_string()))?;
+        // The previous content's sound goes with its picture (crossfades on a dissolve).
+        self.stop_slot_audio(slot, transition_fade(transition));
+        let audio_path = sound.as_ref().map(|s| s.path.clone());
+        let at = self.now() + lead;
+        let audio = sound.and_then(|s| self.start_video_sound(s, at));
         self.docs.remove(slot);
         self.layer_media.insert(
             slot.clone(),
@@ -70,6 +99,8 @@ impl ShowRunner {
                 global_pause: false,
                 finished: false,
                 cue: cue.cloned(),
+                audio,
+                audio_path,
             },
         );
         Ok(is_image)
@@ -135,19 +166,16 @@ impl ShowRunner {
                     out_us: None,
                     volume_db: 0.0,
                     mute: false,
+                    bus: None,
                 };
                 self.release_slot(&slot);
-                self.show_media(&slot, &p, None)?;
+                self.show_media(&slot, &p, None, false)?;
                 Ok(())
             }
             C::LayerPause { screen, layer } | C::LayerResume { screen, layer } => {
                 let slot = self.resolve_slot(Some(screen), &layer_ref(layer))?;
                 let pause = matches!(cmd, C::LayerPause { .. });
-                if pause {
-                    self.e.video.pause(&slot);
-                } else {
-                    self.e.video.resume(&slot);
-                }
+                self.pause_slot(&slot, pause);
                 if let Some(m) = self.layer_media.get_mut(&slot) {
                     m.paused = pause;
                     m.global_pause = false;
@@ -160,9 +188,10 @@ impl ShowRunner {
                 fade_us,
             } => {
                 let slot = self.resolve_slot(Some(screen), &layer_ref(layer))?;
-                self.e.video.clear(&slot, fade_transition(*fade_us));
+                let t = fade_transition(*fade_us);
+                self.e.video.clear(&slot, t);
                 self.release_slot(&slot);
-                self.layer_media.remove(&slot);
+                self.remove_layer_media(&slot, transition_fade(t));
                 self.docs.remove(&slot);
                 if self.presenter.as_ref() == Some(&slot) {
                     self.presenter = None;
@@ -175,7 +204,7 @@ impl ShowRunner {
                 position_us,
             } => {
                 let slot = self.resolve_slot(Some(screen), &layer_ref(layer))?;
-                self.e.video.seek(&slot, (*position_us).max(TimeUs::ZERO));
+                self.seek_slot(&slot, (*position_us).max(TimeUs::ZERO));
                 if let Some(m) = self.layer_media.get_mut(&slot) {
                     m.finished = false;
                 }
@@ -202,12 +231,12 @@ impl ShowRunner {
                 // (the old picture stays until the new one has its first frame).
                 let pos = self.e.video.position(&slot);
                 p.transition = TransitionSpec::default();
-                self.show_media(&slot, &p, m.cue.as_ref())?;
+                self.show_media(&slot, &p, m.cue.as_ref(), false)?;
                 if let Some(pos) = pos {
-                    self.e.video.seek(&slot, pos);
+                    self.seek_slot(&slot, pos);
                 }
                 if m.paused {
-                    self.e.video.pause(&slot);
+                    self.pause_slot(&slot, true);
                     if let Some(x) = self.layer_media.get_mut(&slot) {
                         x.paused = true;
                     }
@@ -248,7 +277,7 @@ impl ShowRunner {
             .collect();
         for s in manual {
             self.e.video.clear(&s, t);
-            self.layer_media.remove(&s);
+            self.remove_layer_media(&s, fade);
         }
     }
 
@@ -270,11 +299,7 @@ impl ShowRunner {
             }
         }
         for s in todo {
-            if pause {
-                self.e.video.pause(&s);
-            } else {
-                self.e.video.resume(&s);
-            }
+            self.pause_slot(&s, pause);
         }
     }
 
@@ -334,7 +359,7 @@ impl ShowRunner {
     }
 
     /// Publish what is on every document layer as telemetry slot `layer.<layer id>`
-    /// (`{asset, name, kind, position_us, duration_us, paused, loop, finished, cue}`;
+    /// (`{asset, name, kind, position_us, duration_us, paused, loop, finished, cue, sound}`;
     /// `{}` = empty) for the Screens transport.
     pub(crate) fn publish_layer_telemetry(&mut self, hub: &sd_core::telemetry::TelemetryHub) {
         let mut now_published = std::collections::HashSet::new();
@@ -366,6 +391,7 @@ impl ShowRunner {
                     "loop": m.params.looping != LoopSpec::None,
                     "finished": m.finished,
                     "cue": cue.map(|c| c.number.clone()).unwrap_or_default(),
+                    "sound": m.audio.is_some(),
                 }));
                 now_published.insert(key);
             }
