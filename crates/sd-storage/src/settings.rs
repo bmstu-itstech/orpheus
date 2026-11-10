@@ -59,6 +59,11 @@ pub struct AppSettings {
     pub media_roots: Vec<PathBuf>,
     /// DAT-09 cache size limit in bytes.
     pub cache_limit_bytes: u64,
+    /// Recently opened projects, most recent first (File → Open recent; the app reopens the
+    /// first one when started without a project).
+    pub recent_projects: Vec<PathBuf>,
+    /// UI-13: the first-run wizard was completed or skipped.
+    pub first_run_done: bool,
     pub audio: AudioSettings,
     /// Unknown keys (forward compatibility).
     #[serde(flatten)]
@@ -74,6 +79,8 @@ impl Default for AppSettings {
             plugin_dirs: Vec::new(),
             media_roots: Vec::new(),
             cache_limit_bytes: DEFAULT_CACHE_LIMIT,
+            recent_projects: Vec::new(),
+            first_run_done: false,
             audio: AudioSettings::default(),
             extra: BTreeMap::new(),
         }
@@ -123,7 +130,17 @@ impl AppSettings {
     pub fn media_roots(&self) -> MediaRoots {
         MediaRoots::new(self.media_roots.iter().cloned())
     }
+
+    /// Put `project` first in the recent list (no duplicates, at most [`MAX_RECENT`]).
+    pub fn note_recent(&mut self, project: &Path) {
+        self.recent_projects.retain(|p| p != project);
+        self.recent_projects.insert(0, project.to_path_buf());
+        self.recent_projects.truncate(MAX_RECENT);
+    }
 }
+
+/// Length of the recent-projects list.
+pub const MAX_RECENT: usize = 10;
 
 #[cfg(test)]
 mod tests {
@@ -136,6 +153,32 @@ mod tests {
         assert_eq!(s, AppSettings::default());
         assert_eq!(s.cache_limit_bytes, 5 * 1024 * 1024 * 1024);
         assert_eq!(s.audio.sample_rate, 48_000);
+    }
+
+    #[test]
+    fn dat_10_recent_projects_and_first_run_flag() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join(SETTINGS_FILE);
+        // Files written before these keys existed still load.
+        std::fs::write(&p, "language = \"en\"\n").unwrap();
+        let mut s = AppSettings::load(&p).unwrap();
+        assert!(s.recent_projects.is_empty() && !s.first_run_done);
+        for i in 0..12 {
+            s.note_recent(Path::new(&format!("/shows/{i}.sdshow")));
+        }
+        s.note_recent(Path::new("/shows/5.sdshow"));
+        assert_eq!(s.recent_projects.len(), MAX_RECENT);
+        assert_eq!(s.recent_projects[0], PathBuf::from("/shows/5.sdshow"));
+        assert_eq!(
+            s.recent_projects
+                .iter()
+                .filter(|p| p.ends_with("5.sdshow"))
+                .count(),
+            1
+        );
+        s.first_run_done = true;
+        s.save(&p).unwrap();
+        assert_eq!(AppSettings::load(&p).unwrap(), s);
     }
 
     #[test]

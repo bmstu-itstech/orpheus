@@ -66,6 +66,10 @@ pub mod qobject {
         #[qinvokable]
         fn set_bus_gain(self: &Backend, bus: &QString, pos: f64);
         #[qinvokable]
+        fn commit_bus_gain(self: &Backend, bus: &QString, pos: f64);
+        #[qinvokable]
+        fn set_bus_flag(self: &Backend, bus: &QString, flag: &QString, on: bool);
+        #[qinvokable]
         fn fader_label(self: &Backend, pos: f64) -> QString;
         #[qinvokable]
         fn meters(self: &Backend) -> QString;
@@ -101,6 +105,22 @@ pub mod qobject {
         fn frames_presented(self: &Backend) -> f64;
         #[qinvokable]
         fn log(self: &Backend, message: &QString);
+        #[qinvokable]
+        fn shell_request(self: &Backend, kind: &QString, arg: &QString);
+        #[qinvokable]
+        fn open_project(self: &Backend, url: &QString, save_first: bool);
+        #[qinvokable]
+        fn create_project(self: &Backend, url: &QString, save_first: bool);
+        #[qinvokable]
+        fn open_demo(self: &Backend, save_first: bool);
+        #[qinvokable]
+        fn set_ui_language(self: Pin<&mut Backend>, code: &QString, persist: bool);
+        #[qinvokable]
+        fn finish_first_run(self: &Backend);
+        #[qinvokable]
+        fn cpu_percent(self: Pin<&mut Backend>) -> f64;
+        #[qinvokable]
+        fn palette(self: &Backend, query: &QString, commands: &QString) -> QString;
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -119,20 +139,23 @@ use cxx_qt_lib::QString;
 use serde_json::{Value, json};
 
 use sd_model::ids::{AssetId, OutputId};
-use sd_model::{Command, CommandPayload, Document};
+use sd_model::{Command, CommandPayload, Document, ErrorCode};
 
 use crate::context::{self, UiContext};
 use crate::keys::{KeyArea, UiAction, action_for};
 use crate::model::{ModelWorker, UiUpdate, ViewChange};
 use crate::panic_gesture::PanicGesture;
-use crate::services::{DisplayFact, UiSettings};
-use crate::{actions, fader};
+use crate::services::{DisplayFact, ShellServices, UiSettings};
+use crate::{actions, fader, messages};
 
 type Build = Box<dyn FnOnce(&Document) -> Result<Vec<CommandPayload>, String> + Send>;
 
 enum CmdJob {
     Send(Box<CommandPayload>),
     Build(Build),
+    /// Persist a change already applied live by a runtime command (mixer): refusals in Show
+    /// mode (SAFE-01) are expected and not reported.
+    Persist(Build),
 }
 
 pub struct BackendRust {
@@ -143,6 +166,8 @@ pub struct BackendRust {
     cmd_tx: Option<Sender<CmdJob>>,
     panic: PanicGesture,
     epoch: Instant,
+    /// Last CPU sample `(wall clock, process CPU seconds)` for `cpu_percent`.
+    cpu_sample: Option<(Instant, f64)>,
     // Boxed: CxxQtThread is !Unpin, the Rust struct must stay Unpin for rust_mut().
     qt: Option<Box<cxx_qt::CxxQtThread<qobject::Backend>>>,
 }
@@ -157,6 +182,7 @@ impl Default for BackendRust {
             cmd_tx: None,
             panic: PanicGesture::new(500, 400),
             epoch: Instant::now(),
+            cpu_sample: None,
             qt: None,
         }
     }
@@ -166,7 +192,7 @@ fn s(q: &QString) -> String {
     String::from(q)
 }
 
-fn ctx() -> Option<&'static UiContext> {
+fn ctx() -> Option<Arc<UiContext>> {
     context::get()
 }
 
@@ -186,12 +212,14 @@ fn spawn_reply(
         });
 }
 
+/// Toast from any thread. Text from the core/engines/services is translated here (ADR 0007).
 fn toast_from(
     qt: &Option<cxx_qt::CxxQtThread<qobject::Backend>>,
     level: &str,
     msg: String,
     hint: String,
 ) {
+    let (msg, hint) = (messages::tr_ui(&msg), messages::tr_ui(&hint));
     if let Some(qt) = qt {
         let level = level.to_owned();
         let _ = qt.queue(move |b| {
@@ -207,11 +235,13 @@ fn toast_from(
 impl cxx_qt::Initialize for qobject::Backend {
     fn initialize(mut self: Pin<&mut Self>) {
         let qt = self.qt_thread();
+        let lang = crate::current_language();
+        self.as_mut().set_language(QString::from(lang));
+        // Start phase (no project): only the shell services are available.
+        self.as_mut().rust_mut().qt = Some(Box::new(qt.clone()));
         let Some(ctx) = ctx() else {
             return;
         };
-        let lang = crate::current_language();
-        self.as_mut().set_language(QString::from(lang));
         let deliver_qt = qt.clone();
         let worker = ModelWorker::spawn(
             ctx.core.clone(),
@@ -227,15 +257,18 @@ impl cxx_qt::Initialize for qobject::Backend {
             .name("orpheus-ui-commands".into())
             .spawn(move || {
                 for job in rx {
-                    let cmds = match job {
-                        CmdJob::Send(c) => Ok(vec![*c]),
-                        CmdJob::Build(f) => f(&core.snapshot()),
+                    let (cmds, quiet) = match job {
+                        CmdJob::Send(c) => (Ok(vec![*c]), false),
+                        CmdJob::Build(f) => (f(&core.snapshot()), false),
+                        CmdJob::Persist(f) => (f(&core.snapshot()), true),
                     };
                     match cmds {
                         Ok(cmds) => {
                             for c in cmds {
-                                if let Err(e) = core.request(Command::ui(c)) {
-                                    toast_from(&cmd_qt, "error", e.message, e.hint);
+                                match core.request(Command::ui(c)) {
+                                    Err(e) if quiet && e.code == ErrorCode::ForbiddenInShow => {}
+                                    Err(e) => toast_from(&cmd_qt, "error", e.message, e.hint),
+                                    Ok(_) => {}
                                 }
                             }
                         }
@@ -255,7 +288,6 @@ impl cxx_qt::Initialize for qobject::Backend {
         r.panic.set_hold_ms(hold.max(1) as u64);
         r.worker = Some(worker);
         r.cmd_tx = Some(tx);
-        r.qt = Some(Box::new(qt));
     }
 }
 
@@ -451,6 +483,46 @@ impl qobject::Backend {
         })));
     }
 
+    /// Fader released: persist the gain in the project (`bus.update`, one undo step).
+    pub fn commit_bus_gain(&self, bus: &QString, pos: f64) {
+        let bus = s(bus);
+        self.job(CmdJob::Persist(Box::new(move |doc: &Document| {
+            Ok(
+                actions::bus_update(doc, &bus, actions::BusChange::Fader(pos))?
+                    .into_iter()
+                    .collect(),
+            )
+        })));
+    }
+
+    /// Mute/solo: applied live (`bus.mute` / `bus.solo`) and persisted (`bus.update`).
+    pub fn set_bus_flag(&self, bus: &QString, flag: &QString, on: bool) {
+        let target = s(bus);
+        let (live, change) = match s(flag).as_str() {
+            "mute" => (
+                CommandPayload::BusMute {
+                    target: target.clone(),
+                    on,
+                },
+                actions::BusChange::Mute(on),
+            ),
+            "solo" => (
+                CommandPayload::BusSolo {
+                    target: target.clone(),
+                    on,
+                },
+                actions::BusChange::Solo(on),
+            ),
+            _ => return,
+        };
+        self.job(CmdJob::Send(Box::new(live)));
+        self.job(CmdJob::Persist(Box::new(move |doc: &Document| {
+            Ok(actions::bus_update(doc, &target, change)?
+                .into_iter()
+                .collect())
+        })));
+    }
+
     pub fn fader_label(&self, pos: f64) -> QString {
         QString::from(&fader::db_label(fader::pos_to_db(pos)))
     }
@@ -550,13 +622,13 @@ impl qobject::Backend {
         if let Some(w) = &self.rust().worker {
             w.set_view(ViewChange::OutputPresent(s(output), present));
         }
-        if let Some(v) = ctx().and_then(|c| c.video_outputs.as_ref()) {
+        if let Some(v) = ctx().and_then(|c| c.video_outputs.clone()) {
             v.set_output_present(&OutputId::from_raw(s(output)), present, &s(message));
         }
     }
 
     pub fn output_size(&self, output: &QString, width: i32, height: i32) {
-        if let Some(v) = ctx().and_then(|c| c.video_outputs.as_ref()) {
+        if let Some(v) = ctx().and_then(|c| c.video_outputs.clone()) {
             if width > 0 && height > 0 {
                 v.set_output_size(&OutputId::from_raw(s(output)), width as u32, height as u32);
             }
@@ -588,10 +660,22 @@ impl qobject::Backend {
         let sv = Arc::clone(&ctx.services);
         let qt = self.qt();
         let k = kind.clone();
+        let windowed = ctx.options.windowed_outputs;
         spawn_reply(qt, kind, move || match k.as_str() {
             "preshow" => {
                 let displays: Vec<DisplayFact> = serde_json::from_str(&arg).unwrap_or_default();
-                serde_json::to_value(sv.preshow(&displays)).unwrap_or(Value::Null)
+                let lang = crate::i18n::current();
+                let rows: Vec<_> = sv
+                    .preshow(&displays, windowed)
+                    .into_iter()
+                    .map(|mut r| {
+                        r.title = messages::tr(lang, &r.title);
+                        r.detail = messages::tr(lang, &r.detail);
+                        r.fix = r.fix.map(|f| messages::fix_label(lang, &f));
+                        r
+                    })
+                    .collect();
+                serde_json::to_value(rows).unwrap_or(Value::Null)
             }
             "plugins" => serde_json::to_value(sv.plugins()).unwrap_or(Value::Null),
             "settings" => serde_json::to_value(sv.settings()).unwrap_or(Value::Null),
@@ -601,19 +685,29 @@ impl qobject::Backend {
             }
             "recovery" => serde_json::to_value(sv.recovery()).unwrap_or(Value::Null),
             "warnings" => serde_json::to_value(sv.warnings()).unwrap_or(Value::Null),
+            "actions" => serde_json::to_value(sv.actions()).unwrap_or(Value::Null),
+
             _ => Value::Null,
         });
     }
 
+    /// Save the application settings (works with and without an open project).
     pub fn set_settings(&self, json: &QString) {
-        let Some(ctx) = ctx() else { return };
         let settings: UiSettings = match serde_json::from_str(&s(json)) {
             Ok(v) => v,
             Err(e) => return self.toast_local("error", e.to_string(), String::new()),
         };
-        let sv = Arc::clone(&ctx.services);
+        let save: Box<dyn FnOnce(UiSettings) -> Result<(), String> + Send> =
+            match (context::shell(), ctx()) {
+                (Some(sh), _) => Box::new(move |v| sh.set_settings(v)),
+                (None, Some(c)) => {
+                    let sv = Arc::clone(&c.services);
+                    Box::new(move |v| sv.set_settings(v))
+                }
+                (None, None) => return,
+            };
         let qt = self.qt();
-        let _ = std::thread::Builder::new().spawn(move || match sv.set_settings(settings) {
+        let _ = std::thread::Builder::new().spawn(move || match save(settings) {
             Ok(()) => toast_from(&qt, "saved", "settings".into(), String::new()),
             Err(e) => toast_from(&qt, "error", e, String::new()),
         });
@@ -640,11 +734,12 @@ impl qobject::Backend {
 
     /// Start-up options for QML: `screenshot`, `screenshotView`, `windowedOutputs`, `project`.
     pub fn option(&self, name: &QString) -> QString {
+        let name = s(name);
         let Some(ctx) = ctx() else {
-            return QString::from("");
+            return QString::from(&start_option(&name));
         };
         let o = &ctx.options;
-        let v = match s(name).as_str() {
+        let v = match name.as_str() {
             "screenshot" => o
                 .screenshot
                 .as_ref()
@@ -654,6 +749,7 @@ impl qobject::Backend {
             "windowedOutputs" => if o.windowed_outputs { "1" } else { "" }.to_owned(),
             "project" => o.project_path.clone(),
             "version" => env!("CARGO_PKG_VERSION").to_owned(),
+            "language" => crate::i18n::current().to_owned(),
             // Diagnostics: log output-window display rates (frame transport measurements).
             "fpsLog" => std::env::var("ORPHEUS_FPS_LOG").unwrap_or_default(),
             _ => String::new(),
@@ -668,6 +764,181 @@ impl qobject::Backend {
     pub fn log(&self, message: &QString) {
         tracing::info!(target: "orpheus::qml", "{}", s(message));
     }
+
+    /// App-level data (works without a project): `settings`, `audioDevices`, `recent`,
+    /// `libreoffice` (arg = path), `testTone` (arg = device), `projectsFolder`.
+    pub fn shell_request(&self, kind: &QString, arg: &QString) {
+        let Some(sh) = context::shell() else { return };
+        let (kind, arg) = (s(kind), s(arg));
+        let k = kind.clone();
+        spawn_reply(self.qt(), kind, move || match k.as_str() {
+            "settings" => serde_json::to_value(sh.settings()).unwrap_or(Value::Null),
+            "audioDevices" => serde_json::to_value(sh.audio_devices()).unwrap_or(Value::Null),
+            "recent" => serde_json::to_value(sh.recent_projects()).unwrap_or(Value::Null),
+            "libreoffice" => serde_json::to_value(sh.libreoffice(&arg)).unwrap_or(Value::Null),
+            "testTone" => match sh.test_tone(&arg) {
+                Ok(()) => json!({"ok": true, "error": ""}),
+                Err(e) => json!({"ok": false, "error": messages::tr_ui(&e)}),
+            },
+            "projectsFolder" => json!(sh.projects_folder().display().to_string()),
+            _ => Value::Null,
+        });
+    }
+
+    /// Run `pick` (open / create a project) in the background; on success the current phase
+    /// ends and `sd-app` opens the project (`reply("projectChosen", path)` → QML quits the
+    /// event loop). `save_first`: save the open project before leaving it.
+    fn choose_project(
+        &self,
+        save_first: bool,
+        pick: impl FnOnce(&dyn ShellServices) -> Result<PathBuf, String> + Send + 'static,
+    ) {
+        let Some(sh) = context::shell() else { return };
+        let services = ctx().map(|c| Arc::clone(&c.services));
+        let qt = self.qt();
+        let _ = std::thread::Builder::new()
+            .name("orpheus-ui-project".into())
+            .spawn(move || {
+                if save_first {
+                    if let Some(sv) = &services {
+                        if let Err(e) = sv.save() {
+                            return toast_from(
+                                &qt,
+                                "error",
+                                e,
+                                "Check free disk space and write permissions of the project folder."
+                                    .into(),
+                            );
+                        }
+                    }
+                }
+                match pick(sh.as_ref()) {
+                    Ok(path) => {
+                        context::request_project(path.clone());
+                        if let Some(qt) = &qt {
+                            let p = path.display().to_string();
+                            let _ = qt.queue(move |b| {
+                                b.reply(QString::from("projectChosen"), QString::from(&p))
+                            });
+                        }
+                    }
+                    Err(e) => toast_from(&qt, "error", e, String::new()),
+                }
+            });
+    }
+
+    pub fn open_project(&self, url: &QString, save_first: bool) {
+        let path = path_from_url(&s(url));
+        self.choose_project(save_first, move |sh| sh.check_project(&path));
+    }
+
+    pub fn create_project(&self, url: &QString, save_first: bool) {
+        let path = path_from_url(&s(url));
+        self.choose_project(save_first, move |sh| sh.create_project(&path));
+    }
+
+    pub fn open_demo(&self, save_first: bool) {
+        self.choose_project(save_first, |sh| sh.create_demo());
+    }
+
+    /// UI-07: switch the language now (no restart); `persist` also stores it in the settings
+    /// (the Settings dialog saves all fields itself). `code` = `ru` | `en` | empty (OS).
+    pub fn set_ui_language(mut self: Pin<&mut Self>, code: &QString, persist: bool) {
+        let code = s(code);
+        let lang =
+            crate::i18n::choose_language(None, &code, &crate::bridge::native::system_languages());
+        crate::set_language(lang);
+        self.as_mut().set_language(QString::from(lang));
+        if let Some(sh) = context::shell().filter(|_| persist) {
+            let _ = std::thread::Builder::new().spawn(move || {
+                let mut st = sh.settings();
+                if st.language != code {
+                    st.language = code;
+                    if let Err(e) = sh.set_settings(st) {
+                        tracing::warn!("cannot save the language setting: {e}");
+                    }
+                }
+            });
+        }
+    }
+
+    /// UI-13: the wizard was completed or skipped.
+    pub fn finish_first_run(&self) {
+        let Some(sh) = context::shell() else { return };
+        let _ = std::thread::Builder::new().spawn(move || {
+            if let Err(e) = sh.set_first_run_done() {
+                tracing::warn!("cannot save the first-run flag: {e}");
+            }
+        });
+    }
+
+    /// SAFE-03: CPU load of the Orpheus process since the previous call, in percent of all
+    /// cores (0…100); −1 if unknown or on the first call.
+    pub fn cpu_percent(mut self: Pin<&mut Self>) -> f64 {
+        let Some(cpu) = crate::bridge::native::process_cpu_seconds() else {
+            return -1.0;
+        };
+        let now = Instant::now();
+        let prev = self.as_mut().rust_mut().cpu_sample.replace((now, cpu));
+        let Some((t0, c0)) = prev else {
+            return -1.0;
+        };
+        let wall = now.duration_since(t0).as_secs_f64();
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
+        crate::sysload::cpu_share(cpu - c0, wall, cores)
+    }
+
+    /// Command palette (§17.3): fuzzy search over `commands` (menu commands and registry
+    /// actions from QML: `[{id, title, hint?, kind?}]`) and the cues of the open project.
+    pub fn palette(&self, query: &QString, commands: &QString) -> QString {
+        let mut items: Vec<crate::palette::Item> =
+            serde_json::from_str(&s(commands)).unwrap_or_default();
+        if let Some(c) = ctx() {
+            items.extend(crate::palette::cue_items(&c.core.snapshot()));
+        }
+        let hits = crate::palette::search(&s(query), &items, 30);
+        QString::from(&serde_json::to_string(&hits).unwrap_or_else(|_| "[]".into()))
+    }
+}
+
+/// `Backend.option(...)` in the start phase.
+fn start_option(name: &str) -> String {
+    let Some(o) = context::start() else {
+        return String::new();
+    };
+    match name {
+        "screenshot" => o
+            .screenshot
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default(),
+        "startMode" => match o.mode {
+            crate::context::StartMode::Wizard => "wizard",
+            crate::context::StartMode::Welcome => "welcome",
+        }
+        .to_owned(),
+        "projectHint" => o
+            .project_hint
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default(),
+        "startError" => messages::tr_ui(&o.error),
+        "screenshotView" => o.view.clone(),
+        "version" => env!("CARGO_PKG_VERSION").to_owned(),
+        "language" => crate::i18n::current().to_owned(),
+        _ => String::new(),
+    }
+}
+
+/// A path from QML: `file://` URL (dialogs, drag & drop) or a plain path.
+fn path_from_url(u: &str) -> PathBuf {
+    let p = u.strip_prefix("file://").unwrap_or(u);
+    // Windows: file:///C:/x → C:/x
+    let p = match p.as_bytes() {
+        [b'/', _, b':', ..] => &p[1..],
+        _ => p,
+    };
+    PathBuf::from(percent_decode(p))
 }
 
 /// `%20` etc. in file URLs from drag & drop.
@@ -691,11 +962,18 @@ fn percent_decode(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::percent_decode;
+    use super::{path_from_url, percent_decode};
+    use std::path::PathBuf;
 
     #[test]
     fn ui_11_file_urls_are_decoded() {
         assert_eq!(percent_decode("/a%20b/%D0%BF.wav"), "/a b/п.wav");
         assert_eq!(percent_decode("/plain%"), "/plain%");
+        assert_eq!(
+            path_from_url("file:///Users/a/My%20Show.sdshow"),
+            PathBuf::from("/Users/a/My Show.sdshow")
+        );
+        assert_eq!(path_from_url("file:///C:/x/y"), PathBuf::from("C:/x/y"));
+        assert_eq!(path_from_url("/plain/path"), PathBuf::from("/plain/path"));
     }
 }

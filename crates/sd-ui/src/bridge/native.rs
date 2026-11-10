@@ -27,6 +27,8 @@ pub mod ffi {
         fn orpheus_prepare_application();
         fn orpheus_system_languages() -> QString;
         fn orpheus_exec(url: &QString) -> i32;
+        fn orpheus_retranslate();
+        fn orpheus_process_cpu_seconds() -> f64;
     }
 }
 
@@ -48,6 +50,17 @@ pub fn install_translation(data: &'static [u8]) -> bool {
 /// Load `url` and run the Qt event loop (2 = the QML failed to load).
 pub fn exec(url: &str) -> i32 {
     ffi::orpheus_exec(&cxx_qt_lib::QString::from(url))
+}
+
+/// Re-evaluate `qsTr` bindings after a language change.
+pub fn retranslate() {
+    ffi::orpheus_retranslate();
+}
+
+/// CPU time used by the process so far (seconds), `None` if the OS does not tell.
+pub fn process_cpu_seconds() -> Option<f64> {
+    let v = ffi::orpheus_process_cpu_seconds();
+    (v >= 0.0).then_some(v)
 }
 
 pub fn prepare_application() {

@@ -167,6 +167,7 @@ impl ShowRunner {
                 | kinds::GROUP
                 | kinds::WAIT
                 | kinds::MEMO
+                | kinds::TIMELINE
         )
     }
 
@@ -205,6 +206,7 @@ impl ShowRunner {
                 Ok(false)
             }
             kinds::MEMO => Ok(true),
+            kinds::TIMELINE => self.exec_timeline(cue),
             k if self.e.plugins.as_ref().is_some_and(|p| p.handles(k)) => self.exec_plugin(cue),
             other => Err(CommandError::new(
                 ErrorCode::Unsupported,
@@ -330,7 +332,7 @@ impl ShowRunner {
         Ok(false)
     }
 
-    fn exec_document(&mut self, cue: &Cue) -> Result<(), CommandError> {
+    pub(crate) fn exec_document(&mut self, cue: &Cue) -> Result<(), CommandError> {
         let p: DocumentParams = parse(&cue.params).map_err(CommandError::invalid)?;
         let slot = self.resolve_slot(p.screen.as_deref(), &p.layer)?;
         match p.action {

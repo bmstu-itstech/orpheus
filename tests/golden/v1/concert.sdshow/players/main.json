@@ -1,0 +1,38 @@
+{
+  "id": "0194f3a0-5000-7000-8000-000000000001",
+  "name": "Main",
+  "bus": "Music",
+  "playlists": [
+    {
+      "id": "0194f3a0-5000-7000-8000-000000000010",
+      "name": "pre-service",
+      "items": [
+        {
+          "id": "0194f3a0-5000-7000-8000-000000000011",
+          "asset": "0194f3a0-8000-7000-8000-000000000001",
+          "gain_db": -2.0,
+          "fade_in_us": 1000000,
+          "markers": [
+            {
+              "name": "chorus",
+              "at_us": 61000000
+            }
+          ]
+        }
+      ],
+      "mode": "repeat_all",
+      "end_action": {
+        "kind": "stop"
+      },
+      "crossfade_us": 3000000,
+      "crossfade_curve": "equal_power"
+    }
+  ],
+  "active_playlist": "0194f3a0-5000-7000-8000-000000000010",
+  "settings": {
+    "fade_us": 1500000,
+    "switch_mode": "crossfade",
+    "fade_in_us": 0,
+    "fade_out_us": 0
+  }
+}

@@ -273,6 +273,40 @@ pub fn plugin_set(doc: &Document, id: &str, enabled: bool) -> CommandPayload {
     CommandPayload::PluginSet { plugin }
 }
 
+/// What a mixer gesture changes on a bus (AUD-52, persisted in the project).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BusChange {
+    /// Fader position `0..=1` (fader law in [`crate::fader`]).
+    Fader(f64),
+    Mute(bool),
+    Solo(bool),
+}
+
+/// Mixer gesture → `bus.update` (an Edit command: one undo step, marks the project dirty).
+/// The gain is stored rounded to 0.1 dB; −∞ is stored as [`crate::fader::SILENCE_DB`].
+/// Returns `Ok(None)` when nothing would change.
+pub fn bus_update(
+    doc: &Document,
+    bus: &str,
+    change: BusChange,
+) -> Result<Option<CommandPayload>, String> {
+    let mut b = doc
+        .buses
+        .by_name_or_id(bus)
+        .cloned()
+        .ok_or_else(|| format!("bus {bus} not found"))?;
+    let before = b.clone();
+    match change {
+        BusChange::Fader(pos) => {
+            let db = crate::fader::db_for_command(crate::fader::pos_to_db(pos));
+            b.gain_db = (db * 10.0).round() / 10.0;
+        }
+        BusChange::Mute(on) => b.mute = on,
+        BusChange::Solo(on) => b.solo = on,
+    }
+    Ok((b != before).then_some(CommandPayload::BusUpdate { bus: b }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,6 +388,57 @@ mod tests {
         };
         assert_eq!(index, 2);
         assert!(cue_move(&d, "A", Some("A")).is_err());
+    }
+
+    #[test]
+    fn aud_52_mixer_gestures_persist_as_bus_update() {
+        let d = doc();
+        let music = d.buses.by_name_or_id("Music").unwrap().id.clone();
+        let Some(CommandPayload::BusUpdate { bus }) =
+            bus_update(&d, music.as_str(), BusChange::Fader(0.5)).unwrap()
+        else {
+            panic!("expected bus.update")
+        };
+        assert_eq!(bus.id, music);
+        let expect = crate::fader::pos_to_db(0.5);
+        assert!(
+            (f64::from(bus.gain_db) - expect).abs() < 0.06,
+            "{}",
+            bus.gain_db
+        );
+        assert_eq!(
+            bus.gain_db,
+            (bus.gain_db * 10.0).round() / 10.0,
+            "0.1 dB steps"
+        );
+        let Some(CommandPayload::BusUpdate { bus }) =
+            bus_update(&d, "Music", BusChange::Fader(0.0)).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(f64::from(bus.gain_db), crate::fader::SILENCE_DB);
+        let Some(CommandPayload::BusUpdate { bus }) =
+            bus_update(&d, "Music", BusChange::Mute(true)).unwrap()
+        else {
+            panic!()
+        };
+        assert!(bus.mute && !bus.solo);
+        let Some(CommandPayload::BusUpdate { bus }) =
+            bus_update(&d, "Music", BusChange::Solo(true)).unwrap()
+        else {
+            panic!()
+        };
+        assert!(bus.solo);
+        // No change → no command (no empty undo steps).
+        assert_eq!(
+            bus_update(&d, "Music", BusChange::Mute(false)).unwrap(),
+            None
+        );
+        assert_eq!(
+            bus_update(&d, "Music", BusChange::Fader(crate::fader::UNITY_POS)).unwrap(),
+            None
+        );
+        assert!(bus_update(&d, "nope", BusChange::Mute(true)).is_err());
     }
 
     #[test]

@@ -18,6 +18,7 @@ pub mod handle;
 pub mod jobs;
 pub mod registry;
 pub mod telemetry;
+pub mod timeline_edit;
 pub mod undo;
 
 pub use crate::core::{Core, RuntimeHandler};

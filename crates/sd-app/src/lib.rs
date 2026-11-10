@@ -10,15 +10,20 @@
 //! * [`diagnostics`] — logging (OBS-01) and local crash reports (OBS-03).
 //! * [`null_video::NullVideo`] — stand-in video engine for headless runs.
 //! * [`ui_services::AppServices`] — `sd_ui::UiServices` for the Qt UI (import, pages, save…).
+//! * [`shell::AppShell`] — `sd_ui::ShellServices`: settings, recent projects, new/open/demo
+//!   project, test tone, LibreOffice lookup (first-run wizard, welcome screen, File menu).
+//! * [`demo`] — the demo project generator.
 //! * [`offline`] — offline audio rendering of a show (`sd-cli render-audio`, §19.1).
 
 pub mod control_out;
+pub mod demo;
 pub mod diagnostics;
 pub mod null_video;
 pub mod offline;
 pub mod plugins;
 pub mod resolver;
 pub mod runtime;
+pub mod shell;
 pub mod ui_services;
 
 pub use runtime::{AppRuntime, AudioMode, RuntimeOptions};

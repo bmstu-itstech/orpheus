@@ -5,7 +5,7 @@
 //!
 //! ```json
 //! { "show": {…}, "library": {…}, "buses": {…}, "outputs": {…}, "mappings": {…},
-//!   "players": [ {…}, … ], "screens": [ … ], "sequences": [ … ],
+//!   "players": [ {…}, … ], "screens": [ … ], "sequences": [ … ], "timelines": [ … ],
 //!   "plugins": { "<plugin id>": <settings>, … } }
 //! ```
 //!

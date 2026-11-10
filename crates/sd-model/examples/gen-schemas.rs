@@ -5,10 +5,14 @@ use std::path::PathBuf;
 
 use sd_model::cue::{Cue, Sequence};
 use sd_model::entities::{Buses, Library, Mappings, Outputs, Player, Project, Screen};
+use sd_model::timeline::Timeline;
 use sd_model::{Command, CommandError, Event};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let out = std::env::args().nth(1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("docs/api"));
+    let out = std::env::args()
+        .nth(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("docs/api"));
     std::fs::create_dir_all(&out)?;
     let schemas = [
         ("command", schemars::schema_for!(Command)),
@@ -23,6 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("sequence", schemars::schema_for!(Sequence)),
         ("cue", schemars::schema_for!(Cue)),
         ("mappings", schemars::schema_for!(Mappings)),
+        ("timeline", schemars::schema_for!(Timeline)),
     ];
     for (name, schema) in schemas {
         let path = out.join(format!("{name}.schema.json"));

@@ -269,6 +269,27 @@
             "kind"
           ]
         },
+        {
+          "description": "TRG-01 (P1): the playhead of a timeline passes a marker.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline_marker"
+            },
+            "marker": {
+              "$ref": "#/$defs/Id"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "marker"
+          ]
+        },
         true
       ]
     }

@@ -3,7 +3,8 @@ import QtQuick.Layouts
 import org.orpheus.ui
 
 // One bus strip (AUD-52): stereo peak/RMS meters with peak hold and clip LED, fader with log
-// law (−∞…+12 dB, bus.gain), mute, solo. Gain/mute/solo are runtime commands.
+// law (−∞…+12 dB), mute, solo. Changes apply live (bus.gain / bus.mute / bus.solo) and are
+// saved in the project (bus.update: undo, unsaved-changes marker) when the gesture ends.
 Rectangle {
     id: strip
     required property string uid
@@ -17,6 +18,10 @@ Rectangle {
     property bool userMute: mute
     property bool userSolo: solo
     readonly property real shownPos: userPos >= 0 ? userPos : pos
+    // The project (pos/mute/solo) wins again once it changes — e.g. after the commit or Undo.
+    onPosChanged: if (!fader.dragging) userPos = -1
+    onMuteChanged: userMute = mute
+    onSoloChanged: userSolo = solo
 
     width: 92
     radius: Theme.r.md
@@ -57,10 +62,12 @@ Rectangle {
                 hold: strip.meter ? strip.meter.holdR : 0
             }
             Fader {
+                id: fader
                 Layout.fillHeight: true
                 Layout.leftMargin: 4
                 pos: strip.shownPos
                 onMoved: (p) => { strip.userPos = p; Backend.setBusGain(strip.uid, p) }
+                onCommitted: (p) => Backend.commitBusGain(strip.uid, p)
             }
             Item { Layout.fillWidth: true }
         }
@@ -92,7 +99,7 @@ Rectangle {
                 fontSize: Theme.f.xs
                 tint: strip.userMute ? Theme.c.error : Theme.c.raised
                 tip: qsTr("Mute")
-                onClicked: { strip.userMute = !strip.userMute; strip.send({ kind: "bus.mute", target: strip.uid, on: strip.userMute }) }
+                onClicked: { strip.userMute = !strip.userMute; Backend.setBusFlag(strip.uid, "mute", strip.userMute) }
             }
             Btn {
                 Layout.fillWidth: true
@@ -102,7 +109,7 @@ Rectangle {
                 fontSize: Theme.f.xs
                 tint: strip.userSolo ? Theme.c.warning : Theme.c.raised
                 tip: qsTr("Solo")
-                onClicked: { strip.userSolo = !strip.userSolo; strip.send({ kind: "bus.solo", target: strip.uid, on: strip.userSolo }) }
+                onClicked: { strip.userSolo = !strip.userSolo; Backend.setBusFlag(strip.uid, "solo", strip.userSolo) }
             }
         }
     }

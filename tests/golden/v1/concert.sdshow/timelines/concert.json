@@ -1,0 +1,174 @@
+{
+  "id": "0194f3a0-a000-7000-8000-000000000001",
+  "name": "Concert",
+  "fps": 25,
+  "tracks": [
+    {
+      "id": "0194f3a0-a000-7000-8000-000000000010",
+      "name": "Video",
+      "kind": "media",
+      "screen": "Main",
+      "layer": 1,
+      "clips": [
+        {
+          "id": "0194f3a0-a000-7000-8000-000000000101",
+          "start_us": 0,
+          "duration_us": 45000000,
+          "asset": "0194f3a0-8000-7000-8000-000000000003",
+          "transition_us": 500000
+        }
+      ]
+    },
+    {
+      "id": "0194f3a0-a000-7000-8000-000000000011",
+      "name": "Music",
+      "kind": "audio",
+      "bus": "Music",
+      "clips": [
+        {
+          "id": "0194f3a0-a000-7000-8000-000000000102",
+          "start_us": 40000000,
+          "duration_us": 60000000,
+          "asset": "0194f3a0-8000-7000-8000-000000000001",
+          "offset_us": 10000000,
+          "fade_in_us": 2000000,
+          "fade_out_us": 3000000,
+          "curve": "s_curve",
+          "envelope": [
+            {
+              "t_us": 0,
+              "value": 0.0
+            },
+            {
+              "t_us": 20000000,
+              "value": -6.0,
+              "interp": "ease"
+            },
+            {
+              "t_us": 30000000,
+              "value": -6.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0194f3a0-a000-7000-8000-000000000012",
+      "name": "Lyrics",
+      "kind": "document",
+      "screen": "Main",
+      "layer": 2,
+      "clips": [
+        {
+          "id": "0194f3a0-a000-7000-8000-000000000103",
+          "start_us": 45000000,
+          "duration_us": 0,
+          "name": "Open lyrics",
+          "asset": "0194f3a0-8000-7000-8000-000000000002",
+          "page": 1
+        },
+        {
+          "id": "0194f3a0-a000-7000-8000-000000000104",
+          "start_us": 60000000,
+          "duration_us": 0,
+          "page": 2
+        },
+        {
+          "id": "0194f3a0-a000-7000-8000-000000000105",
+          "start_us": 75000000,
+          "duration_us": 0,
+          "page": 3
+        }
+      ]
+    },
+    {
+      "id": "0194f3a0-a000-7000-8000-000000000013",
+      "name": "Lights",
+      "kind": "control",
+      "clips": [
+        {
+          "id": "0194f3a0-a000-7000-8000-000000000106",
+          "start_us": 40000000,
+          "duration_us": 0,
+          "messages": [
+            {
+              "address": "/lights/scene",
+              "args": [
+                2
+              ],
+              "protocol": "osc",
+              "target": "127.0.0.1:9000"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0194f3a0-a000-7000-8000-000000000014",
+      "name": "Lyrics opacity",
+      "kind": "automation",
+      "target": {
+        "param": "layer_opacity",
+        "screen": "Main",
+        "layer": 2
+      },
+      "keyframes": [
+        {
+          "t_us": 45000000,
+          "value": 0.0,
+          "interp": {
+            "bezier": {
+              "x1": 0.42,
+              "y1": 0.0,
+              "x2": 0.58,
+              "y2": 1.0
+            }
+          }
+        },
+        {
+          "t_us": 46000000,
+          "value": 1.0,
+          "interp": "step"
+        },
+        {
+          "t_us": 95000000,
+          "value": 0.0
+        }
+      ]
+    }
+  ],
+  "markers": [
+    {
+      "id": "0194f3a0-a000-7000-8000-000000000201",
+      "t_us": 40000000,
+      "name": "Music in"
+    },
+    {
+      "id": "0194f3a0-a000-7000-8000-000000000202",
+      "t_us": 50000000,
+      "name": "Vamp",
+      "action": {
+        "kind": "loop",
+        "end_us": 55000000,
+        "times": null
+      }
+    },
+    {
+      "id": "0194f3a0-a000-7000-8000-000000000203",
+      "t_us": 90000000,
+      "name": "Wait for speaker",
+      "action": {
+        "kind": "hold"
+      },
+      "color": "#ffcc00"
+    },
+    {
+      "id": "0194f3a0-a000-7000-8000-000000000204",
+      "t_us": 100000000,
+      "name": "End",
+      "action": {
+        "kind": "stop"
+      }
+    }
+  ]
+}

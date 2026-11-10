@@ -23,6 +23,8 @@ pub enum DocChange {
     Screens,
     Sequence(SequenceId),
     Sequences,
+    Timeline(crate::timeline::TimelineId),
+    Timelines,
     Mappings,
     Plugins,
     /// Whole document replaced (open, undo across many scopes).

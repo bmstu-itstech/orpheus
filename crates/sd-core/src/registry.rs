@@ -164,7 +164,7 @@ impl Registries {
         use sd_model::entities::AssetKind as A;
         let r = Self::default();
         let obj = || serde_json::json!({"type": "object"});
-        let builtin_cues: [(&str, &str, Vec<A>); 11] = [
+        let builtin_cues: [(&str, &str, Vec<A>); 12] = [
             (AUDIO, "Audio", vec![A::Audio]),
             (PLAYER, "Player control", vec![]),
             (MEDIA, "Video / image", vec![A::Video, A::Image]),
@@ -176,6 +176,7 @@ impl Registries {
             (GROUP, "Group", vec![]),
             (WAIT, "Wait", vec![]),
             (MEMO, "Memo", vec![]),
+            (TIMELINE, "Timeline", vec![]),
         ];
         for (id, title, accepts) in builtin_cues {
             let _ = r.cue_kinds.register(
@@ -197,6 +198,7 @@ impl Registries {
             ("time_of_day", "Time of day"),
             ("cue_finished", "When cue finishes"),
             ("show_start", "When show starts"),
+            ("timeline_marker", "Timeline marker"),
         ] {
             let _ = r.trigger_kinds.register(
                 id,

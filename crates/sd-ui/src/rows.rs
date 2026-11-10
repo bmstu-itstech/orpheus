@@ -509,8 +509,8 @@ pub fn alert_row(a: &Alert, seq: u64, time: &str) -> Value {
         "level": format!("{:?}", a.level).to_lowercase(),
         "critical": a.level >= AlertLevel::Error,
         "code": a.code,
-        "message": a.message,
-        "hint": a.hint,
+        "message": crate::messages::tr_ui(&a.message),
+        "hint": crate::messages::tr_ui(&a.hint),
         "source": a.source,
         "time": time,
     })

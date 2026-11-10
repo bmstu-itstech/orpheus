@@ -4,8 +4,8 @@
 QML-файлы лежат в корневом `qml/`, переводы — в `i18n/`.
 
 > Статус: **P0 реализован на macOS arm64** (главное окно, режим Show, Presenter View, окна
-> выходов, клавиатура, диалоги). Windows/Linux не проверены. Мастер первого запуска (UI-13)
-> и командная палитра (P1) — не сделаны.
+> выходов, клавиатура, диалоги, мастер первого запуска UI-13, экран «открыть/создать проект»,
+> командная палитра). Windows/Linux не проверены.
 
 ## Ответственность
 
@@ -22,25 +22,36 @@ QML-файлы лежат в корневом `qml/`, переводы — в `i
 
 ```rust
 let sink = sd_ui::output_sink();                 // Arc<dyn OutputSink> → SdVideoEngine::new(cfg, sink)
-let code = sd_ui::run(sd_ui::UiContext {
+let mut ui = sd_ui::Ui::new(shell, forced_lang)?; // один QGuiApplication на процесс; shell: impl ShellServices
+// Фаза без проекта: мастер первого запуска или экран «открыть/создать»
+let next = ui.run_start(sd_ui::StartOptions { mode: StartMode::Wizard, .. });
+// Фаза проекта (свой QML-движок на каждый проект)
+let next = ui.run_project(sd_ui::UiContext {
     core,                                        // sd_core::CoreHandle
     telemetry,                                   // Arc<TelemetryHub> (метры, позиции плееров)
     video_outputs: Some(engine.outputs_handle()),// присутствие/размер выходов, превью
     services: Arc::new(app_services),            // impl sd_ui::UiServices (см. ниже)
     options: sd_ui::UiOptions { screenshot, screenshot_view, windowed_outputs, language, project_path },
 });
+// next = Next::Open(path) (Файл → Новый/Открыть/Недавний) | Next::Quit { code }
 ```
+
+`trait ShellServices` (реализует `sd-app`, работает без проекта): настройки, аудиоустройства,
+тестовый сигнал, поиск LibreOffice, недавние проекты, проверка/создание проекта, демо-проект,
+флаг «мастер пройден».
 
 `trait UiServices` (реализует `sd-app`, все методы могут блокировать — вызываются только из
 фоновых потоков): `import_files`, `page_image`, `doc_summary`, `save`, `preshow`, `plugins`,
 `audio_devices`, `settings`/`set_settings`, `resolve_key` (маппинги CTL-40 + профили по
-умолчанию), `warnings`, `recovery`/`recover`. `NullServices` — заглушка.
+умолчанию), `warnings`, `recovery`/`recover`, `actions` (ActionRegistry для палитры).
+`NullServices` — заглушка.
 
 Чистые модули (без Qt, с тестами): `rows` (строки моделей из снимка), `runtime_view`
 (свёртка `RuntimeEvent`), `model` (воркер, диффы), `actions` (жест → команда: cue.update,
 cue.insert из ассета CUE-12, cue.move, playlist, plugin.set), `fader` (закон фейдера −∞…+12 дБ),
 `panic_gesture` (SAFE-02), `keys` (клавиша → действие, CTL-41), `frames` (транспорт кадров),
-`i18n`, `theme` (токены UI-01).
+`i18n`, `theme` (токены UI-01), `messages` (перевод текстов ядра/движков, ADR 0007),
+`palette` (нечёткий поиск командной палитры), `sysload` (CPU в строке состояния).
 
 ## Потоки
 
@@ -75,7 +86,10 @@ render threads sd-video ──OutputSink::present──► FrameStore (ArcSwap) 
 - Строки — `qsTr()` (исходные на английском). `i18n/orpheus_ru.ts` — русский (основной
   язык), `orpheus_en.ts` — английский; `build.rs` компилирует их `lrelease` и встраивает.
   Язык: `--lang` > настройки > русский, если он есть в языках ОС > английский. Смена языка
-  в настройках применяется после перезапуска. Обновить каталоги:
+  (настройки, мастер) применяется сразу: новый каталог + `QQmlEngine::retranslate()`.
+- Тексты, приходящие из ядра/движков/сервисов (ошибки команд, тревоги, предпроверка),
+  английские; UI переводит их каталогом `messages.rs` (ключ — английский текст, шаблоны
+  `{}`/`{t}`), см. ADR 0007. Новое сообщение в ядре → добавить шаблон в `messages.rs`. Обновить каталоги:
   `lupdate qml -extensions qml -ts i18n/orpheus_ru.ts i18n/orpheus_en.ts -source-language en -locations none`.
 
 ## Сборка
@@ -95,7 +109,8 @@ cargo build -p sd-app                            # или cargo xtask build
 ```sh
 cargo test -p sd-ui                 # модели, фейдер, PANIC, клавиши, кадры, токены, языки
 crates/sd-ui/scripts/qmllint.sh     # qmllint с типами модуля из последней сборки
-orpheus <проект> --screenshot out.png --screenshot-view main|player|screens|inspector|show|presenter|preshow|alerts
+orpheus <проект> --screenshot out.png --screenshot-view main|player|screens|inspector|show|presenter|preshow|alerts|perf|palette
+orpheus --screenshot out.png --screenshot-view wizard|wizard-audio|wizard-displays|wizard-office|wizard-project|welcome
 ```
 
 ## Чего здесь быть не должно
@@ -110,8 +125,21 @@ orpheus <проект> --screenshot out.png --screenshot-view main|player|screen
   проверено в режиме `--windowed-outputs`).
 - Рендер страниц PDF не проверен (на машине нет PDFium) — Presenter View проверен без
   документа.
-- Фейдеры/mute/solo — runtime-команды (`bus.gain` и т. п.), в проект не сохраняются.
-- Нет: мастера первого запуска (UI-13), командной палитры (Ctrl+K открывает справку по
-  клавишам), сохранения раскладок панелей (UI-10), CPU в строке состояния, режима «Научить»
-  для кликера, перетаскивания внутри групп (только перед строкой того же уровня).
-- Строки сообщений ядра/движков (ошибки команд, тревоги) — на английском.
+- Фейдеры/mute/solo сохраняются в проекте (`bus.update` по окончании жеста); в режиме Show
+  меняется только звук, проект — нет (SAFE-01).
+- Нет: сохранения раскладок панелей (UI-10), загрузки GPU в строке состояния (только CPU),
+  режима «Научить» для кликера, перетаскивания внутри групп (только перед строкой того же
+  уровня). Тестовый сигнал мастера и выбор монитора для выхода не проверены на втором мониторе.
+- Сообщения ядра, которых нет в каталоге `messages.rs`, остаются английскими.
+
+## Timeline (M6, ADR 0008)
+
+Вкладка «Timeline» (`qml/timeline/*`). Вся логика — `timeline_view.rs` (без Qt, с тестами):
+вьюпорт, форматы времени (мм:сс.мс / кадры / секунды), деления линейки, виртуализированный
+`draw_list`, hit-test, жесты → команды `timeline.*`. Мост `bridge/timeline.rs`:
+QML-синглтон `TimelineBackend` (+ `timeline_paint()` для C++). `cpp/timelinecanvas.*` —
+`TimelineCanvas : QQuickPaintedItem`, рисует список примитивов одним проходом QPainter.
+Замер 100 × 1000 клипов: 62–63 перерисовки/с, `paint()` ≤ 4 мс (release, Retina) —
+`--screenshot-view timelineperf` пишет цифры в лог; `--screenshot-view timeline` — снимок вкладки.
+Не сделано: волна в аудиоклипах, правка огибающей громкости мышью (отображается),
+выбор цели автоматизации в UI (по умолчанию Master gain; меняется в файле/командой).

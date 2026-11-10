@@ -29,6 +29,25 @@
     </message>
 </context>
 <context>
+    <name>CommandPalette</name>
+    <message>
+        <source>Type a command or a cue…</source>
+        <translation>Type a command or a cue…</translation>
+    </message>
+    <message>
+        <source>cue · %1</source>
+        <translation>cue · %1</translation>
+    </message>
+    <message>
+        <source>Nothing found</source>
+        <translation>Nothing found</translation>
+    </message>
+    <message>
+        <source>↑↓ choose · Enter run · Esc close</source>
+        <translation>↑↓ choose · Enter run · Esc close</translation>
+    </message>
+</context>
+<context>
     <name>CueListView</name>
     <message>
         <source>Start</source>
@@ -362,6 +381,10 @@
 <context>
     <name>Main</name>
     <message>
+        <source>Timeline</source>
+        <translation>Timeline</translation>
+    </message>
+    <message>
         <source>Cue List</source>
         <translation>Cue List</translation>
     </message>
@@ -386,8 +409,28 @@
         <translation>Open Presenter View in a separate window</translation>
     </message>
     <message>
+        <source>New project…</source>
+        <translation>New project…</translation>
+    </message>
+    <message>
+        <source>Open project…</source>
+        <translation>Open project…</translation>
+    </message>
+    <message>
+        <source>Open recent</source>
+        <translation>Open recent</translation>
+    </message>
+    <message>
+        <source>Open demo project</source>
+        <translation>Open demo project</translation>
+    </message>
+    <message>
         <source>Save</source>
         <translation>Save</translation>
+    </message>
+    <message>
+        <source>Command palette…</source>
+        <translation>Command palette…</translation>
     </message>
     <message>
         <source>Undo</source>
@@ -432,6 +475,34 @@
     <message>
         <source>Quit</source>
         <translation>Quit</translation>
+    </message>
+    <message>
+        <source>GO — start the next cue</source>
+        <translation>GO — start the next cue</translation>
+    </message>
+    <message>
+        <source>Stop all cues</source>
+        <translation>Stop all cues</translation>
+    </message>
+    <message>
+        <source>Pause all</source>
+        <translation>Pause all</translation>
+    </message>
+    <message>
+        <source>Resume all</source>
+        <translation>Resume all</translation>
+    </message>
+    <message>
+        <source>Switch to Edit mode</source>
+        <translation>Switch to Edit mode</translation>
+    </message>
+    <message>
+        <source>Switch to Show mode</source>
+        <translation>Switch to Show mode</translation>
+    </message>
+    <message>
+        <source>Open recent: %1</source>
+        <translation>Open recent: %1</translation>
     </message>
 </context>
 <context>
@@ -500,6 +571,10 @@
     <message>
         <source>Monitor for output «%1» is not connected</source>
         <translation>Monitor for output «%1» is not connected</translation>
+    </message>
+    <message>
+        <source>Output «%1» is on</source>
+        <translation>Output «%1» is on</translation>
     </message>
     <message>
         <source>Output window closed</source>
@@ -773,6 +848,76 @@
     </message>
 </context>
 <context>
+    <name>ProjectChooser</name>
+    <message>
+        <source>New project</source>
+        <translation>New project</translation>
+    </message>
+    <message>
+        <source>Open project (the .sdshow folder)</source>
+        <translation>Open project (the .sdshow folder)</translation>
+    </message>
+    <message>
+        <source>New project…</source>
+        <translation>New project…</translation>
+    </message>
+    <message>
+        <source>Open…</source>
+        <translation>Open…</translation>
+    </message>
+    <message>
+        <source>Demo project</source>
+        <translation>Demo project</translation>
+    </message>
+    <message>
+        <source>A ready-made show with music, a fade, a jingle and a Cue List</source>
+        <translation>A ready-made show with music, a fade, a jingle and a Cue List</translation>
+    </message>
+    <message>
+        <source>Recent projects</source>
+        <translation>Recent projects</translation>
+    </message>
+    <message>
+        <source>No recent projects yet</source>
+        <translation>No recent projects yet</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectSwitch</name>
+    <message>
+        <source>New project</source>
+        <translation>New project</translation>
+    </message>
+    <message>
+        <source>Open project (the .sdshow folder)</source>
+        <translation>Open project (the .sdshow folder)</translation>
+    </message>
+    <message>
+        <source>Save changes?</source>
+        <translation>Save changes?</translation>
+    </message>
+    <message>
+        <source>The current project has unsaved changes. Save them before opening another project?</source>
+        <translation>The current project has unsaved changes. Save them before opening another project?</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Don&apos;t save</source>
+        <translation>Don&apos;t save</translation>
+    </message>
+    <message>
+        <source>The changes stay in the journal and are offered for recovery next time</source>
+        <translation>The changes stay in the journal and are offered for recovery next time</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Save</translation>
+    </message>
+</context>
+<context>
     <name>RecoveryDialog</name>
     <message>
         <source>Restore unsaved changes?</source>
@@ -881,8 +1026,8 @@
         <translation>found automatically</translation>
     </message>
     <message>
-        <source>Audio and language changes take effect after restarting Orpheus.</source>
-        <translation>Audio and language changes take effect after restarting Orpheus.</translation>
+        <source>The language switches immediately; audio changes take effect when a project is opened again.</source>
+        <translation>The language switches immediately; audio changes take effect when a project is opened again.</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -962,6 +1107,10 @@
     <message>
         <source>Delete the selected cue</source>
         <translation>Delete the selected cue</translation>
+    </message>
+    <message>
+        <source>Command palette</source>
+        <translation>Command palette</translation>
     </message>
     <message>
         <source>This help</source>
@@ -1062,6 +1211,181 @@
     </message>
 </context>
 <context>
+    <name>Start</name>
+    <message>
+        <source>Orpheus — first start</source>
+        <translation>Orpheus — first start</translation>
+    </message>
+    <message>
+        <source>Show control: sound, video, presentations</source>
+        <translation>Show control: sound, video, presentations</translation>
+    </message>
+    <message>
+        <source>Welcome</source>
+        <translation>Welcome</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Sound</translation>
+    </message>
+    <message>
+        <source>Monitors</source>
+        <translation>Monitors</translation>
+    </message>
+    <message>
+        <source>LibreOffice</source>
+        <translation>LibreOffice</translation>
+    </message>
+    <message>
+        <source>Project</source>
+        <translation>Project</translation>
+    </message>
+    <message>
+        <source>Welcome to Orpheus</source>
+        <translation>Welcome to Orpheus</translation>
+    </message>
+    <message>
+        <source>A few quick steps prepare this computer for a show: the interface language, the sound output, the monitors and LibreOffice for PowerPoint files. Every step can be changed later in Settings.</source>
+        <translation>A few quick steps prepare this computer for a show: the interface language, the sound output, the monitors and LibreOffice for PowerPoint files. Every step can be changed later in Settings.</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Language</translation>
+    </message>
+    <message>
+        <source>The language switches immediately.</source>
+        <translation>The language switches immediately.</translation>
+    </message>
+    <message>
+        <source>Sound output</source>
+        <translation>Sound output</translation>
+    </message>
+    <message>
+        <source>Choose the audio interface connected to the sound system and play a short test tone.</source>
+        <translation>Choose the audio interface connected to the sound system and play a short test tone.</translation>
+    </message>
+    <message>
+        <source>Audio device</source>
+        <translation>Audio device</translation>
+    </message>
+    <message>
+        <source>System default</source>
+        <translation>System default</translation>
+    </message>
+    <message>
+        <source>Playing…</source>
+        <translation>Playing…</translation>
+    </message>
+    <message>
+        <source>Play test tone</source>
+        <translation>Play test tone</translation>
+    </message>
+    <message>
+        <source>✓ Did you hear a 1-second tone? If not, check the cable, the volume and the device.</source>
+        <translation>✓ Did you hear a 1-second tone? If not, check the cable, the volume and the device.</translation>
+    </message>
+    <message>
+        <source>The device change applies to projects opened from now on.</source>
+        <translation>The device change applies to projects opened from now on.</translation>
+    </message>
+    <message>
+        <source>Monitors and projectors</source>
+        <translation>Monitors and projectors</translation>
+    </message>
+    <message>
+        <source>Monitor 1 is where Orpheus runs. Video outputs go to the other monitors: output 1 → monitor 2, output 2 → monitor 3 (or the monitor chosen for the output in the Screens tab).</source>
+        <translation>Monitor 1 is where Orpheus runs. Video outputs go to the other monitors: output 1 → monitor 2, output 2 → monitor 3 (or the monitor chosen for the output in the Screens tab).</translation>
+    </message>
+    <message>
+        <source>operator</source>
+        <translation>operator</translation>
+    </message>
+    <message>
+        <source>output %1</source>
+        <translation>output %1</translation>
+    </message>
+    <message>
+        <source>⚠ Only one monitor is connected. Connect the projector before the show; for rehearsals outputs can be shown as windows.</source>
+        <translation>⚠ Only one monitor is connected. Connect the projector before the show; for rehearsals outputs can be shown as windows.</translation>
+    </message>
+    <message>
+        <source>Show monitor numbers</source>
+        <translation>Show monitor numbers</translation>
+    </message>
+    <message>
+        <source>PowerPoint files (PPTX) are converted with the free LibreOffice. PDF files work without it.</source>
+        <translation>PowerPoint files (PPTX) are converted with the free LibreOffice. PDF files work without it.</translation>
+    </message>
+    <message>
+        <source>Looking for LibreOffice…</source>
+        <translation>Looking for LibreOffice…</translation>
+    </message>
+    <message>
+        <source>Found: %1</source>
+        <translation>Found: %1</translation>
+    </message>
+    <message>
+        <source>Not found. Install LibreOffice (libreoffice.org) or give the path to soffice.</source>
+        <translation>Not found. Install LibreOffice (libreoffice.org) or give the path to soffice.</translation>
+    </message>
+    <message>
+        <source>Path to soffice</source>
+        <translation>Path to soffice</translation>
+    </message>
+    <message>
+        <source>found automatically</source>
+        <translation>found automatically</translation>
+    </message>
+    <message>
+        <source>Check again</source>
+        <translation>Check again</translation>
+    </message>
+    <message>
+        <source>Your first project</source>
+        <translation>Your first project</translation>
+    </message>
+    <message>
+        <source>Open or create a project</source>
+        <translation>Open or create a project</translation>
+    </message>
+    <message>
+        <source>Ready. Open the project you started Orpheus with, or choose another one.</source>
+        <translation>Ready. Open the project you started Orpheus with, or choose another one.</translation>
+    </message>
+    <message>
+        <source>A project is a folder (.sdshow) with the show, its media and settings. Try the demo project to see how it works.</source>
+        <translation>A project is a folder (.sdshow) with the show, its media and settings. Try the demo project to see how it works.</translation>
+    </message>
+    <message>
+        <source>Open «%1»</source>
+        <translation>Open «%1»</translation>
+    </message>
+    <message>
+        <source>Skip setup</source>
+        <translation>Skip setup</translation>
+    </message>
+    <message>
+        <source>Everything can be set later in Settings</source>
+        <translation>Everything can be set later in Settings</translation>
+    </message>
+    <message>
+        <source>Setup wizard…</source>
+        <translation>Setup wizard…</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>Version %1</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Back</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <translation>Next</translation>
+    </message>
+</context>
+<context>
     <name>StatusBar</name>
     <message>
         <source>SHOW</source>
@@ -1096,6 +1420,18 @@
         <translation>Screens: %1 OK</translation>
     </message>
     <message>
+        <source>CPU —</source>
+        <translation>CPU —</translation>
+    </message>
+    <message>
+        <source>CPU %1%</source>
+        <translation>CPU %1%</translation>
+    </message>
+    <message>
+        <source>CPU load of Orpheus, percent of all processor cores</source>
+        <translation>CPU load of Orpheus, percent of all processor cores</translation>
+    </message>
+    <message>
         <source>unsaved changes</source>
         <translation>unsaved changes</translation>
     </message>
@@ -1110,8 +1446,8 @@
 <context>
     <name>Toasts</name>
     <message>
-        <source>Settings saved. Language changes apply after restart.</source>
-        <translation>Settings saved. Language changes apply after restart.</translation>
+        <source>Settings saved</source>
+        <translation>Settings saved</translation>
     </message>
     <message>
         <source>Project saved</source>
@@ -1186,6 +1522,270 @@
     <message>
         <source>Menu</source>
         <translation>Menu</translation>
+    </message>
+</context>
+<context>
+    <name>TimelineView</name>
+    <message>
+        <source>Copied %1 clip(s)</source>
+        <translation>Copied %1 clip(s)</translation>
+    </message>
+    <message>
+        <source>Timeline cue added to the Cue List</source>
+        <translation>Timeline cue added to the Cue List</translation>
+    </message>
+    <message>
+        <source>No timelines in this project yet</source>
+        <translation>No timelines in this project yet</translation>
+    </message>
+    <message>
+        <source>A timeline plays video, music, slides and control messages on one clock.</source>
+        <translation>A timeline plays video, music, slides and control messages on one clock.</translation>
+    </message>
+    <message>
+        <source>Create timeline</source>
+        <translation>Create timeline</translation>
+    </message>
+    <message>
+        <source>Timeline 1</source>
+        <translation>Timeline 1</translation>
+    </message>
+    <message>
+        <source>Split at playhead</source>
+        <translation>Split at playhead</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>Paste at playhead</source>
+        <translation>Paste at playhead</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Ripple delete</source>
+        <translation>Ripple delete</translation>
+    </message>
+    <message>
+        <source>Add marker at playhead</source>
+        <translation>Add marker at playhead</translation>
+    </message>
+    <message>
+        <source>Insert 1 s at playhead</source>
+        <translation>Insert 1 s at playhead</translation>
+    </message>
+</context>
+<context>
+    <name>TimelineToolbar</name>
+    <message>
+        <source>New timeline</source>
+        <translation>New timeline</translation>
+    </message>
+    <message>
+        <source>To start</source>
+        <translation>To start</translation>
+    </message>
+    <message>
+        <source>Pause timeline</source>
+        <translation>Pause timeline</translation>
+    </message>
+    <message>
+        <source>Play timeline</source>
+        <translation>Play timeline</translation>
+    </message>
+    <message>
+        <source>Stop timeline</source>
+        <translation>Stop timeline</translation>
+    </message>
+    <message>
+        <source>Continue</source>
+        <translation>Continue</translation>
+    </message>
+    <message>
+        <source>Release the hold marker (GO does the same)</source>
+        <translation>Release the hold marker (GO does the same)</translation>
+    </message>
+    <message>
+        <source>Holding — press GO</source>
+        <translation>Holding — press GO</translation>
+    </message>
+    <message>
+        <source>mm:ss</source>
+        <translation>mm:ss</translation>
+    </message>
+    <message>
+        <source>frames</source>
+        <translation>frames</translation>
+    </message>
+    <message>
+        <source>sec</source>
+        <translation>sec</translation>
+    </message>
+    <message>
+        <source>Snap</source>
+        <translation>Snap</translation>
+    </message>
+    <message>
+        <source>Snap to markers, clip edges and the grid</source>
+        <translation>Snap to markers, clip edges and the grid</translation>
+    </message>
+    <message>
+        <source>Loop the whole timeline</source>
+        <translation>Loop the whole timeline</translation>
+    </message>
+    <message>
+        <source>+ Track</source>
+        <translation>+ Track</translation>
+    </message>
+    <message>
+        <source>Audio track</source>
+        <translation>Audio track</translation>
+    </message>
+    <message>
+        <source>Video / image track</source>
+        <translation>Video / image track</translation>
+    </message>
+    <message>
+        <source>Slides track</source>
+        <translation>Slides track</translation>
+    </message>
+    <message>
+        <source>Control track (OSC / MIDI / HTTP)</source>
+        <translation>Control track (OSC / MIDI / HTTP)</translation>
+    </message>
+    <message>
+        <source>Automation track</source>
+        <translation>Automation track</translation>
+    </message>
+    <message>
+        <source>Split at playhead</source>
+        <translation>Split at playhead</translation>
+    </message>
+    <message>
+        <source>Delete selection</source>
+        <translation>Delete selection</translation>
+    </message>
+    <message>
+        <source>Add marker at playhead</source>
+        <translation>Add marker at playhead</translation>
+    </message>
+    <message>
+        <source>→ Cue List</source>
+        <translation>→ Cue List</translation>
+    </message>
+    <message>
+        <source>Add a cue that plays this timeline to the Cue List</source>
+        <translation>Add a cue that plays this timeline to the Cue List</translation>
+    </message>
+    <message>
+        <source>Zoom out</source>
+        <translation>Zoom out</translation>
+    </message>
+    <message>
+        <source>Fit</source>
+        <translation>Fit</translation>
+    </message>
+    <message>
+        <source>Show the whole timeline</source>
+        <translation>Show the whole timeline</translation>
+    </message>
+    <message>
+        <source>Zoom in</source>
+        <translation>Zoom in</translation>
+    </message>
+</context>
+<context>
+    <name>TrackHeaders</name>
+    <message>
+        <source>Audio</source>
+        <translation>Audio</translation>
+    </message>
+    <message>
+        <source>Video</source>
+        <translation>Video</translation>
+    </message>
+    <message>
+        <source>Slides</source>
+        <translation>Slides</translation>
+    </message>
+    <message>
+        <source>Control</source>
+        <translation>Control</translation>
+    </message>
+    <message>
+        <source>Automation</source>
+        <translation>Automation</translation>
+    </message>
+    <message>
+        <source>Markers</source>
+        <translation>Markers</translation>
+    </message>
+    <message>
+        <source>Mute track (skipped during playback)</source>
+        <translation>Mute track (skipped during playback)</translation>
+    </message>
+    <message>
+        <source>Lock track against edits</source>
+        <translation>Lock track against edits</translation>
+    </message>
+    <message>
+        <source>Remove track</source>
+        <translation>Remove track</translation>
+    </message>
+</context>
+<context>
+    <name>TimelineInspector</name>
+    <message>
+        <source>at %1, length %2</source>
+        <translation>at %1, length %2</translation>
+    </message>
+    <message>
+        <source>Gain dB</source>
+        <translation>Gain dB</translation>
+    </message>
+    <message>
+        <source>Fade in / out, s</source>
+        <translation>Fade in / out, s</translation>
+    </message>
+    <message>
+        <source>Slide</source>
+        <translation>Slide</translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation>Point</translation>
+    </message>
+    <message>
+        <source>Hold (wait for GO)</source>
+        <translation>Hold (wait for GO)</translation>
+    </message>
+    <message>
+        <source>Loop region</source>
+        <translation>Loop region</translation>
+    </message>
+    <message>
+        <source>Jump</source>
+        <translation>Jump</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Stop</translation>
+    </message>
+    <message>
+        <source>%1 clips selected</source>
+        <translation>%1 clips selected</translation>
+    </message>
+    <message>
+        <source>Drag media from the library onto a track · click the ruler to move the playhead · double-click the marker lane to add a marker · ⌘ + wheel zooms</source>
+        <translation>Drag media from the library onto a track · click the ruler to move the playhead · double-click the marker lane to add a marker · ⌘ + wheel zooms</translation>
+    </message>
+    <message>
+        <source>%1 tracks · %2 clips</source>
+        <translation>%1 tracks · %2 clips</translation>
     </message>
 </context>
 </TS>

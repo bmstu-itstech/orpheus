@@ -109,7 +109,9 @@ pub struct ShowRunner {
     pub(crate) out: Vec<Event>,
     log: Vec<LogEntry>,
     /// Optional telemetry sink for player positions (UI progress bars, ARC-14).
-    telemetry: Option<(std::sync::Arc<sd_core::telemetry::TelemetryHub>, TimeUs)>,
+    pub(crate) telemetry: Option<(std::sync::Arc<sd_core::telemetry::TelemetryHub>, TimeUs)>,
+    /// Playing timelines (TL-05).
+    pub(crate) tl: crate::timeline::Timelines,
 }
 
 impl std::fmt::Debug for ShowRunner {
@@ -143,6 +145,7 @@ impl ShowRunner {
             out: Vec::new(),
             log: Vec::new(),
             telemetry: None,
+            tl: Default::default(),
         };
         r.sync_document(&[DocChange::All]);
         r
@@ -396,7 +399,7 @@ impl ShowRunner {
 
     // ───────────────────────────── GO & continue ─────────────────────────────
 
-    fn go(&mut self, source: &CommandSource) -> Result<(), CommandError> {
+    pub(crate) fn go(&mut self, source: &CommandSource) -> Result<(), CommandError> {
         let seq = self
             .doc
             .main_cue_list()
@@ -564,6 +567,7 @@ impl ShowRunner {
         for c in &run.pending_children {
             self.stop_cue(c, fade);
         }
+        self.timeline_cue_stopped(id, fade);
         self.timers
             .retain(|_, t| !matches!(t, Timer::Fire { cue } | Timer::Finish { cue } if cue == id));
         self.set_state(id, CueState::Stopped);
@@ -580,6 +584,7 @@ impl ShowRunner {
             self.stop_cue(&id, fade);
         }
         self.timers.clear();
+        self.timelines_stop_all(fade);
         if players_too {
             let ids: Vec<_> = self.players.keys().cloned().collect();
             for id in ids {
@@ -643,6 +648,7 @@ impl ShowRunner {
         for id in ids {
             self.player_ctx_run(&id, |p, ctx| p.pause(ctx, Some(fade.duration)));
         }
+        self.timelines_pause_all();
         self.emit(RuntimeEvent::GlobalPause { paused: true });
     }
 
@@ -681,6 +687,7 @@ impl ShowRunner {
         for id in ids {
             self.player_ctx_run(&id, |p, ctx| p.resume(ctx));
         }
+        self.timelines_resume_all();
         self.emit(RuntimeEvent::GlobalPause { paused: false });
     }
 
@@ -694,7 +701,7 @@ impl ShowRunner {
         });
     }
 
-    fn record(&mut self, source: &CommandSource, what: String) {
+    pub(crate) fn record(&mut self, source: &CommandSource, what: String) {
         let at = self.now();
         self.log.push(LogEntry {
             at,
@@ -759,7 +766,7 @@ impl ShowRunner {
     fn handle_inner(&mut self, cmd: &Command) -> Result<(), CommandError> {
         let src = &cmd.source;
         match &cmd.payload {
-            C::Go => self.go(src)?,
+            C::Go => self.go_or_release(src)?,
             C::PauseAll => self.pause_all(),
             C::ResumeAll => self.resume_all(),
             C::StopAll { fade_us } => {
@@ -855,6 +862,7 @@ impl ShowRunner {
                             p.pause(&c.id);
                         }
                     }
+                    self.timeline_cue_paused(&c.id, true);
                     self.set_state(&c.id, CueState::Paused);
                 }
             }
@@ -879,6 +887,7 @@ impl ShowRunner {
                             p.resume(&c.id);
                         }
                     }
+                    self.timeline_cue_paused(&c.id, false);
                     self.set_state(&c.id, CueState::Running);
                 }
             }
@@ -901,6 +910,7 @@ impl ShowRunner {
                 self.record(src, format!("goto {} «{}» (chase)", c.number, c.name));
                 self.chase_to(&seq, &c.id);
             }
+            C::TimelineRuntime(t) => self.timeline_command(t, src)?,
             other => self.handle_media_command(other, src)?,
         }
         Ok(())
@@ -1184,6 +1194,7 @@ impl RuntimeHandler for ShowRunner {
         self.doc = std::sync::Arc::clone(doc);
         self.process_engine_events();
         self.process_timers();
+        self.tick_timelines();
         let ids: Vec<_> = self.players.keys().cloned().collect();
         for id in ids {
             let outcomes = self

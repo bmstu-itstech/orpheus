@@ -100,3 +100,58 @@ fn ctl_40_keys_resolve_through_default_profiles_and_save_works() {
     assert!(!rt.is_dirty());
     rt.shutdown();
 }
+
+/// AUD-52: mixer gestures are saved in the project — `bus.update` built by the UI goes
+/// through the core (undo step, dirty flag) and survives save + reopen.
+#[test]
+fn aud_52_mixer_levels_persist_in_the_project_with_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("M.sdshow");
+    sd_storage::create_project(&root, "M").unwrap();
+    let sv = open(&root);
+    let rt = sv.take_runtime().unwrap();
+    let doc = rt.core.snapshot();
+    let gesture = sd_ui::actions::bus_update(&doc, "Music", sd_ui::actions::BusChange::Fader(0.5))
+        .unwrap()
+        .unwrap();
+    rt.core.request(Command::ui(gesture)).unwrap();
+    let mute = sd_ui::actions::bus_update(
+        &rt.core.snapshot(),
+        "Music",
+        sd_ui::actions::BusChange::Mute(true),
+    )
+    .unwrap()
+    .unwrap();
+    rt.core.request(Command::ui(mute)).unwrap();
+    assert!(rt.is_dirty());
+    // Undo the mute: one gesture = one undo step.
+    rt.core.request(Command::ui(CommandPayload::Undo)).unwrap();
+    let music = |d: &sd_model::Document| d.buses.by_name_or_id("Music").unwrap().clone();
+    let b = music(&rt.core.snapshot());
+    assert!(!b.mute);
+    let gain = b.gain_db;
+    assert!(gain < -1.0, "{gain}");
+    let sv = AppServices::new(rt);
+    sv.save().unwrap();
+    sv.take_runtime().unwrap().shutdown();
+    let sv = open(&root);
+    let rt = sv.take_runtime().unwrap();
+    assert_eq!(
+        music(&rt.core.snapshot()).gain_db,
+        gain,
+        "saved in buses.json"
+    );
+    rt.shutdown();
+}
+
+/// UI-13 / item "no project": recent list is updated and the last project found.
+#[test]
+fn ui_13_projects_from_the_shell_open_in_the_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = sd_app::shell::create_project(&dir.path().join("New")).unwrap();
+    let demo = sd_app::shell::create_demo_in(dir.path()).unwrap();
+    for root in [p, demo] {
+        let sv = open(&root);
+        sv.take_runtime().unwrap().shutdown();
+    }
+}

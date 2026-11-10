@@ -42,7 +42,11 @@ pub struct Environment {
     pub audio_device_name: String,
     pub sample_rate: u32,
     pub buffer_frames: u32,
+    /// Displays in the order the UI toolkit lists them (index 0 = main display).
     pub displays: Vec<DisplayInfo>,
+    /// Outputs are shown as ordinary windows (`--windowed-outputs`, development): they are
+    /// always present.
+    pub windowed_outputs: bool,
     pub libreoffice: Option<String>,
     /// Assets (PPTX) whose conversion is cached.
     pub converted_pptx: Vec<sd_model::ids::AssetId>,
@@ -65,6 +69,26 @@ fn item(
         detail: detail.into(),
         fix: fix.map(str::to_owned),
     }
+}
+
+/// The display an output window goes to (VID-02/03), mirrored from `OutputWindow.qml`:
+/// the display named by `device_id`, else the display named like the output, else by position
+/// — display output N (1-based, counting all display outputs) → display N (0 = the operator's
+/// main display, so the first output goes to the second display).
+pub fn choose_display<'a>(
+    displays: &'a [DisplayInfo],
+    device_id: &str,
+    output_name: &str,
+    position: usize,
+) -> Option<&'a DisplayInfo> {
+    let by_name = |key: &str| {
+        (!key.is_empty())
+            .then(|| displays.iter().find(|d| d.name == key))
+            .flatten()
+    };
+    by_name(device_id)
+        .or_else(|| by_name(output_name))
+        .or_else(|| displays.get(position))
 }
 
 /// Run all P0 checks (PRE-01..05).
@@ -155,26 +179,33 @@ pub fn run(doc: &Document, resolver: &dyn MediaResolver, env: &Environment) -> V
             Some("settings.audio"),
         ),
     });
-    // PRE-03 displays
-    for o in doc
+    // PRE-03 displays: the same screen choice as the output windows (`qml/windows/OutputWindow.qml`).
+    let display_outputs: Vec<_> = doc
         .outputs
         .outputs
         .iter()
-        .filter(|o| o.enabled && o.kind == sd_model::entities::OutputKind::Display)
-    {
-        let found = env
-            .displays
+        .filter(|o| o.kind == sd_model::entities::OutputKind::Display)
+        .collect();
+    for (n, o) in display_outputs.iter().enumerate() {
+        if !o.enabled {
+            continue;
+        }
+        let screen = doc
+            .screens
             .iter()
-            .find(|d| d.name == o.name || d.name == o.device_id)
-            .map(|d| (&d.name, d.present, &d.resolution));
-        let st = match found {
-            Some((_, true, res)) => {
-                let screen = doc
-                    .screens
-                    .iter()
-                    .find(|s| s.mappings.iter().any(|m| m.output == o.id));
-                match (screen, res) {
-                    (Some(s), Some((w, h))) if (s.width, s.height) != (*w, *h) => item(
+            .find(|s| s.mappings.iter().any(|m| m.output == o.id));
+        let st = if env.windowed_outputs {
+            item(
+                "PRE-03",
+                Status::Ok,
+                "Display output present",
+                format!("{} (window, development mode)", o.name),
+                None,
+            )
+        } else {
+            match choose_display(&env.displays, &o.device_id, &o.name, n + 1) {
+                Some(d) if d.present => match (screen, d.resolution) {
+                    (Some(s), Some((w, h))) if (s.width, s.height) != (w, h) => item(
                         "PRE-03",
                         Status::Warning,
                         "Resolution differs",
@@ -188,18 +219,18 @@ pub fn run(doc: &Document, resolver: &dyn MediaResolver, env: &Environment) -> V
                         "PRE-03",
                         Status::Ok,
                         "Display output present",
-                        o.name.clone(),
+                        format!("{} → {}", o.name, d.name),
                         None,
                     ),
-                }
+                },
+                _ => item(
+                    "PRE-03",
+                    Status::Error,
+                    "Display output missing",
+                    o.name.clone(),
+                    Some("settings.displays"),
+                ),
             }
-            _ => item(
-                "PRE-03",
-                Status::Error,
-                "Display output missing",
-                o.name.clone(),
-                Some("settings.displays"),
-            ),
         };
         out.push(st);
     }
@@ -338,6 +369,82 @@ mod more_tests {
     use crate::testing::FakeResolver;
     use sd_model::entities::{FitMode, Output, OutputKind, PluginRef, Rect, ScreenMapping};
     use std::sync::Arc;
+
+    fn display_output(id: &str, device: &str, name: &str) -> Output {
+        Output {
+            id: sd_model::ids::OutputId::from_raw(id),
+            kind: OutputKind::Display,
+            device_id: device.into(),
+            name: name.into(),
+            latency_ms: 0.0,
+            enabled: true,
+            fallback_to_default: false,
+            extra: Default::default(),
+        }
+    }
+
+    fn shown(name: &str, w: u32, h: u32) -> DisplayInfo {
+        DisplayInfo {
+            name: name.into(),
+            present: true,
+            resolution: Some((w, h)),
+        }
+    }
+
+    fn pre03(d: &Document, env: &Environment) -> Vec<CheckItem> {
+        run(d, &FakeResolver::default(), env)
+            .into_iter()
+            .filter(|i| i.id == "PRE-03")
+            .collect()
+    }
+
+    #[test]
+    fn pre_03_matches_displays_like_output_windows() {
+        let mut d = Document::new_default("t", "2026-01-01T00:00:00Z", "0");
+        // Empty device id → position: the first display output goes to the second display.
+        Arc::make_mut(&mut d.outputs)
+            .outputs
+            .push(display_output("o1", "", "Проектор"));
+        let two = Environment {
+            displays: vec![shown("Built-in", 3024, 1964), shown("DELL", 1920, 1080)],
+            ..Default::default()
+        };
+        let items = pre03(&d, &two);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].status, Status::Ok, "{items:?}");
+        assert!(items[0].detail.contains("DELL"));
+        // Only the operator's display → really missing.
+        let one = Environment {
+            displays: vec![shown("Built-in", 3024, 1964)],
+            ..Default::default()
+        };
+        assert_eq!(pre03(&d, &one)[0].status, Status::Error);
+        // Windowed outputs (development) are always present.
+        let windowed = Environment {
+            windowed_outputs: true,
+            ..one.clone()
+        };
+        assert_eq!(pre03(&d, &windowed)[0].status, Status::Ok);
+        // device_id names a display → that one, whatever the position.
+        Arc::make_mut(&mut d.outputs).outputs[0].device_id = "Built-in".into();
+        assert!(pre03(&d, &one)[0].detail.contains("Built-in"));
+        // A device_id that is not connected falls back to name, then position.
+        Arc::make_mut(&mut d.outputs).outputs[0].device_id = "HDMI-gone".into();
+        assert_eq!(pre03(&d, &one)[0].status, Status::Error);
+        assert_eq!(pre03(&d, &two)[0].status, Status::Ok);
+        // Disabled outputs are not checked but still count for positions.
+        let mut off = display_output("o0", "", "Off");
+        off.enabled = false;
+        Arc::make_mut(&mut d.outputs).outputs.insert(0, off);
+        let items = pre03(&d, &two);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].status, Status::Error, "o1 is now display output 2");
+        assert_eq!(
+            choose_display(&two.displays, "", "DELL", 9).map(|d| d.name.as_str()),
+            Some("DELL"),
+            "matched by output name"
+        );
+    }
 
     #[test]
     fn pre_03_display_missing_or_wrong_resolution_and_pre_05_plugins() {

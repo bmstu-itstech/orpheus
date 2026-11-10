@@ -162,6 +162,8 @@ fn main() {
         "cpp/frameitem.cpp",
         "cpp/helpers.h",
         "cpp/helpers.cpp",
+        "cpp/timelinecanvas.h",
+        "cpp/timelinecanvas.cpp",
     ] {
         println!("cargo:rerun-if-changed={}", m(f).display());
     }
@@ -172,10 +174,16 @@ fn main() {
     }
     CxxQtBuilder::new_qml_module(module)
         .qt_module("Quick")
-        .files(["src/bridge/backend.rs", "src/bridge/native.rs"])
+        .files([
+            "src/bridge/backend.rs",
+            "src/bridge/native.rs",
+            "src/bridge/timeline.rs",
+        ])
         .cpp_file(m("cpp/frameitem.h"))
         .cpp_file(m("cpp/frameitem.cpp"))
         .cpp_file(m("cpp/helpers.cpp"))
+        .cpp_file(m("cpp/timelinecanvas.h"))
+        .cpp_file(m("cpp/timelinecanvas.cpp"))
         .include_dir(&manifest)
         .build();
 }

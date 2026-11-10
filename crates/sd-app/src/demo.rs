@@ -1,5 +1,5 @@
-//! `sd-cli demo <path>` — a ready-to-run demo show for first launch and manual testing
-//! (`cargo xtask run` with no arguments opens it).
+//! A ready-to-run demo show for first launch (UI-13: the wizard and the welcome screen offer
+//! it), `sd-cli demo <path>` and manual testing (`cargo xtask run` with no arguments opens it).
 //!
 //! Generated, not checked in: three sine-tone WAVs, an optional test video (only when `ffmpeg`
 //! is on PATH), a player playlist and a Cue List that exercises player / fade / audio / memo /

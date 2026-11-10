@@ -12,6 +12,10 @@ bool orpheus_install_translation(rust::Slice<const uint8_t> data);
 void orpheus_prepare_application();
 // Preferred UI languages of the OS, comma separated (QLocale::uiLanguages()).
 QString orpheus_system_languages();
+// Re-evaluates qsTr() bindings of the running QML engine (language switch without restart).
+void orpheus_retranslate();
+// CPU time (user + system) consumed by this process so far, in seconds; < 0 if unknown.
+double orpheus_process_cpu_seconds();
 // Loads the main QML document into a QQmlApplicationEngine and runs the event loop.
 // Returns 2 if the document failed to load (instead of idling without a window).
 int orpheus_exec(const QString& url);

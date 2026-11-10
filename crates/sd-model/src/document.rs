@@ -7,6 +7,7 @@ use std::sync::Arc;
 use crate::cue::Sequence;
 use crate::entities::*;
 use crate::ids::*;
+use crate::timeline::{Timeline, TimelineId};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Document {
@@ -17,6 +18,8 @@ pub struct Document {
     pub outputs: Arc<Outputs>,
     pub screens: Vec<Arc<Screen>>,
     pub sequences: Vec<Arc<Sequence>>,
+    /// TL-01: timelines, `timelines/<stem>.json`.
+    pub timelines: Vec<Arc<Timeline>>,
     pub mappings: Arc<Mappings>,
     /// PLG-15: per-project plugin settings, `plugins/<id>.json`.
     pub plugin_settings: BTreeMap<String, serde_json::Value>,
@@ -45,6 +48,7 @@ impl Document {
                 "Main",
                 crate::cue::SequenceKind::CueList,
             ))],
+            timelines: Vec::new(),
             mappings: Arc::new(Mappings::default()),
             plugin_settings: BTreeMap::new(),
         }
@@ -71,6 +75,20 @@ impl Document {
         self.sequences
             .iter()
             .find(|s| s.kind == crate::cue::SequenceKind::CueList)
+    }
+    /// Timeline by id, name or slug of the name.
+    pub fn timeline(&self, key: &str) -> Option<&Arc<Timeline>> {
+        self.timelines
+            .iter()
+            .find(|t| t.id.as_str() == key)
+            .or_else(|| {
+                self.timelines
+                    .iter()
+                    .find(|t| t.name == key || slug(&t.name) == key)
+            })
+    }
+    pub fn timeline_by_id(&self, id: &TimelineId) -> Option<&Arc<Timeline>> {
+        self.timelines.iter().find(|t| &t.id == id)
     }
     pub fn asset(&self, id: &AssetId) -> Option<&Asset> {
         self.library.get(id)

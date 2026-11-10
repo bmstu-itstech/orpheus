@@ -519,6 +519,7 @@ pub fn apply_edit(doc: &mut Document, cmd: &C) -> R {
             doc.plugin_settings.insert(id.clone(), value.clone());
             Ok(vec![DocChange::Plugins])
         }
+        C::TimelineEdit(e) => crate::timeline_edit::apply(doc, e),
         other => Err(CommandError::invalid(format!(
             "`{}` is not an edit command",
             other.kind()

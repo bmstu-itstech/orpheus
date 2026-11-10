@@ -1,0 +1,61 @@
+{
+  "id": "0194f3a0-4000-7000-8000-000000000001",
+  "name": "Main",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "background": "#000000",
+  "layers": [
+    {
+      "id": "0194f3a0-4000-7000-8000-000000000002",
+      "name": "Layer 1",
+      "blend": "normal",
+      "opacity": 1.0,
+      "transform": {
+        "x": 0.0,
+        "y": 0.0,
+        "scale_x": 1.0,
+        "scale_y": 1.0,
+        "rotation_deg": 0.0,
+        "anchor_x": 0.5,
+        "anchor_y": 0.5,
+        "fit": "fit"
+      }
+    },
+    {
+      "id": "0194f3a0-4000-7000-8000-000000000003",
+      "name": "Lower third",
+      "blend": "screen",
+      "opacity": 0.85,
+      "transform": {
+        "x": 0.0,
+        "y": 0.4,
+        "scale_x": 0.5,
+        "scale_y": 0.5,
+        "rotation_deg": 0.0,
+        "anchor_x": 0.5,
+        "anchor_y": 0.5,
+        "fit": "fill"
+      },
+      "independent": true
+    }
+  ],
+  "mappings": [
+    {
+      "output": "0194f3a0-6000-7000-8000-000000000001",
+      "src": {
+        "x": 0.0,
+        "y": 0.0,
+        "w": 1.0,
+        "h": 1.0
+      },
+      "dst": {
+        "x": 0.0,
+        "y": 0.0,
+        "w": 1.0,
+        "h": 1.0
+      },
+      "fit": "fit"
+    }
+  ]
+}

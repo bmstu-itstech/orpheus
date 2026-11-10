@@ -25,7 +25,10 @@ pub fn build(args: &[String]) -> Result<()> {
 
 /// Where `cargo xtask demo` / `run` put the generated demo show.
 fn demo_path() -> PathBuf {
-    workspace_root().join("target").join("demo").join("Demo.sdshow")
+    workspace_root()
+        .join("target")
+        .join("demo")
+        .join("Demo.sdshow")
 }
 
 /// `cargo xtask demo [--force]` — generate the demo show (via `sd-cli demo`).

@@ -1,0 +1,40 @@
+{
+  "mappings": [
+    {
+      "id": "m1",
+      "source": {
+        "kind": "key",
+        "key": "PageDown"
+      },
+      "context": "presenter",
+      "command": {
+        "kind": "doc.next",
+        "target": "presenter"
+      }
+    },
+    {
+      "id": "m2",
+      "source": {
+        "kind": "midi",
+        "type": "note_on",
+        "channel": 1,
+        "note": 60
+      },
+      "context": "global",
+      "command": {
+        "kind": "transport.go"
+      }
+    },
+    {
+      "id": "m3",
+      "source": {
+        "kind": "osc",
+        "address": "/sd/v1/transport/go"
+      },
+      "context": "global",
+      "command": {
+        "kind": "transport.go"
+      }
+    }
+  ]
+}

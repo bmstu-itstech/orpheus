@@ -89,6 +89,11 @@ pub enum Trigger {
         cue: CueId,
     },
     ShowStart,
+    /// TRG-01 (P1): the playhead of a timeline passes a marker.
+    TimelineMarker {
+        timeline: crate::timeline::TimelineId,
+        marker: crate::timeline::MarkerId,
+    },
     #[serde(untagged)]
     Unknown(serde_json::Value),
 }

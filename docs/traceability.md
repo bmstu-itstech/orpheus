@@ -32,6 +32,20 @@ grep -rnoE 'fn [a-z]{2,6}_[0-9]{2}_[a-z0-9_]*' crates xtask
 | ARC-14 | События + отдельный канал телеметрии | `sd-core::events`, `sd-core::telemetry` | — (план) | ⏳ нет теста |
 | CLK-02 | `TimeSource`: аудио-часы или монотонные | `sd-core::clock` | — (план) | ⏳ нет теста |
 
+## M6 — Timeline (TL-01…TL-07, TRG-01, S2)
+
+| ID | Требование (кратко) | Crate / модуль | Тест(ы) | Статус |
+|---|---|---|---|---|
+| TL-01 | Дорожки audio/media/document/control/automation + маркеры; хранение | `sd-model::timeline`, `sd-model::validate`, `sd-storage::project`, `sd-engine::timeline` | `tl_01_json_shape_round_trips_and_keeps_unknown_fields`, `tl_01_commands_parse_with_kind_tags`, `tl_01_validation_detects_overlaps_missing_assets_and_bad_markers`, `tl_01_timelines_are_stored_one_per_file_and_round_trip`, `tl_01_document_and_control_events_fire_once_and_are_chased_on_seek`, `dat_03_golden_projects_round_trip_byte_identical` (`concert.sdshow`) | ✅ |
+| TL-02 | Ключевые кадры linear / step / ease / bezier | `sd-model::timeline::evaluate`, `sd-engine::timeline` | `tl_02_linear_interpolation_and_holds_outside`, `tl_02_step_interpolation_holds_until_next_key`, `tl_02_ease_interpolation_is_symmetric_and_flat_at_ends`, `tl_02_bezier_interpolation_matches_css_curves`, `tl_02_interpolation_kind_belongs_to_the_segment_start`, `tl_02_automation_track_drives_bus_gain_along_the_curve` | ✅ |
+| TL-03 | Маркеры hold / jump / loop / stop | `sd-core::timeline_edit`, `sd-engine::timeline` | `tl_03_marker_rules`, `tl_03_hold_marker_waits_for_go_and_nothing_starts_behind_it`, `tl_03_jump_loop_region_and_stop_markers`, `tl_03_open_loop_vamps_until_go` | ✅ |
+| TL-04 | Snap, split, ripple, мультивыбор, копирование, масштаб, линейка | `sd-core::timeline_edit`, `sd-ui::timeline_view` | `tl_04_move_rejects_overlap_and_kind_mismatch_but_allows_swaps`, `tl_04_trim_moves_in_point_and_clamps_to_neighbours`, `tl_04_trim_end_respects_media_length`, `tl_04_split_keeps_media_continuous_and_envelope_shape`, `tl_04_ripple_delete_closes_gaps_on_the_same_track_only`, `tl_04_ripple_insert_shifts_clips_keys_and_markers`, `tl_04_snap_to_edges_markers_and_grid`, `tl_04_edits_are_undoable_through_the_core`, `tl_04_time_formats`, `tl_04_ruler_ticks_adapt_to_zoom`, `tl_04_hit_test_edges_bodies_markers_keys`, `tl_04_drag_move_snaps_and_produces_one_command_for_the_selection`, `tl_04_trim_marquee_marker_and_keyframe_gestures`, `tl_04_split_copy_paste_and_delete`, `tl_04_info_json_lists_tracks_and_selection` | ✅ (UI вручную — macOS) |
+| TL-05 | play/pause/seek/loop от MasterClock, синхронизация | `sd-engine::timeline` | `tl_05_audio_clips_are_scheduled_ahead_on_the_master_clock`, `tl_05_pause_resume_and_seek_keep_positions`, `tl_05_media_clips_follow_the_playhead_within_one_frame`, `tl_05_loop_plays_the_whole_timeline_again`, `tl_05_global_pause_and_panic_include_timelines`, `tl_05_telemetry_publishes_the_playhead` | ✅ (на фейках; с реальными устройствами — не измерено) |
+| TL-06 | Вложенный Timeline как cue | `sd-engine::timeline`, `sd-ui::timeline_view` | `tl_06_timeline_cue_runs_until_the_timeline_ends_then_auto_follows`, `tl_06_add_to_cue_list_creates_a_timeline_cue` | ✅ Cue List; Board — M8 |
+| TL-07 | 100 дорожек × 1000 клипов без лагов | `sd-model::Track::range`, `sd-ui::timeline_view::draw_list`, `cpp/timelinecanvas.*` | `tl_07_visible_range_is_exact`, `tl_07_visible_range_matches_linear_scan`, `tl_07_draw_list_is_bounded_by_the_viewport_for_100x1000`, `tl_07_draw_list_build_time_for_100x1000`; замер в приложении — ADR 0008 (62–63 перерисовки/с, paint ≤ 4 мс) | ✅ macOS |
+| TRG-01 (P1) | Триггер «по маркеру таймлайна» | `sd-model::cue::Trigger::TimelineMarker`, `sd-engine::timeline` | `trg_01_timeline_marker_triggers_a_cue` | ✅ |
+| S2 | Концерт по таймлайну одной кнопкой | `sd-engine` | `s2_concert_timeline_runs_unattended_from_one_go` | ✅ (фейки) |
+
 ## Не покрыто (P0, вне M0/M1)
 
 Все остальные P0-требования (AUD, VID, DOC, CUE, RUN, CTL, PLG, NFR-01…NFR-07 и др.)
@@ -77,7 +91,7 @@ DOCS-01/02) проверяются наличием артефактов и CI, 
 | AUD-40 | sd-audio | `aud_40_65_bus_mute_solo_gain_and_test_signal`, `aud_40_db_conversions`, `aud_40_solo_mutes_siblings_but_not_path` |
 | AUD-41 | sd-audio | `aud_41_master_limiter_keeps_peaks_below_ceiling`, `aud_41_peaks_never_exceed_ceiling_and_clamp_rarely_engages` |
 | AUD-50 | sd-audio | `aud_50_peaks_are_cancellable`, `aud_50_peaks_roundtrip_and_reject_garbage` |
-| AUD-52 | sd-audio | `aud_52_meter_ballistics`, `aud_52_meters_are_published_to_telemetry` |
+| AUD-52 | sd-audio, sd-ui, sd-app | `aud_52_meter_ballistics`, `aud_52_meters_are_published_to_telemetry`, `aud_52_fader_round_trip_and_monotonic`, `aud_52_mixer_gestures_persist_as_bus_update`, `aud_52_mixer_levels_persist_in_the_project_with_undo` |
 | AUD-55 | sd-audio | `aud_55_tap_take_resets` |
 | AUD-62 | sd-audio | `aud_62_unplug_goes_silent_then_reconnects` |
 | AUD-63 | sd-audio | `aud_63_delay_line_delays_by_exact_frames` |
@@ -116,7 +130,7 @@ DOCS-01/02) проверяются наличием артефактов и CI, 
 | DAT-07 | sd-storage | `dat_07_autosave_every_interval_only_when_dirty_and_changed`, `dat_07_journal_lines_are_commands`, `dat_07_recover_from_autosave_when_journal_is_missing`, `dat_07_save_truncates_journal_and_stale_journal_is_ignored` |
 | DAT-08 | sd-storage | `dat_08_collect_copies_media_and_plugins_with_relative_paths` |
 | DAT-09 | sd-storage | `dat_09_key_depends_on_content_and_handler_version`, `dat_09_lru_eviction_keeps_recently_used`, `dat_09_put_get_clear` |
-| DAT-10 | sd-storage | `dat_10_2_layout_matches_spec`, `dat_10_broken_file_reports_error_with_hint_and_defaults`, `dat_10_default_path_is_settings_toml`, `dat_10_missing_file_gives_defaults`, `dat_10_round_trip_partial_and_unknown_keys` |
+| DAT-10 | sd-storage | `dat_10_2_layout_matches_spec`, `dat_10_broken_file_reports_error_with_hint_and_defaults`, `dat_10_default_path_is_settings_toml`, `dat_10_missing_file_gives_defaults`, `dat_10_round_trip_partial_and_unknown_keys`, `dat_10_recent_projects_and_first_run_flag` |
 | DAT-11 | sd-storage | `dat_11_force_breaks_stale_lock`, `dat_11_second_lock_fails_with_owner_and_drop_releases` |
 | DOC-02 | sd-docs | `doc_02_override_is_the_only_candidate_and_missing_is_typed`, `doc_02_version_parsing` |
 | DOC-03 | sd-docs | `doc_03_libreoffice_not_found_hint_mentions_install_and_pdf_alternative`, `doc_03_missing_libreoffice_fails_with_hint` |
@@ -154,6 +168,7 @@ DOCS-01/02) проверяются наличием артефактов и CI, 
 | PLG-22 | sd-plugin-api | `plg_22_all_components_parse_and_validate` |
 | PLG-23 | sd-app, sd-engine, sd-plugin-host | `plg_23_cue_start_finishes_and_stop_is_routed`, `plg_23_plugin_cue_runs_and_finishes_auto_follow_continues`, `plg_23_project_local_lua_plugin_cue_runs`, `plg_23_running_cue_finishes_via_timer_and_stop_is_routed` |
 | PRE-01 | sd-engine | `pre_01_04_10_checklist` |
+| PRE-03 | sd-engine | `pre_03_matches_displays_like_output_windows`, `pre_03_display_missing_or_wrong_resolution_and_pre_05_plugins` |
 | RT-01 | sd-audio | `rt_01_callback_does_not_allocate_with_many_voices_and_fades` |
 | RT-02 | sd-audio | `rt_02_ramp_reaches_target_exactly_and_is_smooth` |
 | RT-05 | sd-audio | `rt_05_panic_in_callback_mutes_alerts_and_recovers` |
@@ -163,6 +178,10 @@ DOCS-01/02) проверяются наличием артефактов и CI, 
 | RUN-06 | sd-engine | `run_06_chase_restores_layers_pages_and_players` |
 | RUN-08 | sd-engine | `run_08_show_log_records_source` |
 | SAFE-01 | sd-core | `safe_01_edits_blocked_in_show_runtime_allowed_list_works` |
+| SAFE-03 | sd-ui | `safe_03_cpu_share_of_all_cores` (CPU в строке состояния; GPU — нет) |
+| UI-07 | sd-ui | `nfr_11_language_choice`, `ui_07_message_catalogue_is_well_formed` (смена языка без перезапуска — ручная проверка) |
+| UI-12 | sd-ui | `ui_12_core_messages_are_translated` |
+| UI-13 | sd-app | `ui_13_new_project_and_demo_and_check`, `ui_13_projects_from_the_shell_open_in_the_runtime` (экраны мастера — скриншоты) |
 | SEC-01 | sd-docs | `sec_01_child_is_killed_on_timeout_and_cancel`, `sec_01_garbage_and_missing_parts_are_typed_errors` |
 | TRG-04 | sd-io-control | `trg_04_learn_slot_one_shot` |
 | VID-03 | sd-video | `vid_03_04_one_screen_to_many_outputs_skips_missing`, `vid_03_missing_output_stops_receiving_frames_and_reports` |
@@ -185,4 +204,4 @@ DOCS-01/02) проверяются наличием артефактов и CI, 
 
 Часть покрыта косвенно (сценарные тесты, CI-конфигурация, документы), часть относится к UI (в работе) или ручной проверке на 3 ОС:
 
-ARC-01, ARC-02, ARC-13, ARC-14, AUD-06, AUD-10, AUD-11, AUD-12, AUD-13, AUD-21, AUD-30, AUD-33, AUD-60, AUD-61, BLD-01, BLD-02, BLD-03, BLD-04, BLD-10, BLD-11, CLK-03, CLK-04, CTL-41, CUE-06, CUE-07, CUE-11, CUE-13, CUE-14, DOC-01, DOC-07, DOC-13, DOC-20, DOC-23, DOC-24, DOC-31, DOC-34, DOC-40, DOCS-01, DOCS-02, DOCS-05, GL-01, NFR-05, NFR-09, NFR-10, OBS-01, OBS-02, OBS-03, PLG-03, PLG-30, PRE-02, PRE-03, PRE-04, PRE-05, PRE-10, QA-01, QA-02, QA-03, REP-01, REP-02, REP-03, RT-03, RT-04, RT-06, RUN-02, SAFE-02, SAFE-03, SEC-02, SEC-03, SEC-04, TRG-01, TRG-02, UI-01, UI-02, UI-03, UI-04, UI-06, UI-07, UI-10, UI-11, UI-12, UI-13, UI-15, UI-16, VID-01, VID-02, VID-09, VID-11, VID-20, VID-33, VID-40
+ARC-01, ARC-02, ARC-13, ARC-14, AUD-06, AUD-10, AUD-11, AUD-12, AUD-13, AUD-21, AUD-30, AUD-33, AUD-60, AUD-61, BLD-01, BLD-02, BLD-03, BLD-04, BLD-10, BLD-11, CLK-03, CLK-04, CTL-41, CUE-06, CUE-07, CUE-11, CUE-13, CUE-14, DOC-01, DOC-07, DOC-13, DOC-20, DOC-23, DOC-24, DOC-31, DOC-34, DOC-40, DOCS-01, DOCS-02, DOCS-05, GL-01, NFR-05, NFR-09, NFR-10, OBS-01, OBS-02, OBS-03, PLG-03, PLG-30, PRE-02, PRE-04, PRE-05, PRE-10, QA-01, QA-02, QA-03, REP-01, REP-02, REP-03, RT-03, RT-04, RT-06, RUN-02, SAFE-02, SEC-02, SEC-03, SEC-04, TRG-01, TRG-02, UI-01, UI-02, UI-03, UI-04, UI-06, UI-10, UI-11, UI-15, UI-16, VID-01, VID-02, VID-09, VID-11, VID-20, VID-33, VID-40

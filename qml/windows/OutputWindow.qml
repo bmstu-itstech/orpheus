@@ -3,7 +3,9 @@ import QtQuick.Window
 import org.orpheus.ui
 
 // One Output (VID-02/03): a frameless, always-on-top window covering the chosen monitor
-// (matched by name stored in Output.device_id, else by position: display output N → screen N).
+// (the screen named by Output.device_id, else the screen named like the output, else by
+// position: display output N → screen N). The pre-show check (PRE-03) mirrors this rule in
+// sd_engine::preshow::choose_display — keep them in sync.
 // No native fullscreen (macOS Spaces). Presence and pixel size are reported to the video
 // engine; a missing monitor reports `missing` and the show goes on (§8.7).
 Window {
@@ -20,6 +22,8 @@ Window {
         const list = ow.screens
         for (let i = 0; i < list.length; ++i)
             if (ow.deviceId !== "" && list[i].name === ow.deviceId) return list[i]
+        for (let j = 0; j < list.length; ++j)
+            if (ow.outputName !== "" && list[j].name === ow.outputName) return list[j]
         return ow.displayIndex < list.length ? list[ow.displayIndex] : null
     }
     readonly property bool present: active && (windowed || target !== null)

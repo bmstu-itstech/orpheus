@@ -26,6 +26,7 @@ Sheet {
             ["⌘/Ctrl+Z", qsTr("Undo")],
             ["⌘/Ctrl+Shift+Z", qsTr("Redo")],
             ["Delete", qsTr("Delete the selected cue")],
+            ["⌘/Ctrl+K", qsTr("Command palette")],
             ["F1, ⌘/Ctrl+/", qsTr("This help")]
         ] }
     ]

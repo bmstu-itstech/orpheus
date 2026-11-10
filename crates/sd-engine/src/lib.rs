@@ -7,6 +7,7 @@
 //!   run modes, global pause, panic, chase, arming;
 //! * [`player::PlayerController`] — AIMP-like playlist/queue logic;
 //! * [`preshow`] — pre-show checklist (§14.8);
+//! * [`timeline`] — timeline playback on the master clock (TL-03/05/06, TRG-01);
 //! * [`testing`] — fake engines with virtual time for integration tests (§19.1).
 
 pub mod chase;
@@ -17,6 +18,7 @@ pub mod preshow;
 pub mod runner;
 pub mod shuffle;
 pub mod testing;
+pub mod timeline;
 
 use std::path::PathBuf;
 

@@ -54,3 +54,12 @@
 ```sh
 cargo test -p sd-model
 ```
+
+## Timeline (M6, ADR 0008)
+
+Модуль `timeline`: `Timeline`, `Track`/`TrackKind`, `Clip`, `Keyframe`/`Interp`, `Marker`/
+`MarkerAction`, `AutomationTarget`, ID `TimelineId`/`TrackId`/`ClipId`/`MarkerId`, команды
+`TimelineEdit` и `TimelineRuntime` (в `CommandPayload` как `TimelineEdit(..)`/`TimelineRuntime(..)`,
+JSON-вид `{"kind": "timeline.…"}`), чистые запросы `evaluate` (TL-02) и `Track::range` (TL-07).
+`Document::timelines`, `Document::timeline(key)`; `DocChange::Timeline/Timelines`;
+`Trigger::TimelineMarker` (TRG-01). Инвариант: клипы дорожки отсортированы и не пересекаются.

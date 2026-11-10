@@ -13,6 +13,7 @@ pub mod error;
 pub mod event;
 pub mod ids;
 pub mod time;
+pub mod timeline;
 pub mod validate;
 
 pub use command::{Command, CommandClass, CommandPayload, CommandSource, CueRef};
@@ -22,6 +23,7 @@ pub use error::{CommandError, ErrorCode};
 pub use event::{Alert, AlertLevel, DocChange, Event, RuntimeEvent};
 pub use ids::Id;
 pub use time::TimeUs;
+pub use timeline::Timeline;
 
 /// Current project schema version (DAT-03). Bump only together with a migration in
 /// `sd-storage` and new golden files in `tests/golden/v{N}/`.

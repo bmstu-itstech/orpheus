@@ -12,7 +12,9 @@ use sd_model::CommandPayload;
 use sd_model::entities::{Asset, AssetKind, MappingContext, Probe};
 use sd_model::ids::AssetId;
 use sd_storage::{AppSettings, MediaRoots};
-use sd_ui::{CheckRow, DisplayFact, DocSummary, PluginRow, RecoveryInfo, UiServices, UiSettings};
+use sd_ui::{
+    ActionRow, CheckRow, DisplayFact, DocSummary, PluginRow, RecoveryInfo, UiServices, UiSettings,
+};
 
 use crate::AppRuntime;
 use crate::resolver::ProjectResolver;
@@ -23,6 +25,7 @@ pub struct AppServices {
     core: sd_core::CoreHandle,
     root: PathBuf,
     plugins: Option<Arc<sd_plugin_host::PluginHost>>,
+    registries: Arc<sd_core::registry::Registries>,
     warnings: Vec<String>,
     audio_ok: bool,
     /// Second document engine for Presenter View pages (shares the project cache).
@@ -55,6 +58,7 @@ impl AppServices {
             core: rt.core.clone(),
             root: rt.root.clone(),
             plugins: rt.plugins.clone(),
+            registries: Arc::clone(&rt.registries),
             audio_ok: !rt
                 .warnings
                 .iter()
@@ -73,14 +77,8 @@ impl AppServices {
         self.rt.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
-    fn settings_path() -> Option<PathBuf> {
-        AppSettings::default_path()
-    }
-
     fn load_settings() -> AppSettings {
-        Self::settings_path()
-            .map(|p| AppSettings::load_or_default(&p).0)
-            .unwrap_or_default()
+        crate::shell::load_settings()
     }
 
     fn resolver(&self) -> ProjectResolver {
@@ -217,7 +215,7 @@ impl UiServices for AppServices {
             .map_err(|e| format!("{e:#}"))
     }
 
-    fn preshow(&self, displays: &[DisplayFact]) -> Vec<CheckRow> {
+    fn preshow(&self, displays: &[DisplayFact], windowed_outputs: bool) -> Vec<CheckRow> {
         let doc = self.core.snapshot();
         let settings = Self::load_settings();
         let profile = self.root.join(".cache").join("lo-profile");
@@ -242,6 +240,7 @@ impl UiServices for AppServices {
                     resolution: Some((d.width, d.height)),
                 })
                 .collect(),
+            windowed_outputs,
             libreoffice,
             converted_pptx: Vec::new(),
             plugins: self
@@ -319,33 +318,11 @@ impl UiServices for AppServices {
     }
 
     fn settings(&self) -> UiSettings {
-        let s = Self::load_settings();
-        UiSettings {
-            language: s.language,
-            audio_device: s.audio.device.unwrap_or_default(),
-            sample_rate: s.audio.sample_rate,
-            buffer_size: s.audio.buffer_size,
-            libreoffice_path: s
-                .libreoffice_path
-                .map(|p| p.display().to_string())
-                .unwrap_or_default(),
-        }
+        crate::shell::ui_settings(&Self::load_settings())
     }
 
     fn set_settings(&self, ui: UiSettings) -> Result<(), String> {
-        let path = Self::settings_path().ok_or("no settings folder on this system")?;
-        let mut s = Self::load_settings();
-        s.language = ui.language;
-        s.audio.device = Some(ui.audio_device).filter(|d| !d.is_empty());
-        if ui.sample_rate > 0 {
-            s.audio.sample_rate = ui.sample_rate;
-        }
-        if ui.buffer_size > 0 {
-            s.audio.buffer_size = ui.buffer_size;
-        }
-        s.libreoffice_path =
-            Some(PathBuf::from(ui.libreoffice_path)).filter(|p| !p.as_os_str().is_empty());
-        s.save(&path).map_err(|e| e.to_string())
+        crate::shell::store_ui_settings(ui)
     }
 
     fn resolve_key(
@@ -385,5 +362,17 @@ impl UiServices for AppServices {
         let mut guard = self.rt.lock().unwrap_or_else(|e| e.into_inner());
         let rt = guard.as_mut().ok_or("the project is closed")?;
         rt.recover_now().map(|_| ()).map_err(|e| format!("{e:#}"))
+    }
+
+    fn actions(&self) -> Vec<ActionRow> {
+        self.registries
+            .actions
+            .entries()
+            .into_iter()
+            .map(|(id, _, info)| ActionRow {
+                id,
+                title: info.title.clone(),
+            })
+            .collect()
     }
 }

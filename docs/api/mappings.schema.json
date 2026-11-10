@@ -88,6 +88,80 @@
         "output"
       ]
     },
+    "AutomationTarget": {
+      "description": "Parameter driven by an automation track.",
+      "oneOf": [
+        {
+          "description": "Bus gain in dB.",
+          "type": "object",
+          "properties": {
+            "bus": {
+              "type": "string"
+            },
+            "param": {
+              "type": "string",
+              "const": "bus_gain"
+            }
+          },
+          "required": [
+            "param",
+            "bus"
+          ]
+        },
+        {
+          "description": "Layer opacity 0..1.",
+          "type": "object",
+          "properties": {
+            "layer": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "param": {
+              "type": "string",
+              "const": "layer_opacity"
+            },
+            "screen": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "param",
+            "layer"
+          ]
+        },
+        {
+          "description": "Volume of the video on a layer, dB.",
+          "type": "object",
+          "properties": {
+            "layer": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "param": {
+              "type": "string",
+              "const": "layer_volume"
+            },
+            "screen": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "param",
+            "layer"
+          ]
+        }
+      ]
+    },
     "BlendMode": {
       "type": "string",
       "enum": [
@@ -165,9 +239,129 @@
         "name"
       ]
     },
+    "Clip": {
+      "description": "One clip. Which fields matter depends on the track kind; the rest stay at defaults and are\nnot written.",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "description": "Audio / media / document (open).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "curve": {
+          "$ref": "#/$defs/Curve"
+        },
+        "duration_us": {
+          "description": "Length on the timeline (cosmetic for event clips).",
+          "$ref": "#/$defs/TimeUs",
+          "default": 0
+        },
+        "envelope": {
+          "description": "Audio volume envelope: dB offsets, times relative to the clip start (TL-01).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Keyframe"
+          }
+        },
+        "fade_in_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "fade_out_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "gain_db": {
+          "description": "Audio gain / video volume, dB.",
+          "type": "number",
+          "format": "float"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "messages": {
+          "description": "Control: outgoing messages (same shape as the `control` cue's `messages`).",
+          "type": "array",
+          "items": true
+        },
+        "name": {
+          "type": "string"
+        },
+        "offset_us": {
+          "description": "Audio / media: in-point inside the file.",
+          "$ref": "#/$defs/TimeUs"
+        },
+        "page": {
+          "description": "Document: page to show (1-based). With `asset` = open the document at that page.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "transition_us": {
+          "description": "Media: dissolve-in duration (0 = cut).",
+          "$ref": "#/$defs/TimeUs"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "start_us"
+      ]
+    },
+    "ClipMove": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "$ref": "#/$defs/Id"
+        },
+        "start_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "track": {
+          "description": "Destination track (same kind as the source track).",
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "clip",
+        "track",
+        "start_us"
+      ]
+    },
+    "ClipPlacement": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "$ref": "#/$defs/Clip"
+        },
+        "track": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "track",
+        "clip"
+      ]
+    },
     "CommandPayload": {
       "description": "All commands. Field names are part of the public API (OSC, HTTP, plugins) — changes need a\nnew `api_version` major (PLG-20).",
-      "oneOf": [
+      "anyOf": [
         {
           "type": "object",
           "properties": {
@@ -1872,6 +2066,12 @@
             "kind",
             "name"
           ]
+        },
+        {
+          "$ref": "#/$defs/TimelineEdit"
+        },
+        {
+          "$ref": "#/$defs/TimelineRuntime"
         }
       ]
     },
@@ -2113,6 +2313,14 @@
         "log"
       ]
     },
+    "Edge": {
+      "description": "Which edge of a clip `timeline.clip.trim` moves.",
+      "type": "string",
+      "enum": [
+        "start",
+        "end"
+      ]
+    },
     "EndAction": {
       "description": "AUD-22: what happens when the end of a playlist is reached.",
       "oneOf": [
@@ -2181,6 +2389,83 @@
     },
     "Id": {
       "type": "string"
+    },
+    "Interp": {
+      "description": "Interpolation from a keyframe to the next one (TL-02).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "linear"
+          ]
+        },
+        {
+          "description": "Hold the value until the next keyframe.",
+          "type": "string",
+          "const": "step"
+        },
+        {
+          "description": "Smooth ease-in-out (cubic smoothstep).",
+          "type": "string",
+          "const": "ease"
+        },
+        {
+          "description": "CSS-style cubic Bézier through (0,0), (x1,y1), (x2,y2), (1,1) in segment space;\n`x1`, `x2` ∈ [0, 1].",
+          "type": "object",
+          "properties": {
+            "bezier": {
+              "type": "object",
+              "properties": {
+                "x1": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "x2": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "y1": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "y2": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "x1",
+                "y1",
+                "x2",
+                "y2"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "bezier"
+          ]
+        }
+      ]
+    },
+    "Keyframe": {
+      "type": "object",
+      "properties": {
+        "interp": {
+          "$ref": "#/$defs/Interp"
+        },
+        "t_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "value": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "t_us",
+        "value"
+      ]
     },
     "Layer": {
       "type": "object",
@@ -2293,6 +2578,122 @@
       "required": [
         "name",
         "at_us"
+      ]
+    },
+    "Marker2": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/MarkerAction"
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "t_us": {
+          "$ref": "#/$defs/TimeUs"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "t_us"
+      ]
+    },
+    "MarkerAction": {
+      "description": "What happens when the playhead reaches a marker (TL-03).",
+      "oneOf": [
+        {
+          "description": "A named position only (snap target, trigger source).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Pause here and wait for GO (semi-automatic shows).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "hold"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Continue playing from another marker.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "jump"
+            },
+            "to": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "to"
+          ]
+        },
+        {
+          "description": "Region `[marker, end_us)` repeats `times` times (`None` = until GO releases it).",
+          "type": "object",
+          "properties": {
+            "end_us": {
+              "$ref": "#/$defs/TimeUs"
+            },
+            "kind": {
+              "type": "string",
+              "const": "loop"
+            },
+            "times": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "default": null,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "end_us"
+          ]
+        },
+        {
+          "description": "Stop the timeline here.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stop"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
       ]
     },
     "MediaRef": {
@@ -2958,6 +3359,598 @@
       "type": "integer",
       "format": "int64"
     },
+    "Timeline": {
+      "description": "A multitrack timeline (TL-01). Stored as `timelines/<stem>.json`.",
+      "type": "object",
+      "properties": {
+        "duration_us": {
+          "description": "Explicit length; `None` = end of the last clip / marker / keyframe.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fps": {
+          "description": "Frame rate of the ruler and of the frame grid (TL-04).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 30,
+          "minimum": 0
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "looping": {
+          "description": "Jump back to 0 at the end instead of stopping (TL-05 loop).",
+          "type": "boolean"
+        },
+        "markers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Marker2"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "tracks": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Track"
+          }
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "TimelineEdit": {
+      "description": "Edit commands on timelines (undoable, ARC-11). Part of [`crate::CommandPayload`].",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.add"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Timeline"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.remove"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.update"
+            },
+            "settings": {
+              "$ref": "#/$defs/TimelineSettings"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "settings"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "index": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "default": null,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.track.add"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            },
+            "track": {
+              "$ref": "#/$defs/Track"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "track"
+          ]
+        },
+        {
+          "description": "Replaces the track's settings; its clips and keyframes are kept.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.track.update"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            },
+            "track": {
+              "$ref": "#/$defs/Track"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "track"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.track.remove"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "index": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.track.move"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "id",
+            "index"
+          ]
+        },
+        {
+          "description": "Add clips (paste, drop from the library). Fails if any clip would overlap.",
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ClipPlacement"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.clips.add"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "items"
+          ]
+        },
+        {
+          "description": "Replace a clip's fields (inspector). Position changes must not overlap.",
+          "type": "object",
+          "properties": {
+            "clip": {
+              "$ref": "#/$defs/Clip"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.clip.update"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "clip"
+          ]
+        },
+        {
+          "description": "Move several clips at once (multi-selection drag = one undo step).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.clips.move"
+            },
+            "moves": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ClipMove"
+              }
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "moves"
+          ]
+        },
+        {
+          "description": "Move one edge; trimming the start also moves the in-point (`offset_us`).",
+          "type": "object",
+          "properties": {
+            "clip": {
+              "$ref": "#/$defs/Id"
+            },
+            "edge": {
+              "$ref": "#/$defs/Edge"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.clip.trim"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            },
+            "to_us": {
+              "$ref": "#/$defs/TimeUs"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "clip",
+            "edge",
+            "to_us"
+          ]
+        },
+        {
+          "description": "Split at `at_us`; the right part gets `new_id` (chosen by the caller so that journal\nreplay is deterministic).",
+          "type": "object",
+          "properties": {
+            "at_us": {
+              "$ref": "#/$defs/TimeUs"
+            },
+            "clip": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.clip.split"
+            },
+            "new_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "clip",
+            "at_us",
+            "new_id"
+          ]
+        },
+        {
+          "description": "Delete clips; `ripple` closes the gaps on their tracks.",
+          "type": "object",
+          "properties": {
+            "ids": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Id"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.clips.remove"
+            },
+            "ripple": {
+              "type": "boolean",
+              "default": false
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "ids"
+          ]
+        },
+        {
+          "description": "Ripple insert: shift everything at/after `at_us` (all tracks, markers, keyframes).",
+          "type": "object",
+          "properties": {
+            "at_us": {
+              "$ref": "#/$defs/TimeUs"
+            },
+            "duration_us": {
+              "$ref": "#/$defs/TimeUs"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.time.insert"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "at_us",
+            "duration_us"
+          ]
+        },
+        {
+          "description": "Replace the keyframes of an automation track.",
+          "type": "object",
+          "properties": {
+            "keyframes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Keyframe"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.keyframes.set"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            },
+            "track": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "track",
+            "keyframes"
+          ]
+        },
+        {
+          "description": "Add or replace a marker (by id).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.marker.set"
+            },
+            "marker": {
+              "$ref": "#/$defs/Marker2"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "marker"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.marker.remove"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "id"
+          ]
+        }
+      ]
+    },
+    "TimelineRuntime": {
+      "description": "Runtime commands driving timeline playback (TL-05). `timeline` = id or name.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "from_us": {
+              "description": "Start position; `None` = resume where paused / from 0.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TimeUs"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.play"
+            },
+            "timeline": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.pause"
+            },
+            "timeline": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.stop"
+            },
+            "timeline": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.seek"
+            },
+            "position_us": {
+              "$ref": "#/$defs/TimeUs"
+            },
+            "timeline": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "position_us"
+          ]
+        },
+        {
+          "description": "Release a `hold` marker (or an open-ended loop region) — what GO does in semi-auto.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.continue"
+            },
+            "timeline": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "TimelineSettings": {
+      "description": "Settings replaced by `timeline.update`.",
+      "type": "object",
+      "properties": {
+        "duration_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "fps": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 30,
+          "minimum": 0
+        },
+        "looping": {
+          "type": "boolean",
+          "default": false
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
     "Timing": {
       "type": "object",
       "properties": {
@@ -2981,6 +3974,110 @@
           "default": 0
         }
       }
+    },
+    "Track": {
+      "type": "object",
+      "properties": {
+        "bus": {
+          "description": "Audio: bus id or name (default `Music`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Clip"
+          }
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "keyframes": {
+          "description": "Automation keyframes (sorted by time).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Keyframe"
+          }
+        },
+        "kind": {
+          "$ref": "#/$defs/TrackKind"
+        },
+        "layer": {
+          "description": "Media / document: 1-based layer number (default 1).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "locked": {
+          "description": "Edits of the track's content are rejected.",
+          "type": "boolean"
+        },
+        "mute": {
+          "description": "Skipped during playback.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "screen": {
+          "description": "Media / document: screen id or name (default: first screen).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "description": "Automation: the driven parameter.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AutomationTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "kind"
+      ]
+    },
+    "TrackKind": {
+      "oneOf": [
+        {
+          "description": "Audio clips on a bus (waveform, fade handles, volume envelope).",
+          "type": "string",
+          "const": "audio"
+        },
+        {
+          "description": "Video / image clips on a screen layer.",
+          "type": "string",
+          "const": "media"
+        },
+        {
+          "description": "Instant events \"open document / go to slide N\" on a screen layer.",
+          "type": "string",
+          "const": "document"
+        },
+        {
+          "description": "Instant events sending OSC / MIDI / HTTP.",
+          "type": "string",
+          "const": "control"
+        },
+        {
+          "description": "Keyframes of one parameter.",
+          "type": "string",
+          "const": "automation"
+        }
+      ]
     },
     "Transform": {
       "type": "object",
@@ -3177,6 +4274,27 @@
           },
           "required": [
             "kind"
+          ]
+        },
+        {
+          "description": "TRG-01 (P1): the playhead of a timeline passes a marker.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline_marker"
+            },
+            "marker": {
+              "$ref": "#/$defs/Id"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "marker"
           ]
         },
         true

@@ -40,9 +40,53 @@ QString orpheus_system_languages()
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
 
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <sys/resource.h>
+#endif
+
+// The engine of the running phase (orpheus_exec); used to re-translate on language change.
+static QQmlApplicationEngine* current_engine = nullptr;
+
+void orpheus_retranslate()
+{
+    if (current_engine != nullptr) {
+        current_engine->retranslate();
+    }
+}
+
+double orpheus_process_cpu_seconds()
+{
+#if defined(_WIN32)
+    FILETIME created, exited, kernel, user;
+    if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
+        return -1.0;
+    }
+    auto secs = [](const FILETIME& t) {
+        ULARGE_INTEGER v;
+        v.LowPart = t.dwLowDateTime;
+        v.HighPart = t.dwHighDateTime;
+        return double(v.QuadPart) / 1e7; // 100 ns units
+    };
+    return secs(kernel) + secs(user);
+#else
+    struct rusage u {};
+    if (getrusage(RUSAGE_SELF, &u) != 0) {
+        return -1.0;
+    }
+    return double(u.ru_utime.tv_sec) + double(u.ru_utime.tv_usec) / 1e6
+         + double(u.ru_stime.tv_sec) + double(u.ru_stime.tv_usec) / 1e6;
+#endif
+}
+
 int orpheus_exec(const QString& url)
 {
     QQmlApplicationEngine engine;
+    current_engine = &engine;
+    struct Reset {
+        ~Reset() { current_engine = nullptr; }
+    } reset;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed,
                      QCoreApplication::instance(), []() { QCoreApplication::exit(2); },
                      Qt::QueuedConnection);

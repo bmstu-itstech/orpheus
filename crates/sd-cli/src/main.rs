@@ -2,8 +2,6 @@
 //!
 //! Exit codes: 0 = ok, 1 = validation errors found, 2 = could not run (I/O, bad project, …).
 
-mod demo;
-
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -120,7 +118,7 @@ fn cmd_demo(path: &Path, force: bool) -> Result<ExitCode> {
     if force && root.exists() {
         std::fs::remove_dir_all(&root).with_context(|| format!("removing {}", root.display()))?;
     }
-    let video = demo::create_demo(&root, "Демо-собрание")?;
+    let video = sd_app::demo::create_demo(&root, "Демо-собрание")?;
     println!("created demo {}", root.display());
     if !video {
         println!("note: ffmpeg not found — the demo has no video cue");

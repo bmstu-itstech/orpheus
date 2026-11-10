@@ -312,6 +312,34 @@
         {
           "type": "object",
           "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "scope": {
+              "type": "string",
+              "const": "timeline"
+            }
+          },
+          "required": [
+            "scope",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string",
+              "const": "timelines"
+            }
+          },
+          "required": [
+            "scope"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "scope": {
               "type": "string",
               "const": "mappings"

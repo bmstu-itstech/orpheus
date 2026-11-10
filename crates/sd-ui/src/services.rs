@@ -3,7 +3,7 @@
 //! [`crate::UiContext`]. Every method may block (file I/O, probing, rendering): the UI calls
 //! them only from background threads, never from the Qt thread (UI-01).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -75,6 +75,54 @@ pub struct RecoveryInfo {
     pub message: String,
 }
 
+/// A named action from the `ActionRegistry` (command palette, §17.3).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActionRow {
+    pub id: String,
+    pub title: String,
+}
+
+/// A recently opened project (File → Open recent, welcome screen).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecentProject {
+    pub path: String,
+    pub name: String,
+    /// The folder still looks like a project.
+    pub exists: bool,
+}
+
+/// What the first-run wizard reports about LibreOffice (UI-13, DOC-02).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LibreOfficeInfo {
+    pub found: bool,
+    /// Version line, or why it was not found.
+    pub detail: String,
+}
+
+/// App-level services that work without an open project: the first-run wizard (UI-13), the
+/// welcome screen and File → New / Open / Recent. Implemented by `sd-app`; every method may
+/// block and is called from background threads only.
+pub trait ShellServices: Send + Sync {
+    fn settings(&self) -> UiSettings;
+    fn set_settings(&self, settings: UiSettings) -> Result<(), String>;
+    fn audio_devices(&self) -> Vec<String>;
+    /// Play a ~1 s test tone on `device` (empty = system default).
+    fn test_tone(&self, device: &str) -> Result<(), String>;
+    /// Look for LibreOffice (`path` empty = auto-detect).
+    fn libreoffice(&self, path: &str) -> LibreOfficeInfo;
+    fn recent_projects(&self) -> Vec<RecentProject>;
+    /// Validate a folder picked in "Open…"; returns the project folder.
+    fn check_project(&self, path: &Path) -> Result<PathBuf, String>;
+    /// Create an empty project (`.sdshow` is appended when missing); returns its folder.
+    fn create_project(&self, path: &Path) -> Result<PathBuf, String>;
+    /// Create the demo project (or reuse an existing one); returns its folder.
+    fn create_demo(&self) -> Result<PathBuf, String>;
+    /// Where new projects go by default (the save dialog starts there).
+    fn projects_folder(&self) -> PathBuf;
+    /// The wizard was completed or skipped: do not show it again.
+    fn set_first_run_done(&self) -> Result<(), String>;
+}
+
 pub trait UiServices: Send + Sync {
     /// Probe files and build library assets (kind by probe/extension). One result per path;
     /// `Err` carries a "what happened → what to do" message.
@@ -85,8 +133,9 @@ pub trait UiServices: Send + Sync {
     fn doc_summary(&self, asset: &AssetId) -> Option<DocSummary>;
     /// Save the project (DAT-02); `Ok` carries a short status line.
     fn save(&self) -> Result<String, String>;
-    /// Run the pre-show checklist with the displays Qt sees.
-    fn preshow(&self, displays: &[DisplayFact]) -> Vec<CheckRow>;
+    /// Run the pre-show checklist with the displays Qt sees (in Qt's order, main display
+    /// first); `windowed_outputs` = outputs are ordinary windows (`--windowed-outputs`).
+    fn preshow(&self, displays: &[DisplayFact], windowed_outputs: bool) -> Vec<CheckRow>;
     fn plugins(&self) -> Vec<PluginRow>;
     fn audio_devices(&self) -> Vec<String>;
     fn settings(&self) -> UiSettings;
@@ -104,6 +153,10 @@ pub trait UiServices: Send + Sync {
     fn recovery(&self) -> Option<RecoveryInfo>;
     /// Restore it (replaces the open document; marks it dirty).
     fn recover(&self) -> Result<(), String>;
+    /// Named actions registered by built-ins and plugins (command palette).
+    fn actions(&self) -> Vec<ActionRow> {
+        Vec::new()
+    }
 }
 
 /// Inert implementation (tests, QML tooling).
@@ -126,7 +179,7 @@ impl UiServices for NullServices {
     fn save(&self) -> Result<String, String> {
         Err("saving is not available".to_owned())
     }
-    fn preshow(&self, _: &[DisplayFact]) -> Vec<CheckRow> {
+    fn preshow(&self, _: &[DisplayFact], _: bool) -> Vec<CheckRow> {
         Vec::new()
     }
     fn plugins(&self) -> Vec<PluginRow> {

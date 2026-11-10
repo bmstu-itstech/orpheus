@@ -3,6 +3,8 @@
 //! `orpheus_en.ts` is the (identity) English catalogue. Both are compiled by `build.rs`
 //! with `lrelease` and embedded.
 
+use std::sync::atomic::{AtomicU8, Ordering};
+
 static RU: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/orpheus_ru.qm"));
 static EN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/orpheus_en.qm"));
 
@@ -13,6 +15,21 @@ pub fn catalogue(lang: &str) -> &'static [u8] {
         "en" => EN,
         _ => &[],
     }
+}
+
+static CURRENT: AtomicU8 = AtomicU8::new(0);
+
+/// The UI language in use (`ru` / `en`); Russian until [`set_current`] is called.
+pub fn current() -> &'static str {
+    match CURRENT.load(Ordering::Relaxed) {
+        1 => "en",
+        _ => "ru",
+    }
+}
+
+/// Switch the language in use (the QML side re-translates, see `bridge::native`).
+pub fn set_current(lang: &str) {
+    CURRENT.store(u8::from(lang == "en"), Ordering::Relaxed);
 }
 
 fn normalize(code: &str) -> Option<&'static str> {

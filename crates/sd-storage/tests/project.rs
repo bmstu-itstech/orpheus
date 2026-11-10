@@ -462,3 +462,55 @@ fn nfr_07_open_500_cue_project_fast() {
         "opening 500 cues took {elapsed:?}"
     );
 }
+
+#[test]
+fn tl_01_timelines_are_stored_one_per_file_and_round_trip() {
+    use sd_model::TimeUs;
+    use sd_model::timeline::{Clip, Keyframe, Marker, MarkerAction, Timeline, TrackKind};
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("Tl.sdshow");
+    let mut d = doc();
+    // Without timelines nothing changes on disk (no folder, no order key).
+    let mut files = save_new(&root, &d);
+    assert!(!root.join("timelines").exists());
+    assert!(!read(&root, "show.json").contains("timelines"));
+
+    let mut tl = Timeline::with_default_tracks("Концерт Main");
+    tl.tracks[3]
+        .clips
+        .push(Clip::new(TimeUs::from_secs(2), TimeUs::ZERO));
+    tl.tracks[3].clips[0].page = Some(3);
+    let mut auto = sd_model::timeline::Track::new(TrackKind::Automation, "Fade");
+    auto.keyframes = vec![
+        Keyframe::new(TimeUs::ZERO, -60.0),
+        Keyframe::new(TimeUs::from_secs(4), 0.0),
+    ];
+    tl.tracks.push(auto);
+    tl.markers.push(Marker::new(
+        TimeUs::from_secs(5),
+        "Hold",
+        MarkerAction::Hold,
+    ));
+    let second = Timeline::new("Encore");
+    d.timelines = vec![Arc::new(tl), Arc::new(second)];
+    save_project(&root, &d, &mut files, &SaveOptions::default()).unwrap();
+    assert!(
+        root.join("timelines/main.json").is_file(),
+        "slug of the name"
+    );
+    assert!(root.join("timelines/encore.json").is_file());
+    let show: Value = serde_json::from_str(&read(&root, "show.json")).unwrap();
+    assert_eq!(show["order"]["timelines"], json!(["main", "encore"]));
+
+    let loaded = load_project(&root, &LoadOptions::new()).unwrap();
+    assert_eq!(loaded.document.timelines, d.timelines);
+    // Rename keeps the file (sticky stems); removal deletes it.
+    let mut d2 = loaded.document.clone();
+    Arc::make_mut(&mut d2.timelines[0]).name = "Renamed".into();
+    d2.timelines.pop();
+    let mut files = loaded.files.clone();
+    let report = save_project(&root, &d2, &mut files, &SaveOptions::default()).unwrap();
+    assert!(root.join("timelines/main.json").is_file());
+    assert!(!root.join("timelines/encore.json").exists());
+    assert!(report.removed.contains(&"timelines/encore.json".to_owned()));
+}

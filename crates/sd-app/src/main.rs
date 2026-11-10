@@ -1,6 +1,11 @@
 //! `orpheus` — main binary. Starts the Qt UI (sd-ui) by default; `--headless` runs the show
 //! with an interactive console instead: `go`, `stop`, `panic`, `pause`, `resume`, `next`,
 //! `prev`, `save`, `quit`.
+//!
+//! UI without a project argument: the most recent project from the settings is opened; on
+//! the very first launch the first-run wizard (UI-13) comes first, and with no usable recent
+//! project the welcome screen ("open or create") is shown. File → New / Open / Recent end the
+//! current project's UI phase and the loop in [`run_ui`] opens the chosen project.
 
 use std::io::BufRead;
 use std::path::PathBuf;
@@ -11,7 +16,7 @@ use sd_app::{AppRuntime, AudioMode, RuntimeOptions, diagnostics};
 use sd_model::{Command, CommandPayload as C, Event};
 
 struct Args {
-    project: PathBuf,
+    project: Option<PathBuf>,
     safe_mode: bool,
     osc: bool,
     midi: bool,
@@ -22,13 +27,16 @@ struct Args {
     ui: sd_ui::UiOptions,
 }
 
-const USAGE: &str = "usage: orpheus <project.sdshow> [--headless] [--osc] [--midi] [--http] [--no-audio] \
+const USAGE: &str = "usage: orpheus [<project.sdshow>] [--headless] [--osc] [--midi] [--http] [--no-audio] \
 [--recover] [--safe-mode] [--lang ru|en] [--windowed-outputs] \
-[--screenshot <file.png> [--screenshot-view main|show|presenter]]";
+[--screenshot <file.png> [--screenshot-view main|player|screens|inspector|show|presenter|preshow|\
+alerts|perf|palette|wizard[-audio|-displays|-office|-project]|welcome]]\n\
+Without a project the UI reopens the most recent one (or shows the welcome screen); \
+--headless needs a project.";
 
 fn parse_args() -> Result<Args> {
     let mut a = Args {
-        project: PathBuf::new(),
+        project: None,
         safe_mode: false,
         osc: false,
         midi: false,
@@ -61,11 +69,11 @@ fn parse_args() -> Result<Args> {
                 std::process::exit(0);
             }
             other if other.starts_with('-') => bail!("unknown option {other}\n{USAGE}"),
-            other => a.project = PathBuf::from(other),
+            other => a.project = Some(PathBuf::from(other)),
         }
     }
-    if a.project.as_os_str().is_empty() {
-        bail!("no project given; create one with `sd-cli new <path>`");
+    if a.headless && a.project.is_none() {
+        bail!("--headless needs a project; create one with `sd-cli new <path>`\n{USAGE}");
     }
     Ok(a)
 }
@@ -73,9 +81,18 @@ fn parse_args() -> Result<Args> {
 fn main() -> Result<()> {
     let args = parse_args()?;
     diagnostics::init_logging(None);
+    let crash_dir = match &args.project {
+        Some(p) => p.join("crash"),
+        None => sd_app::shell::settings_path()
+            .and_then(|p| p.parent().map(|d| d.join("crash")))
+            .unwrap_or_else(|| PathBuf::from("crash")),
+    };
     diagnostics::install_crash_hook(
-        args.project.join("crash"),
-        args.project.display().to_string(),
+        crash_dir,
+        args.project
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default(),
     );
     if args.safe_mode {
         tracing::info!("safe mode: plugins disabled (PLG-12)");
@@ -90,10 +107,10 @@ fn main() -> Result<()> {
         safe_mode: args.safe_mode,
         ..Default::default()
     };
-    if !args.headless {
+    let Some(project) = args.project.clone().filter(|_| args.headless) else {
         return run_ui(args, opts);
-    }
-    let mut rt = AppRuntime::open(&args.project, opts).context("cannot open project")?;
+    };
+    let mut rt = AppRuntime::open(&project, opts).context("cannot open project")?;
     for w in &rt.warnings {
         eprintln!("warning: {w}");
     }
@@ -151,8 +168,79 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Qt UI mode: real video engine whose output frames go to the UI's windows (VID-02).
-fn run_ui(args: Args, mut opts: RuntimeOptions) -> Result<()> {
+fn exit_code(code: i32) -> Result<()> {
+    if code != 0 {
+        bail!("UI exited with code {code}");
+    }
+    Ok(())
+}
+
+/// Qt UI mode: start phase (wizard / welcome) when needed, then one phase per opened project.
+fn run_ui(args: Args, opts: RuntimeOptions) -> Result<()> {
+    use sd_ui::{Next, StartMode, StartOptions};
+    let shell = sd_app::shell::shell();
+    let mut ui = sd_ui::Ui::new(Arc::clone(&shell), args.ui.language.as_deref())
+        .context("cannot start the Qt application")?;
+    let shot = args.ui.screenshot.clone();
+    let view = args.ui.screenshot_view.clone();
+    let start_shot = |v: &str| shot.clone().filter(|_| view.starts_with(v));
+    let first_run = !sd_app::shell::load_settings().first_run_done;
+    let mut next = match (&args.project, view.as_str()) {
+        (_, v) if shot.is_some() && (v.starts_with("wizard") || v == "welcome") => None,
+        (Some(p), _) => Some(p.clone()),
+        (None, _) => sd_app::shell::last_project(),
+    };
+    // UI-13: first-run wizard (not in screenshot mode unless asked for).
+    if start_shot("wizard").is_some() || (first_run && shot.is_none()) {
+        let opts = StartOptions {
+            mode: StartMode::Wizard,
+            screenshot: start_shot("wizard"),
+            project_hint: next.clone(),
+            error: String::new(),
+            view: view.clone(),
+        };
+        match ui.run_start(opts) {
+            Next::Open(p) => next = Some(p),
+            Next::Quit { code } => return exit_code(code),
+        }
+    }
+    let mut error = String::new();
+    loop {
+        let path = match next.take() {
+            Some(p) => p,
+            None => {
+                let opts = StartOptions {
+                    mode: StartMode::Welcome,
+                    screenshot: start_shot("welcome"),
+                    project_hint: None,
+                    error: std::mem::take(&mut error),
+                    view: view.clone(),
+                };
+                match ui.run_start(opts) {
+                    Next::Open(p) => p,
+                    Next::Quit { code } => return exit_code(code),
+                }
+            }
+        };
+        match run_project(&mut ui, &path, &args, &opts) {
+            Ok(Next::Open(p)) => next = Some(p),
+            Ok(Next::Quit { code }) => return exit_code(code),
+            Err(e) if shot.is_some() => return Err(e),
+            Err(e) => {
+                eprintln!("error: {e:#}");
+                error = format!("cannot open the project: {e:#}");
+            }
+        }
+    }
+}
+
+/// One project phase: real video engine whose output frames go to the UI's windows (VID-02).
+fn run_project(
+    ui: &mut sd_ui::Ui,
+    project: &std::path::Path,
+    args: &Args,
+    opts: &RuntimeOptions,
+) -> Result<sd_ui::Next> {
     let telemetry = sd_core::telemetry::TelemetryHub::new();
     let video_cfg = sd_video::VideoEngineConfig {
         telemetry: Some(Arc::clone(&telemetry)),
@@ -160,9 +248,13 @@ fn run_ui(args: Args, mut opts: RuntimeOptions) -> Result<()> {
     };
     let video = sd_video::SdVideoEngine::new(video_cfg, sd_ui::output_sink());
     let outputs = video.outputs_handle();
+    let mut opts = opts.clone();
     opts.telemetry = Some(Arc::clone(&telemetry));
-    let mut rt = AppRuntime::open_with_video(&args.project, opts, Box::new(video))
-        .context("cannot open project")?;
+    let mut rt = AppRuntime::open_with_video(project, opts, Box::new(video))
+        .with_context(|| format!("cannot open project {}", project.display()))?;
+    if args.ui.screenshot.is_none() {
+        sd_app::shell::note_recent(project);
+    }
     for w in &rt.warnings {
         eprintln!("warning: {w}");
     }
@@ -171,16 +263,16 @@ fn run_ui(args: Args, mut opts: RuntimeOptions) -> Result<()> {
     }
     let core = rt.core.clone();
     let services = Arc::new(sd_app::ui_services::AppServices::new(rt));
-    let mut ui = args.ui;
-    ui.project_path = args.project.display().to_string();
+    let mut ui_opts = args.ui.clone();
+    ui_opts.project_path = project.display().to_string();
     let ctx = sd_ui::UiContext {
         core,
         telemetry,
         video_outputs: Some(outputs),
         services: Arc::clone(&services) as Arc<dyn sd_ui::UiServices>,
-        options: ui,
+        options: ui_opts,
     };
-    let code = sd_ui::run(ctx);
+    let next = ui.run_project(ctx);
     if let Some(rt) = services.take_runtime() {
         if rt.is_dirty() {
             eprintln!(
@@ -189,8 +281,5 @@ fn run_ui(args: Args, mut opts: RuntimeOptions) -> Result<()> {
         }
         rt.shutdown();
     }
-    if code != 0 {
-        bail!("UI exited with code {code}");
-    }
-    Ok(())
+    Ok(next)
 }

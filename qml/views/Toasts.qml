@@ -11,7 +11,7 @@ Item {
     ListModel { id: lm }
 
     function text(level, msg) {
-        if (level === "saved" && msg === "settings") return qsTr("Settings saved. Language changes apply after restart.")
+        if (level === "saved" && msg === "settings") return qsTr("Settings saved")
         if (level === "saved") return qsTr("Project saved")
         if (msg.indexOf("imported:") === 0) return qsTr("Imported %n file(s)", "", parseInt(msg.substring(9)))
         if (msg === "recovered") return qsTr("Unsaved changes restored")

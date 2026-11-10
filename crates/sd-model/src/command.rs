@@ -470,6 +470,12 @@ pub enum CommandPayload {
         #[serde(default)]
         args: serde_json::Value,
     },
+
+    // ─── timelines (TL-*): `timeline.*` kinds, defined in `crate::timeline` ───
+    #[serde(untagged)]
+    TimelineEdit(crate::timeline::TimelineEdit),
+    #[serde(untagged)]
+    TimelineRuntime(crate::timeline::TimelineRuntime),
 }
 
 impl CommandPayload {
@@ -513,7 +519,8 @@ impl CommandPayload {
             | MappingRemove { .. }
             | PluginSet { .. }
             | PluginRemove { .. }
-            | PluginSettingsSet { .. } => CommandClass::Edit,
+            | PluginSettingsSet { .. }
+            | TimelineEdit(_) => CommandClass::Edit,
             _ => CommandClass::Runtime,
         }
     }

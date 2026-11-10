@@ -53,3 +53,10 @@ dev: `proptest` (ADR 0002). Архитектура Undo — ADR 0003, traits д�
 ```sh
 cargo test -p sd-core
 ```
+
+## Timeline (M6)
+
+`timeline_edit` — чистые алгоритмы правки таймлайна (вставка без перекрытий, перенос
+нескольких клипов, trim с in-point, split с непрерывной огибающей, ripple delete/insert,
+`snap_points`/`snap`/`snap_span`) и `apply` для `timeline.*`, вызываемый из `apply_edit`.
+Реестр: встроенный вид cue `timeline` и вид триггера `timeline_marker`.

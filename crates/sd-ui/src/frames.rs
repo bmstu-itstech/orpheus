@@ -65,7 +65,8 @@ pub struct FrameStore {
     pages: Mutex<PageCache>,
     pending: Mutex<HashSet<String>>,
     page_tx: OnceLock<Sender<String>>,
-    preview: OnceLock<PreviewFn>,
+    page_fn: RwLock<Option<PageFn>>,
+    preview: RwLock<Option<PreviewFn>>,
 }
 
 impl std::fmt::Debug for FrameStore {
@@ -85,7 +86,8 @@ impl FrameStore {
             pages: Mutex::new((HashMap::new(), VecDeque::new())),
             pending: Mutex::new(HashSet::new()),
             page_tx: OnceLock::new(),
-            preview: OnceLock::new(),
+            page_fn: RwLock::new(None),
+            preview: RwLock::new(None),
         }
     }
 
@@ -111,13 +113,15 @@ impl FrameStore {
         self.presented.load(Ordering::Relaxed)
     }
 
-    /// Wire the preview source (video engine) — called once by [`crate::run`].
+    /// Wire the preview source (video engine of the open project; replaced on project switch).
     pub fn set_preview_source(&self, f: PreviewFn) {
-        let _ = self.preview.set(f);
+        *self.preview.write().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
 
-    /// Wire the page renderer: spawns the background render thread.
+    /// Wire the page renderer of the open project; the background render thread is spawned
+    /// on the first call.
     pub fn set_page_source(self: &Arc<Self>, f: PageFn) {
+        *self.page_fn.write().unwrap_or_else(|e| e.into_inner()) = Some(f);
         let (tx, rx) = unbounded::<String>();
         if self.page_tx.set(tx).is_err() {
             return;
@@ -127,7 +131,12 @@ impl FrameStore {
             .name("orpheus-ui-pages".into())
             .spawn(move || {
                 for key in rx {
-                    let img = parse_page(&key).and_then(|(a, p, px)| f(&a, p, px));
+                    let f = store
+                        .page_fn
+                        .read()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                    let img = f.and_then(|f| parse_page(&key).and_then(|(a, p, px)| f(&a, p, px)));
                     if let Some(image) = img {
                         let seq = store.next_seq();
                         let mut pages = store.pages.lock().unwrap_or_else(|e| e.into_inner());
@@ -146,6 +155,15 @@ impl FrameStore {
                         .remove(&key);
                 }
             });
+    }
+
+    /// Forget everything of the previous project (another project is being opened).
+    pub fn reset(&self) {
+        self.invalidate_pages();
+        self.outputs
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 
     /// Forget cached pages of a document (after re-conversion).
@@ -177,7 +195,11 @@ impl FrameStore {
     }
 
     fn preview_image(&self, screen: &str) -> Option<RgbaImage> {
-        let f = self.preview.get()?;
+        let f = self
+            .preview
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()?;
         f(&ScreenId::from_raw(screen))
     }
 

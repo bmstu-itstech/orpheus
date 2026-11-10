@@ -1,0 +1,530 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Timeline",
+  "description": "A multitrack timeline (TL-01). Stored as `timelines/<stem>.json`.",
+  "type": "object",
+  "properties": {
+    "duration_us": {
+      "description": "Explicit length; `None` = end of the last clip / marker / keyframe.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TimeUs"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "fps": {
+      "description": "Frame rate of the ruler and of the frame grid (TL-04).",
+      "type": "integer",
+      "format": "uint32",
+      "default": 30,
+      "minimum": 0
+    },
+    "id": {
+      "$ref": "#/$defs/Id"
+    },
+    "looping": {
+      "description": "Jump back to 0 at the end instead of stopping (TL-05 loop).",
+      "type": "boolean"
+    },
+    "markers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Marker"
+      }
+    },
+    "name": {
+      "type": "string"
+    },
+    "tracks": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Track"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "required": [
+    "id",
+    "name"
+  ],
+  "$defs": {
+    "AutomationTarget": {
+      "description": "Parameter driven by an automation track.",
+      "oneOf": [
+        {
+          "description": "Bus gain in dB.",
+          "type": "object",
+          "properties": {
+            "bus": {
+              "type": "string"
+            },
+            "param": {
+              "type": "string",
+              "const": "bus_gain"
+            }
+          },
+          "required": [
+            "param",
+            "bus"
+          ]
+        },
+        {
+          "description": "Layer opacity 0..1.",
+          "type": "object",
+          "properties": {
+            "layer": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "param": {
+              "type": "string",
+              "const": "layer_opacity"
+            },
+            "screen": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "param",
+            "layer"
+          ]
+        },
+        {
+          "description": "Volume of the video on a layer, dB.",
+          "type": "object",
+          "properties": {
+            "layer": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "param": {
+              "type": "string",
+              "const": "layer_volume"
+            },
+            "screen": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "param",
+            "layer"
+          ]
+        }
+      ]
+    },
+    "Clip": {
+      "description": "One clip. Which fields matter depends on the track kind; the rest stay at defaults and are\nnot written.",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "description": "Audio / media / document (open).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "curve": {
+          "$ref": "#/$defs/Curve"
+        },
+        "duration_us": {
+          "description": "Length on the timeline (cosmetic for event clips).",
+          "$ref": "#/$defs/TimeUs",
+          "default": 0
+        },
+        "envelope": {
+          "description": "Audio volume envelope: dB offsets, times relative to the clip start (TL-01).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Keyframe"
+          }
+        },
+        "fade_in_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "fade_out_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "gain_db": {
+          "description": "Audio gain / video volume, dB.",
+          "type": "number",
+          "format": "float"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "messages": {
+          "description": "Control: outgoing messages (same shape as the `control` cue's `messages`).",
+          "type": "array",
+          "items": true
+        },
+        "name": {
+          "type": "string"
+        },
+        "offset_us": {
+          "description": "Audio / media: in-point inside the file.",
+          "$ref": "#/$defs/TimeUs"
+        },
+        "page": {
+          "description": "Document: page to show (1-based). With `asset` = open the document at that page.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "transition_us": {
+          "description": "Media: dissolve-in duration (0 = cut).",
+          "$ref": "#/$defs/TimeUs"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "start_us"
+      ]
+    },
+    "Curve": {
+      "description": "Fade / crossfade curve (AUD-32). Shared by audio engine, fade cues and transitions.",
+      "type": "string",
+      "enum": [
+        "linear",
+        "equal_power",
+        "s_curve",
+        "log"
+      ]
+    },
+    "Id": {
+      "type": "string"
+    },
+    "Interp": {
+      "description": "Interpolation from a keyframe to the next one (TL-02).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "linear"
+          ]
+        },
+        {
+          "description": "Hold the value until the next keyframe.",
+          "type": "string",
+          "const": "step"
+        },
+        {
+          "description": "Smooth ease-in-out (cubic smoothstep).",
+          "type": "string",
+          "const": "ease"
+        },
+        {
+          "description": "CSS-style cubic Bézier through (0,0), (x1,y1), (x2,y2), (1,1) in segment space;\n`x1`, `x2` ∈ [0, 1].",
+          "type": "object",
+          "properties": {
+            "bezier": {
+              "type": "object",
+              "properties": {
+                "x1": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "x2": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "y1": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "y2": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "x1",
+                "y1",
+                "x2",
+                "y2"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "bezier"
+          ]
+        }
+      ]
+    },
+    "Keyframe": {
+      "type": "object",
+      "properties": {
+        "interp": {
+          "$ref": "#/$defs/Interp"
+        },
+        "t_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "value": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "t_us",
+        "value"
+      ]
+    },
+    "Marker": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/MarkerAction"
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "t_us": {
+          "$ref": "#/$defs/TimeUs"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "t_us"
+      ]
+    },
+    "MarkerAction": {
+      "description": "What happens when the playhead reaches a marker (TL-03).",
+      "oneOf": [
+        {
+          "description": "A named position only (snap target, trigger source).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Pause here and wait for GO (semi-automatic shows).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "hold"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Continue playing from another marker.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "jump"
+            },
+            "to": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "to"
+          ]
+        },
+        {
+          "description": "Region `[marker, end_us)` repeats `times` times (`None` = until GO releases it).",
+          "type": "object",
+          "properties": {
+            "end_us": {
+              "$ref": "#/$defs/TimeUs"
+            },
+            "kind": {
+              "type": "string",
+              "const": "loop"
+            },
+            "times": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "default": null,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "end_us"
+          ]
+        },
+        {
+          "description": "Stop the timeline here.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stop"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "TimeUs": {
+      "description": "Signed duration or timestamp in microseconds.",
+      "type": "integer",
+      "format": "int64"
+    },
+    "Track": {
+      "type": "object",
+      "properties": {
+        "bus": {
+          "description": "Audio: bus id or name (default `Music`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Clip"
+          }
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "keyframes": {
+          "description": "Automation keyframes (sorted by time).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Keyframe"
+          }
+        },
+        "kind": {
+          "$ref": "#/$defs/TrackKind"
+        },
+        "layer": {
+          "description": "Media / document: 1-based layer number (default 1).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "locked": {
+          "description": "Edits of the track's content are rejected.",
+          "type": "boolean"
+        },
+        "mute": {
+          "description": "Skipped during playback.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "screen": {
+          "description": "Media / document: screen id or name (default: first screen).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "description": "Automation: the driven parameter.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AutomationTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "kind"
+      ]
+    },
+    "TrackKind": {
+      "oneOf": [
+        {
+          "description": "Audio clips on a bus (waveform, fade handles, volume envelope).",
+          "type": "string",
+          "const": "audio"
+        },
+        {
+          "description": "Video / image clips on a screen layer.",
+          "type": "string",
+          "const": "media"
+        },
+        {
+          "description": "Instant events \"open document / go to slide N\" on a screen layer.",
+          "type": "string",
+          "const": "document"
+        },
+        {
+          "description": "Instant events sending OSC / MIDI / HTTP.",
+          "type": "string",
+          "const": "control"
+        },
+        {
+          "description": "Keyframes of one parameter.",
+          "type": "string",
+          "const": "automation"
+        }
+      ]
+    }
+  }
+}

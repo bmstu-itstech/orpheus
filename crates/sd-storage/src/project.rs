@@ -10,6 +10,7 @@
 //! ├── players/<stem>.json  one Player per file
 //! ├── screens/<stem>.json  one Screen per file
 //! ├── sequences/<stem>.json one Sequence per file
+//! ├── timelines/<stem>.json one Timeline per file (TL-01; folder only when there are any)
 //! ├── plugins/<id>.json    plugin settings (PLG-15); sub-folders = local plugins (untouched)
 //! ├── .bak/1 … .bak/5      previous saved states (DAT-02), 1 = newest
 //! ├── .autosave/  .journal.ndjson  .cache/  .lock   (see autosave/cache/lock modules)
@@ -22,7 +23,8 @@
 //!
 //! **Order** of players/screens/sequences is significant (UI order; the first Cue List is
 //! the GO target) but directories are unordered, so `show.json` carries a storage-owned
-//! `"order": {"players": [stems], "screens": [...], "sequences": [...]}` key. It is stripped on
+//! `"order": {"players": [stems], "screens": [...], "sequences": [...], "timelines": [...]}`
+//! key (`timelines` only when the project has timelines, so older files stay byte-stable). It is stripped on
 //! load and never reaches `Project::extra`. Files not listed there (hand-added) are appended
 //! in file-name order.
 
@@ -34,6 +36,7 @@ use std::sync::Arc;
 use sd_model::Document;
 use sd_model::cue::Sequence;
 use sd_model::entities::{Buses, Library, Mappings, Outputs, Player, Project, Screen, slug};
+use sd_model::timeline::Timeline;
 use serde_json::{Map, Value};
 
 use crate::error::{Result, StorageError};
@@ -49,6 +52,7 @@ pub const MAPPINGS_FILE: &str = "mappings.json";
 pub const PLAYERS_DIR: &str = "players";
 pub const SCREENS_DIR: &str = "screens";
 pub const SEQUENCES_DIR: &str = "sequences";
+pub const TIMELINES_DIR: &str = "timelines";
 pub const PLUGINS_DIR: &str = "plugins";
 pub const MEDIA_DIR: &str = "media";
 pub const BACKUP_DIR: &str = ".bak";
@@ -59,31 +63,39 @@ const ORDER_KEY: &str = "order";
 
 const GITIGNORE: &str = "# Orpheus: machine-local files (DAT-07, DAT-09, DAT-11)\n.autosave/\n.cache/\n.bak/\n.journal.ndjson\n.lock\n.runtime.json\n";
 
-/// The three per-entity collections.
+/// The per-entity collections.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Coll {
     Players,
     Screens,
     Sequences,
+    Timelines,
 }
 
 impl Coll {
-    const ALL: [Coll; 3] = [Coll::Players, Coll::Screens, Coll::Sequences];
+    const ALL: [Coll; 4] = [
+        Coll::Players,
+        Coll::Screens,
+        Coll::Sequences,
+        Coll::Timelines,
+    ];
     fn dir(self) -> &'static str {
         match self {
             Coll::Players => PLAYERS_DIR,
             Coll::Screens => SCREENS_DIR,
             Coll::Sequences => SEQUENCES_DIR,
+            Coll::Timelines => TIMELINES_DIR,
         }
     }
 }
 
-/// Which file (stem, without `.json`) each player/screen/sequence id lives in.
+/// Which file (stem, without `.json`) each player/screen/sequence/timeline id lives in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileMap {
     pub players: BTreeMap<String, String>,
     pub screens: BTreeMap<String, String>,
     pub sequences: BTreeMap<String, String>,
+    pub timelines: BTreeMap<String, String>,
 }
 
 impl FileMap {
@@ -92,6 +104,7 @@ impl FileMap {
             Coll::Players => &mut self.players,
             Coll::Screens => &mut self.screens,
             Coll::Sequences => &mut self.sequences,
+            Coll::Timelines => &mut self.timelines,
         }
     }
 }
@@ -346,6 +359,7 @@ pub fn value_to_document(mut value: Value, root: &Path) -> Result<Document> {
     let players: Vec<Player> = parse_array(take(PLAYERS_DIR), root, PLAYERS_DIR)?;
     let screens: Vec<Screen> = parse_array(take(SCREENS_DIR), root, SCREENS_DIR)?;
     let sequences: Vec<Sequence> = parse_array(take(SEQUENCES_DIR), root, SEQUENCES_DIR)?;
+    let timelines: Vec<Timeline> = parse_array(take(TIMELINES_DIR), root, TIMELINES_DIR)?;
     let plugin_settings: BTreeMap<String, Value> = match take(PLUGINS_DIR) {
         Value::Object(m) => m.into_iter().collect(),
         _ => BTreeMap::new(),
@@ -358,6 +372,7 @@ pub fn value_to_document(mut value: Value, root: &Path) -> Result<Document> {
         outputs: Arc::new(outputs),
         screens: screens.into_iter().map(Arc::new).collect(),
         sequences: sequences.into_iter().map(Arc::new).collect(),
+        timelines: timelines.into_iter().map(Arc::new).collect(),
         mappings: Arc::new(mappings),
         plugin_settings,
     })
@@ -397,6 +412,10 @@ pub fn document_to_value(doc: &Document) -> Result<Value> {
     m.insert(
         SEQUENCES_DIR.into(),
         to(serde_json::to_value(&doc.sequences))?,
+    );
+    m.insert(
+        TIMELINES_DIR.into(),
+        to(serde_json::to_value(&doc.timelines))?,
     );
     m.insert(
         PLUGINS_DIR.into(),
@@ -530,6 +549,11 @@ fn render(doc: &Document, files: &mut FileMap) -> Result<Vec<(String, Vec<u8>)>>
     coll!(Coll::Players, &doc.players);
     coll!(Coll::Screens, &doc.screens);
     coll!(Coll::Sequences, &doc.sequences);
+    coll!(Coll::Timelines, &doc.timelines);
+    if doc.timelines.is_empty() {
+        // Projects without timelines keep the pre-M6 `show.json` byte for byte.
+        order.remove(TIMELINES_DIR);
+    }
 
     let mut project = (*doc.project).clone();
     project.extra.insert(ORDER_KEY.into(), Value::Object(order));
@@ -585,7 +609,13 @@ fn existing_data_files(root: &Path) -> Result<Vec<String>> {
             out.push(name.to_owned());
         }
     }
-    for dir in [PLAYERS_DIR, SCREENS_DIR, SEQUENCES_DIR, PLUGINS_DIR] {
+    for dir in [
+        PLAYERS_DIR,
+        SCREENS_DIR,
+        SEQUENCES_DIR,
+        TIMELINES_DIR,
+        PLUGINS_DIR,
+    ] {
         for p in list_files(&root.join(dir), "json")? {
             if let Some(n) = p.file_name() {
                 out.push(format!("{dir}/{}", n.to_string_lossy()));

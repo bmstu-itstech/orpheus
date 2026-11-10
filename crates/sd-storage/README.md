@@ -93,3 +93,9 @@ intentional, migrated format change).
 
 * ZIP output for Collect/Package (needs an archive crate + ADR); folder output works.
 * Lock: owner-pid liveness check (platform code under `platform/*`).
+
+## Timelines (M6)
+
+`timelines/<stem>.json` — по файлу на таймлайн, имена «липкие», порядок — `show.json →
+order.timelines` (ключ пишется только при наличии таймлайнов, так что старые проекты
+сохраняются байт-в-байт). Схема не менялась. Золотой проект: `tests/golden/v1/concert.sdshow`.

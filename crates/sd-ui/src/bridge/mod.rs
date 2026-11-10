@@ -5,3 +5,5 @@
 pub mod backend;
 #[allow(unsafe_code)]
 pub mod native;
+#[allow(unsafe_code)]
+pub mod timeline;

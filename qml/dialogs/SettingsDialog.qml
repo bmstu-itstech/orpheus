@@ -59,7 +59,7 @@ Sheet {
         }
         Label {
             Layout.fillWidth: true
-            text: qsTr("Audio and language changes take effect after restarting Orpheus.")
+            text: qsTr("The language switches immediately; audio changes take effect when a project is opened again.")
             dim: true
             font.pixelSize: Theme.f.sm
             wrapMode: Text.WordWrap
@@ -68,6 +68,14 @@ Sheet {
     }
     footer: [
         Btn { text: qsTr("Cancel"); onClicked: d.close() },
-        Btn { text: qsTr("Save"); kind: "primary"; onClicked: { Backend.setSettings(JSON.stringify(d.s)); d.close() } }
+        Btn {
+            text: qsTr("Save")
+            kind: "primary"
+            onClicked: {
+                Backend.setSettings(JSON.stringify(d.s))
+                Backend.setUiLanguage(d.s.language, false)
+                d.close()
+            }
+        }
     ]
 }

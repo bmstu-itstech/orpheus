@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "id": "0194f3a0-7b1c-7c2e-9d41-2a6f0c8e5c22",
+  "name": "Концерт (Timeline)",
+  "created": "2026-11-09T20:00:00Z",
+  "app_version": "0.1.0",
+  "plugins": [
+    {
+      "id": "org.orpheus.osc-bridge",
+      "version_req": "^1.0",
+      "enabled": true,
+      "config": {}
+    }
+  ],
+  "settings": {
+    "arm_lookahead": 3,
+    "default_fade_us": 1500000,
+    "run_mode": "semi_auto",
+    "clicker_debounce_us": 150000,
+    "panic_hold_us": 500000
+  },
+  "future_field_from_v1_5": {
+    "note": "DAT-04: unknown fields survive"
+  },
+  "order": {
+    "players": [
+      "main"
+    ],
+    "screens": [
+      "main"
+    ],
+    "sequences": [
+      "main"
+    ],
+    "timelines": [
+      "concert"
+    ]
+  }
+}

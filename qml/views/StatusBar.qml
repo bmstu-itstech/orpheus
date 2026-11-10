@@ -2,13 +2,21 @@ import QtQuick
 import QtQuick.Layouts
 import org.orpheus.ui
 
-// Always-visible status (SAFE-03): mode, audio and video outputs, background jobs, alerts,
-// unsaved changes.
+// Always-visible status (SAFE-03): mode, audio and video outputs, CPU load, background jobs,
+// alerts, unsaved changes.
 Rectangle {
     id: sb
     property var st: ({})
     property bool audioWarning: false
+    property real cpu: -1
     signal alertsRequested()
+    Timer {
+        interval: 1000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: sb.cpu = Backend.cpuPercent()
+    }
     implicitHeight: Theme.s.statusBar
     color: Theme.c.bg
 
@@ -36,6 +44,15 @@ Rectangle {
                  : v.problems > 0 ? qsTr("Screens: %1 of %2 missing").arg(v.problems).arg(v.outputs)
                  : qsTr("Screens: %1 OK").arg(v.outputs)
             tone: v.outputs === 0 ? Theme.c.idle : (v.problems > 0 ? Theme.c.warning : Theme.c.ok)
+        }
+        StatusPill {
+            id: cpuPill
+            readonly property bool high: sb.cpu >= 80
+            symbol: high ? "⚠" : "◔"
+            text: sb.cpu < 0 ? qsTr("CPU —") : qsTr("CPU %1%").arg(Math.round(sb.cpu))
+            tone: high ? Theme.c.warning : Theme.c.idle
+            ToolTipLite { text: qsTr("CPU load of Orpheus, percent of all processor cores"); shown: cpuMa.containsMouse }
+            MouseArea { id: cpuMa; anchors.fill: parent; hoverEnabled: true }
         }
         Repeater {
             model: sb.st.jobs || []

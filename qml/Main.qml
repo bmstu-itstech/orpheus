@@ -53,7 +53,7 @@ C.ApplicationWindow {
         e.accepted = true
         if (r === "help") shortcuts.open()
         else if (r === "delete" && win.editable && win.st.selectedId) Backend.removeCue(win.st.selectedId)
-        else if (r === "palette") shortcuts.open()
+        else if (r === "palette") palette.open()
     }
 
     Item {
@@ -96,7 +96,7 @@ C.ApplicationWindow {
                             anchors.left: parent.left
                             anchors.leftMargin: Theme.sp.sm
                             anchors.bottom: parent.bottom
-                            model: [qsTr("Cue List"), qsTr("Player"), qsTr("Screens")]
+                            model: [qsTr("Cue List"), qsTr("Player"), qsTr("Screens"), qsTr("Timeline")]
                             current: win.centerTab
                             onPicked: (i) => { win.centerTab = i; keyRoot.forceActiveFocus() }
                         }
@@ -109,6 +109,7 @@ C.ApplicationWindow {
                         CueListView { ghost: ghost; editable: win.editable; selectedId: win.st.selectedId || "" }
                         PlayerView { st: win.st; ghost: ghost; editable: win.editable }
                         ScreensView { st: win.st; onIdentifyRequested: win.identifyMonitors() }
+                        TimelineView { id: timelineView; ghost: ghost; editable: win.editable }
                     }
                 }
                 Rectangle {
@@ -190,7 +191,27 @@ C.ApplicationWindow {
 
     C.Menu {
         id: mainMenu
+        C.MenuItem { text: qsTr("New project…"); onTriggered: projectSwitch.newProject() }
+        C.MenuItem { text: qsTr("Open project…"); onTriggered: projectSwitch.openProject() }
+        C.Menu {
+            id: recentMenu
+            title: qsTr("Open recent")
+            enabled: win.recent.length > 0
+            Instantiator {
+                model: win.recent
+                delegate: C.MenuItem {
+                    required property var modelData
+                    text: modelData.name
+                    onTriggered: projectSwitch.openRecent(modelData.path)
+                }
+                onObjectAdded: (i, o) => recentMenu.insertItem(i, o)
+                onObjectRemoved: (i, o) => recentMenu.removeItem(o)
+            }
+        }
+        C.MenuItem { text: qsTr("Open demo project"); onTriggered: projectSwitch.openDemo() }
+        C.MenuSeparator { }
         C.MenuItem { text: qsTr("Save") + "\t⌘S"; onTriggered: Backend.save() }
+        C.MenuItem { text: qsTr("Command palette…") + "\t⌘K"; onTriggered: palette.open() }
         C.MenuItem { text: qsTr("Undo") + (win.st.undoLabel ? " " + win.st.undoLabel : ""); enabled: !!win.st.canUndo && win.editable; onTriggered: win.send({ kind: "edit.undo" }) }
         C.MenuItem { text: qsTr("Redo"); enabled: !!win.st.canRedo && win.editable; onTriggered: win.send({ kind: "edit.redo" }) }
         C.MenuSeparator { }
@@ -214,6 +235,68 @@ C.ApplicationWindow {
     AboutDialog { id: about }
     RecoveryDialog { id: recovery }
     NotificationCenter { id: notifications }
+    ProjectSwitch { id: projectSwitch; dirty: !!win.st.dirty }
+    CommandPalette {
+        id: palette
+        commands: win.paletteCommands()
+        onTriggered: (id) => win.runCommand(id)
+        onClosed: keyRoot.forceActiveFocus()
+    }
+
+    // ── command palette / File menu (§17.3) ──
+    property var recent: []
+    onActiveChanged: if (active) Backend.shellRequest("recent", "")
+    function paletteCommands() {
+        const c = [
+            { id: "go", title: qsTr("GO — start the next cue"), hint: "Space" },
+            { id: "stop", title: qsTr("Stop all cues"), hint: "Esc" },
+            { id: "pause", title: qsTr("Pause all") },
+            { id: "resume", title: qsTr("Resume all") },
+            { id: "mode", title: win.showMode ? qsTr("Switch to Edit mode") : qsTr("Switch to Show mode") },
+            { id: "save", title: qsTr("Save"), hint: "⌘S" },
+            { id: "undo", title: qsTr("Undo"), hint: "⌘Z" },
+            { id: "redo", title: qsTr("Redo"), hint: "⌘⇧Z" },
+            { id: "new", title: qsTr("New project…") },
+            { id: "open", title: qsTr("Open project…") },
+            { id: "demo", title: qsTr("Open demo project") },
+            { id: "preshow", title: qsTr("Pre-show check…") },
+            { id: "presenter", title: qsTr("Presenter View") },
+            { id: "monitors", title: qsTr("Show monitor numbers") },
+            { id: "notifications", title: qsTr("Notifications…") },
+            { id: "plugins", title: qsTr("Plugins…") },
+            { id: "settings", title: qsTr("Settings…") },
+            { id: "shortcuts", title: qsTr("Keyboard shortcuts"), hint: "F1" },
+            { id: "about", title: qsTr("About Orpheus") },
+            { id: "quit", title: qsTr("Quit") }
+        ]
+        for (const r of win.recent) c.push({ id: "recent:" + r.path, title: qsTr("Open recent: %1").arg(r.name), hint: r.path })
+        return c
+    }
+    function runCommand(id) {
+        if (id.indexOf("recent:") === 0) return projectSwitch.openRecent(id.substring(7))
+        switch (id) {
+        case "go": win.send({ kind: "transport.go" }); break
+        case "stop": win.send({ kind: "transport.stop", fade_us: null }); break
+        case "pause": win.send({ kind: "transport.pause" }); break
+        case "resume": win.send({ kind: "transport.resume" }); break
+        case "mode": win.send({ kind: "app.mode", mode: win.showMode ? "edit" : "show" }); break
+        case "save": Backend.save(); break
+        case "undo": win.send({ kind: "edit.undo" }); break
+        case "redo": win.send({ kind: "edit.redo" }); break
+        case "new": projectSwitch.newProject(); break
+        case "open": projectSwitch.openProject(); break
+        case "demo": projectSwitch.openDemo(); break
+        case "preshow": preshow.open(); break
+        case "presenter": presenterWin.visible = true; break
+        case "monitors": win.identifyMonitors(); break
+        case "notifications": notifications.open(); break
+        case "plugins": plugins.open(); break
+        case "settings": settings.open(); break
+        case "shortcuts": shortcuts.open(); break
+        case "about": about.open(); break
+        case "quit": Qt.quit(); break
+        }
+    }
 
     PresenterWindow { id: presenterWin; st: win.st; visible: false }
 
@@ -252,6 +335,8 @@ C.ApplicationWindow {
         target: Backend
         function onReply(kind, json) {
             const v = JSON.parse(json)
+            if (kind === "projectChosen") Qt.exit(0)     // sd-app opens it (File → New/Open/Recent)
+            if (kind === "recent") win.recent = (v || []).filter(r => r.exists && r.path !== Backend.option("project"))
             if (kind === "recovery" && v) recovery.open()
             if (kind === "warnings" && v) {
                 for (const w of v) {
@@ -267,6 +352,7 @@ C.ApplicationWindow {
         if (Backend.option("screenshot") !== "") {
             // "perf": run the first cue and keep going 10 s (frame transport measurement).
             if (Backend.option("screenshotView") === "perf") shotTimer.interval = 10000
+            if (Backend.option("screenshotView") === "timelineperf") shotTimer.interval = 9000
             prepTimer.start()
             shotTimer.start()
         }
@@ -279,6 +365,8 @@ C.ApplicationWindow {
             if (view === "show") win.send({ kind: "app.mode", mode: "show" })
             if (view === "presenter") presenterWin.visible = true
             if (view === "player") win.centerTab = 1
+            if (view === "timeline") win.centerTab = 3
+            if (view === "timelineperf") { win.centerTab = 3; timelineView.runPerf() }
             if (view === "screens") {
                 win.centerTab = 2
                 if (win.st.screenId) win.send({ kind: "screen.test_pattern", target: win.st.screenId, on: true })
@@ -290,6 +378,7 @@ C.ApplicationWindow {
             if (view === "alerts") notifications.open()
             if (view === "perf") { win.centerTab = 2; win.send({ kind: "transport.go" }) }
             if (view === "preshow") preshow.open()
+            if (view === "palette") palette.open()
 
         }
     }
