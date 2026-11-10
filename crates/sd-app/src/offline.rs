@@ -95,64 +95,212 @@ pub struct RenderReport {
     pub max_step: f32,
 }
 
-/// Render `seconds` of the show at `root` (started with GO in Auto mode) into a stereo WAV.
-pub fn render_audio(root: &Path, out: &Path, seconds: f64) -> Result<RenderReport> {
-    let loaded = sd_storage::load_project(root, &sd_storage::LoadOptions::new())?;
-    let doc = Arc::new(loaded.document);
-    let telemetry = TelemetryHub::new();
-    let engine = OfflineAudioEngine::new(sd_audio::AudioConfig::default(), telemetry)
-        .context("offline engine")?;
-    let rate = engine.sample_rate();
-    let shared = Shared(Arc::new(Mutex::new(engine)));
-    let docs =
-        sd_docs::DocsEngine::new(sd_docs::DocsConfig::new(root.join(".cache").join("docs")))?;
-    let engines = EngineSet {
-        audio: Box::new(shared.clone()),
-        video: Box::new(NullVideo::default()),
-        docs: Box::new(docs),
-        control: Box::new(NoControl),
-        plugins: None,
-    };
-    let resolver = ProjectResolver::new(root, sd_storage::MediaRoots::default());
-    let mut runner = ShowRunner::new(engines, Box::new(resolver), Arc::clone(&doc));
-    let cmd = |p| Command::new(CommandSource::Internal, p);
-    runner
-        .handle(
-            &cmd(CommandPayload::SetRunMode {
-                mode: RunMode::Auto,
-            }),
-            &doc,
-        )
-        .map_err(|e| anyhow::anyhow!(e.message))?;
-    shared.with(|e| {
-        e.wait_preloads(Duration::from_secs(5));
-    });
-    runner
-        .handle(&cmd(CommandPayload::Go), &doc)
-        .map_err(|e| anyhow::anyhow!("{} — {}", e.message, e.hint))?;
+/// A show driven block by block against the offline audio engine: the real Show Runner and
+/// audio engine without a device (§19.1). Used by `render-audio` and the end-to-end scenario
+/// tests (S1/S4/S5); video and documents are pluggable so tests can use fakes.
+pub struct OfflineShow {
+    pub runner: ShowRunner,
+    pub doc: Arc<sd_model::Document>,
+    engine: Shared,
+    rate: u32,
+    /// Rendered interleaved stereo since the start.
+    pub samples: Vec<f32>,
+    /// Every event returned by commands and ticks (alerts, runtime changes).
+    pub events: Vec<sd_model::Event>,
+    on_block: Option<Box<dyn FnMut(TimeUs) + Send>>,
+}
 
-    let block = 256usize;
-    let total = (seconds * f64::from(rate)) as usize;
-    let mut samples = Vec::with_capacity(total * 2);
-    let mut buf = vec![0f32; block * 2];
-    while samples.len() < total * 2 {
-        shared.with(|e| {
-            e.wait_for_io(block);
-            e.render_into(&mut buf);
-        });
-        samples.extend_from_slice(&buf);
-        runner.tick(&doc);
+impl std::fmt::Debug for OfflineShow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OfflineShow")
+            .field("rate", &self.rate)
+            .field("frames", &(self.samples.len() / 2))
+            .finish_non_exhaustive()
     }
-    samples.truncate(total * 2);
-    let peak = samples.iter().fold(0f32, |m, s| m.max(s.abs()));
-    let max_step = samples
+}
+
+/// Rendering granularity (frames); the runner ticks after every block (≈ 5.3 ms at 48 kHz).
+const BLOCK: usize = 256;
+
+impl OfflineShow {
+    /// Load the project at `root` with a null video engine and the real document engine.
+    pub fn open(root: &Path) -> Result<Self> {
+        let loaded = sd_storage::load_project(root, &sd_storage::LoadOptions::new())?;
+        let docs =
+            sd_docs::DocsEngine::new(sd_docs::DocsConfig::new(root.join(".cache").join("docs")))?;
+        Self::with_engines(
+            root,
+            Arc::new(loaded.document),
+            Box::new(NullVideo::default()),
+            Box::new(docs),
+        )
+    }
+
+    /// Custom video / document engines (fakes in tests). Media resolve relative to `root`.
+    pub fn with_engines(
+        root: &Path,
+        doc: Arc<sd_model::Document>,
+        video: Box<dyn VideoEngine>,
+        docs: Box<dyn DocumentEngine>,
+    ) -> Result<Self> {
+        let telemetry = TelemetryHub::new();
+        let engine = OfflineAudioEngine::new(sd_audio::AudioConfig::default(), telemetry)
+            .context("offline engine")?;
+        let rate = engine.sample_rate();
+        let shared = Shared(Arc::new(Mutex::new(engine)));
+        let engines = EngineSet {
+            audio: Box::new(shared.clone()),
+            video,
+            docs,
+            control: Box::new(NoControl),
+            plugins: None,
+        };
+        let resolver = ProjectResolver::new(root, sd_storage::MediaRoots::default());
+        let runner = ShowRunner::new(engines, Box::new(resolver), Arc::clone(&doc));
+        Ok(Self {
+            runner,
+            doc,
+            engine: shared,
+            rate,
+            samples: Vec::new(),
+            events: Vec::new(),
+            on_block: None,
+        })
+    }
+
+    /// Called after every rendered block with the block duration (e.g. to advance the
+    /// virtual clock of a fake video engine in step with the audio clock).
+    pub fn on_block(&mut self, f: impl FnMut(TimeUs) + Send + 'static) {
+        self.on_block = Some(Box::new(f));
+    }
+
+    pub fn sample_rate(&self) -> u32 {
+        self.rate
+    }
+
+    /// Show time (the audio master clock, CLK-02).
+    pub fn now(&self) -> TimeUs {
+        self.runner.now()
+    }
+
+    /// Submit a command as `source` (the runner's half of the core; no Edit commands here).
+    pub fn command_from(
+        &mut self,
+        source: CommandSource,
+        payload: CommandPayload,
+    ) -> Result<(), sd_model::CommandError> {
+        let ev = self
+            .runner
+            .handle(&Command::new(source, payload), &self.doc)?;
+        self.events.extend(ev);
+        Ok(())
+    }
+
+    /// Submit a command from the operator UI.
+    pub fn command(&mut self, payload: CommandPayload) -> Result<(), sd_model::CommandError> {
+        self.command_from(CommandSource::Ui, payload)
+    }
+
+    /// Wait (wall time) for pending preloads (armed cues, P-5).
+    pub fn wait_preloads(&mut self) {
+        self.engine.with(|e| {
+            e.wait_preloads(Duration::from_secs(5));
+        });
+    }
+
+    /// Render `d` of show time, ticking the runner after every block.
+    pub fn run_for(&mut self, d: TimeUs) {
+        let frames = (d.as_micros().max(0) as u64 * u64::from(self.rate) / 1_000_000) as usize;
+        let end = self.samples.len() + frames * 2;
+        let mut buf = vec![0f32; BLOCK * 2];
+        let block_dur = TimeUs((BLOCK as u64 * 1_000_000 / u64::from(self.rate)) as i64);
+        while self.samples.len() < end {
+            self.engine.with(|e| {
+                e.wait_for_io(BLOCK);
+                e.render_into(&mut buf);
+            });
+            self.samples.extend_from_slice(&buf);
+            if let Some(f) = self.on_block.as_mut() {
+                f(block_dur);
+            }
+            let ev = self.runner.tick(&self.doc);
+            self.events.extend(ev);
+        }
+    }
+
+    fn range(&self, from: TimeUs, to: TimeUs) -> &[f32] {
+        let idx = |t: TimeUs| {
+            ((t.as_micros().max(0) as u64 * u64::from(self.rate) / 1_000_000) as usize * 2)
+                .min(self.samples.len())
+        };
+        let (a, b) = (idx(from), idx(to));
+        &self.samples[a.min(b)..b]
+    }
+
+    /// RMS of both channels in `[from, to)` of show time.
+    pub fn rms(&self, from: TimeUs, to: TimeUs) -> f32 {
+        let s = self.range(from, to);
+        if s.is_empty() {
+            return 0.0;
+        }
+        (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt()
+    }
+
+    /// Peak absolute sample in `[from, to)`.
+    pub fn peak(&self, from: TimeUs, to: TimeUs) -> f32 {
+        self.range(from, to)
+            .iter()
+            .fold(0f32, |m, s| m.max(s.abs()))
+    }
+
+    /// Largest sample-to-sample jump in `[from, to)` — a click indicator (AUD-37).
+    pub fn max_step(&self, from: TimeUs, to: TimeUs) -> f32 {
+        max_step(self.range(from, to))
+    }
+
+    /// Alerts raised so far.
+    pub fn alerts(&self) -> Vec<sd_model::Alert> {
+        self.events
+            .iter()
+            .filter_map(|e| match e {
+                sd_model::Event::Alert(a) => Some(a.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+fn max_step(samples: &[f32]) -> f32 {
+    samples
         .chunks_exact(2)
         .collect::<Vec<_>>()
         .windows(2)
         .fold(0f32, |m, w| {
             m.max((w[1][0] - w[0][0]).abs())
                 .max((w[1][1] - w[0][1]).abs())
-        });
+        })
+}
+
+/// Render `seconds` of the show at `root` (started with GO in Auto mode) into a stereo WAV.
+pub fn render_audio(root: &Path, out: &Path, seconds: f64) -> Result<RenderReport> {
+    let mut show = OfflineShow::open(root)?;
+    let rate = show.sample_rate();
+    show.command_from(
+        CommandSource::Internal,
+        CommandPayload::SetRunMode {
+            mode: RunMode::Auto,
+        },
+    )
+    .map_err(|e| anyhow::anyhow!(e.message))?;
+    show.wait_preloads();
+    show.command_from(CommandSource::Internal, CommandPayload::Go)
+        .map_err(|e| anyhow::anyhow!("{} — {}", e.message, e.hint))?;
+    let total = (seconds * f64::from(rate)) as usize;
+    show.run_for(TimeUs((seconds * 1e6) as i64));
+    let mut samples = std::mem::take(&mut show.samples);
+    samples.truncate(total * 2);
+    let peak = samples.iter().fold(0f32, |m, s| m.max(s.abs()));
+    let max_step = max_step(&samples);
     sd_audio::wav::write_wav(out, &samples, 2, rate, sd_audio::wav::WavFormat::Pcm16)
         .context("cannot write WAV")?;
     Ok(RenderReport {

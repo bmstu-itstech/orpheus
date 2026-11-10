@@ -121,6 +121,14 @@ pub mod qobject {
         fn cpu_percent(self: Pin<&mut Backend>) -> f64;
         #[qinvokable]
         fn palette(self: &Backend, query: &QString, commands: &QString) -> QString;
+        #[qinvokable]
+        fn screen_edit(self: &Backend, op: &QString, args: &QString);
+        #[qinvokable]
+        fn screen_edit_persist(self: &Backend, op: &QString, args: &QString);
+        #[qinvokable]
+        fn layer_status(self: &Backend, layer: &QString) -> QString;
+        #[qinvokable]
+        fn preview_info(self: &Backend, screen: &QString) -> QString;
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -902,6 +910,64 @@ impl qobject::Backend {
         }
         let hits = crate::palette::search(&s(query), &items, 30);
         QString::from(&serde_json::to_string(&hits).unwrap_or_else(|_| "[]".into()))
+    }
+}
+
+impl qobject::Backend {
+    fn screen_job(&self, op: &QString, args: &QString, persist: bool) {
+        let (op, args) = (s(op), s(args));
+        let f: Build = Box::new(move |doc: &Document| {
+            let a: Value = serde_json::from_str(&args).map_err(|e| e.to_string())?;
+            crate::screen_actions::screen_op(doc, &op, &a)
+        });
+        self.job(if persist {
+            CmdJob::Persist(f)
+        } else {
+            CmdJob::Build(f)
+        });
+    }
+
+    /// Screens workspace edit (screen / layer / output / mapping, cue from a layer) — see
+    /// `screen_actions::screen_op`. Failures come back as toasts.
+    pub fn screen_edit(&self, op: &QString, args: &QString) {
+        self.screen_job(op, args, false);
+    }
+
+    /// Persist a change already applied live (opacity slider release): refusals in Show mode
+    /// are expected and silent, like the mixer faders.
+    pub fn screen_edit_persist(&self, op: &QString, args: &QString) {
+        self.screen_job(op, args, true);
+    }
+
+    /// What plays on a layer (telemetry `layer.<id>` from the Show Runner, ≈ 20 Hz):
+    /// `{asset, name, kind, position_us, duration_us, paused, loop, finished, cue}`; `{}` = empty.
+    pub fn layer_status(&self, layer: &QString) -> QString {
+        let Some(ctx) = ctx() else {
+            return QString::from("{}");
+        };
+        let v = ctx
+            .telemetry
+            .slot(&format!("layer.{}", s(layer)))
+            .get()
+            .map(|v| (*v).clone())
+            .unwrap_or_else(|| json!({}));
+        QString::from(&v.to_string())
+    }
+
+    /// Diagnostics of the latest preview frame: `{width, height, mean, lit}` (mean luma 0…255,
+    /// share of non-black pixels) — used by the scripted UI test to confirm frames appear.
+    pub fn preview_info(&self, screen: &QString) -> QString {
+        let img = ctx()
+            .and_then(|c| c.video_outputs.clone())
+            .and_then(|v| v.preview(&sd_model::ids::ScreenId::from_raw(s(screen))));
+        let v = match img {
+            Some(i) => {
+                let (mean, lit) = crate::screen_actions::image_stats(&i.pixels);
+                json!({"width": i.width, "height": i.height, "mean": mean, "lit": lit})
+            }
+            None => json!({}),
+        };
+        QString::from(&v.to_string())
     }
 }
 

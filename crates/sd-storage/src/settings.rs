@@ -94,6 +94,21 @@ impl AppSettings {
             .map(|d| d.config_dir().join(SETTINGS_FILE))
     }
 
+    /// OBS-01: the OS log directory — `~/Library/Logs/Orpheus` (macOS),
+    /// `$XDG_STATE_HOME/orpheus/logs` (Linux), `%LOCALAPPDATA%\orpheus-show\Orpheus\data\logs`
+    /// (Windows). `None` without a home directory.
+    pub fn default_log_dir() -> Option<PathBuf> {
+        if cfg!(target_os = "macos") {
+            return directories::BaseDirs::new()
+                .map(|b| b.home_dir().join("Library").join("Logs").join("Orpheus"));
+        }
+        directories::ProjectDirs::from("org", "orpheus-show", "Orpheus").map(|d| {
+            d.state_dir()
+                .unwrap_or_else(|| d.data_local_dir())
+                .join("logs")
+        })
+    }
+
     /// Loads settings; a missing file yields defaults.
     pub fn load(path: &Path) -> Result<Self> {
         let Some(bytes) = read_optional(path)? else {

@@ -332,7 +332,7 @@ impl UiServices for AppServices {
         context: MappingContext,
     ) -> Option<CommandPayload> {
         let doc = self.core.snapshot();
-        let resolver = sd_io_control::MappingResolver::with_defaults(&doc.mappings.mappings);
+        let resolver = sd_io_control::MappingResolver::for_document(&doc);
         let mods: Vec<&str> = modifiers.iter().map(String::as_str).collect();
         let src = sd_io_control::mapping::key_source(key, &mods);
         let cmd = resolver.resolve(&src, context)?.clone();

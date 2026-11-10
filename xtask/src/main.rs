@@ -4,6 +4,7 @@
 
 mod bootstrap;
 mod deps;
+mod package_macos;
 mod qt;
 mod tasks;
 mod util;
@@ -32,7 +33,8 @@ COMMANDS:
                                    or failures with --strict)
     check-deps                     Enforce module dependency rules (§8.8)
     gen-schemas                    Generate JSON schemas into docs/api (ARC-16)
-    package                        Release build staged into dist/orpheus-<ver>-<platform>/
+    package [--no-deploy]          Release build staged into dist/orpheus-<ver>-<platform>/
+                                   (macOS: Orpheus.app + macdeployqt; --no-deploy skips Qt)
     help                           Show this message
 ";
 

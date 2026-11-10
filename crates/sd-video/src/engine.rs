@@ -78,6 +78,7 @@ struct ScreenHandle {
     tx: Sender<ScreenCmd>,
     thread: Option<JoinHandle<()>>,
     positions: Arc<Slot<Vec<Option<TimeUs>>>>,
+    durations: Arc<Slot<Vec<Option<TimeUs>>>>,
 }
 
 impl ScreenHandle {
@@ -181,6 +182,7 @@ impl SdVideoEngine {
     ) -> Result<ScreenHandle, VideoError> {
         let (tx, rx) = crossbeam_channel::unbounded();
         let positions = Arc::new(Slot::default());
+        let durations = Arc::new(Slot::default());
         let renderer = ScreenRenderer::new(
             Arc::clone(&screen),
             number,
@@ -199,6 +201,7 @@ impl SdVideoEngine {
             preview: self.hub.preview_slot(&screen.id),
             diagnostics: self.hub.diagnostics_slot(&screen.id),
             positions: Arc::clone(&positions),
+            durations: Arc::clone(&durations),
             telemetry: self.cfg.telemetry.clone(),
             preview_settings: self.cfg.preview,
         };
@@ -212,6 +215,7 @@ impl SdVideoEngine {
             tx,
             thread: Some(thread),
             positions,
+            durations,
         })
     }
 
@@ -349,6 +353,15 @@ impl VideoEngine for SdVideoEngine {
     fn position(&self, slot: &LayerSlot) -> Option<TimeUs> {
         let h = self.screens.get(&slot.screen)?;
         h.positions.get()?.get(slot.layer).copied().flatten()
+    }
+
+    fn duration(&self, slot: &LayerSlot) -> Option<TimeUs> {
+        let h = self.screens.get(&slot.screen)?;
+        h.durations.get()?.get(slot.layer).copied().flatten()
+    }
+
+    fn seek(&mut self, slot: &LayerSlot, position: TimeUs) {
+        self.send_quiet(&slot.screen, ScreenCmd::Seek(slot.layer, position));
     }
 
     fn poll(&mut self) -> Vec<VideoEvent> {

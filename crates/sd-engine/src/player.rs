@@ -720,9 +720,14 @@ impl PlayerController {
                     self.emit_track(ctx);
                 })
         } else {
-            // Gapless (AUD-31) or with a pause between tracks (AUD-34).
+            // Gapless (AUD-31) or with a pause between tracks (AUD-34). Joins are sample-exact
+            // without the playlist/global fade; an item's own fade-in still applies (AUD-30).
             let at = ctx.audio.clock() + remaining.clamp_non_negative() + gap;
-            self.start_track(ctx, &npl, &nit, Some(at), Some(Ramp::INSTANT))
+            let own_fade = self
+                .lookup(ctx.doc, &nit)
+                .is_some_and(|(_, i)| i.fade_in_us.is_some());
+            let fade_in = (!own_fade).then_some(Ramp::INSTANT);
+            self.start_track(ctx, &npl, &nit, Some(at), fade_in)
                 .map(|t| self.upcoming = Some(t))
         };
         if let Err(e) = result {

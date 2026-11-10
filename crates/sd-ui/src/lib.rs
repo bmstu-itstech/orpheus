@@ -10,6 +10,7 @@
 
 pub mod actions;
 mod bridge;
+pub mod clipboard;
 pub mod context;
 pub mod fader;
 pub mod frames;
@@ -21,6 +22,7 @@ pub mod palette;
 pub mod panic_gesture;
 pub mod rows;
 pub mod runtime_view;
+pub mod screen_actions;
 pub mod services;
 pub mod sysload;
 pub mod theme;

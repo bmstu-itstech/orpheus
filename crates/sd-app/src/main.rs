@@ -80,7 +80,12 @@ fn parse_args() -> Result<Args> {
 
 fn main() -> Result<()> {
     let args = parse_args()?;
-    diagnostics::init_logging(None);
+    // OBS-01: daily log files in the OS log directory (+ stderr).
+    if let Some(path) =
+        diagnostics::init_logging(sd_storage::AppSettings::default_log_dir().as_deref())
+    {
+        tracing::info!("log file: {}", path.display());
+    }
     let crash_dir = match &args.project {
         Some(p) => p.join("crash"),
         None => sd_app::shell::settings_path()

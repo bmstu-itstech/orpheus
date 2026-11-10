@@ -148,6 +148,21 @@ impl LayerState {
         }
     }
 
+    /// Seek the current content (or the content about to appear) to a media position.
+    pub fn seek(&mut self, position: TimeUs, now: TimeUs) {
+        if let Some(p) = self.pending.as_mut() {
+            p.item.source.seek(position, now);
+            p.item.finished = false;
+        } else if let Some(it) = self.items.last_mut() {
+            it.source.seek(position, now);
+            it.finished = false;
+            if it.fading_out && it.on_end == OnEnd::FadeOut {
+                it.fading_out = false;
+                it.weight.ramp_to(now, 1.0, Ramp::INSTANT);
+            }
+        }
+    }
+
     pub fn set_props(&mut self, props: &LayerProps, ramp: Ramp, now: TimeUs) {
         self.opacity
             .ramp_to(now, props.opacity.clamp(0.0, 1.0), ramp);
@@ -170,6 +185,13 @@ impl LayerState {
 
     pub fn position(&self, now: TimeUs) -> Option<TimeUs> {
         self.items.last().and_then(|i| i.source.position(now))
+    }
+
+    pub fn duration(&self) -> Option<TimeUs> {
+        self.items
+            .last()
+            .and_then(|i| i.source.info())
+            .and_then(|i| i.duration)
     }
 
     pub fn dropped_frames(&self) -> u64 {

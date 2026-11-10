@@ -416,6 +416,9 @@ pub fn screen_rows(doc: &Document, rt: &RuntimeView) -> Vec<Value> {
                 "number": i + 1,
                 "name": s.name,
                 "resolution": format!("{}×{}", s.width, s.height),
+                "width": s.width,
+                "height": s.height,
+                "background": s.background,
                 "fps": s.fps,
                 "aspect": if s.height > 0 { f64::from(s.width) / f64::from(s.height) } else { 16.0 / 9.0 },
                 "blackout": f.blackout,
@@ -446,9 +449,17 @@ pub fn layer_rows(doc: &Document, view: &ViewParams) -> Vec<Value> {
             json!({
                 "id": l.id.as_str(),
                 "index": i,
+                "number": i + 1,
                 "name": l.name,
                 "level": l.opacity,
                 "blend": serde_json::to_value(l.blend).unwrap_or(Value::Null),
+                "fit": serde_json::to_value(l.transform.fit).unwrap_or(Value::Null),
+                "x": l.transform.x,
+                "y": l.transform.y,
+                "scaleX": l.transform.scale_x,
+                "scaleY": l.transform.scale_y,
+                "rotation": l.transform.rotation_deg,
+                "independent": l.independent,
                 "screen": s.id.as_str(),
             })
         })

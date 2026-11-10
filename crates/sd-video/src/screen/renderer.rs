@@ -37,6 +37,7 @@ pub enum ScreenCmd {
     SetProps(usize, LayerProps, Ramp),
     SetOpacity(usize, f32, Ramp),
     SetVolume(usize, f32, Ramp),
+    Seek(usize, TimeUs),
     Blackout(bool, Ramp),
     Freeze(bool),
     TestPattern(bool),
@@ -127,6 +128,7 @@ impl ScreenRenderer {
             self.held = None;
         }
         self.background = parse_color_or_black(&screen.background);
+        self.follow_layer_moves(&screen);
         let want = screen.layers.len().max(self.layers.len()).min(MAX_LAYERS);
         while self.layers.len() < want {
             let doc = screen.layers.get(self.layers.len());
@@ -137,6 +139,38 @@ impl ScreenRenderer {
         }
         self.screen = screen;
         self.number = number;
+    }
+
+    /// Layers were reordered/removed in the document: move runtime states (content, fades)
+    /// with their document layer (matched by id) so the picture stays on its layer (VID-10).
+    /// States of removed layers are dropped; layers beyond the document keep their index.
+    fn follow_layer_moves(&mut self, new: &Screen) {
+        let moves = self.screen.layer_moves(new);
+        if moves.iter().enumerate().all(|(i, m)| *m == Some(i)) {
+            return;
+        }
+        let target =
+            |i: usize| -> Option<usize> { if i < moves.len() { moves[i] } else { Some(i) } };
+        let n = new.layers.len().max(self.layers.len()).min(MAX_LAYERS);
+        let mut out: Vec<Option<LayerState>> = (0..n).map(|_| None).collect();
+        for (i, st) in std::mem::take(&mut self.layers).into_iter().enumerate() {
+            if let Some(t) = target(i).filter(|t| *t < n) {
+                if out[t].is_none() {
+                    out[t] = Some(st);
+                }
+            }
+        }
+        self.layers = out
+            .into_iter()
+            .map(|o| o.unwrap_or_else(|| LayerState::new(None, DEFAULT_END_FADE)))
+            .collect();
+        self.prepared.retain_mut(|p| match target(p.layer) {
+            Some(t) => {
+                p.layer = t;
+                true
+            }
+            None => false,
+        });
     }
 
     fn layer(&mut self, idx: usize) -> Option<&mut LayerState> {
@@ -209,6 +243,7 @@ impl ScreenRenderer {
                     );
                 }
             }
+            ScreenCmd::Seek(l, p) => self.with_layer(l, |x| x.seek(p, now)),
             ScreenCmd::Blackout(on, r) => self.blackout.ramp_to(now, if on { 1.0 } else { 0.0 }, r),
             ScreenCmd::Freeze(on) => self.frozen = on,
             ScreenCmd::TestPattern(on) => self.test_pattern = on,
@@ -291,6 +326,11 @@ impl ScreenRenderer {
 
     pub fn positions(&self, now: TimeUs) -> Vec<Option<TimeUs>> {
         self.layers.iter().map(|l| l.position(now)).collect()
+    }
+
+    /// Duration of the current content of every layer (`None` = still / unknown).
+    pub fn durations(&self) -> Vec<Option<TimeUs>> {
+        self.layers.iter().map(LayerState::duration).collect()
     }
 
     /// Frames dropped by sources (decoder late / skipped).

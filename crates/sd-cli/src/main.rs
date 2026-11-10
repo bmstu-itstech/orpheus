@@ -60,6 +60,31 @@ enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         rest: Vec<String>,
     },
+    /// Collect / Package (DAT-08, S6): copy the project with all used media and local plugins
+    /// into a new self-contained folder. Missing media are reported (exit 1).
+    Collect {
+        path: PathBuf,
+        /// Destination folder (must not exist or be empty).
+        dest: PathBuf,
+        /// Extra media roots (`{MEDIA}/…` references), may repeat.
+        #[arg(long = "media-root")]
+        media_roots: Vec<PathBuf>,
+    },
+    /// Relink missing media (DAT-06): search by path, absolute hint, name+size, SHA-256 under
+    /// the project folder, the media roots and `--search` folders. `--save` writes the fixed
+    /// references back (exit 1 while something is still missing).
+    Relink {
+        path: PathBuf,
+        /// Additional folders to search, may repeat.
+        #[arg(long)]
+        search: Vec<PathBuf>,
+        /// Extra media roots, may repeat.
+        #[arg(long = "media-root")]
+        media_roots: Vec<PathBuf>,
+        /// Save the project with the updated references.
+        #[arg(long)]
+        save: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -84,7 +109,113 @@ fn run(cmd: Cmd) -> Result<ExitCode> {
         Cmd::Info { path } => cmd_info(&path),
         Cmd::Run { path, rest } => cmd_run(&path, &rest),
         Cmd::RenderAudio { path, rest } => cmd_render(&path, &rest),
+        Cmd::Collect {
+            path,
+            dest,
+            media_roots,
+        } => cmd_collect(&path, &dest, media_roots),
+        Cmd::Relink {
+            path,
+            search,
+            media_roots,
+            save,
+        } => cmd_relink(&path, search, media_roots, save),
     }
+}
+
+/// Media roots: settings first, then the command line.
+fn media_roots(extra: Vec<PathBuf>) -> sd_storage::MediaRoots {
+    let mut roots = sd_storage::AppSettings::default_path()
+        .map(|p| sd_storage::AppSettings::load_or_default(&p).0.media_roots)
+        .unwrap_or_default();
+    roots.extend(extra);
+    sd_storage::MediaRoots::new(roots)
+}
+
+fn cmd_collect(path: &Path, dest: &Path, extra_roots: Vec<PathBuf>) -> Result<ExitCode> {
+    let loaded = open(path)?;
+    let roots = media_roots(extra_roots);
+    let dest = with_extension(dest);
+    let report = sd_storage::package::collect(&loaded.document, path, &roots, &dest)
+        .with_context(|| format!("collecting into {}", dest.display()))?;
+    println!(
+        "collected {} → {} ({} file(s), {} bytes)",
+        path.display(),
+        dest.display(),
+        report.copied.len(),
+        report.bytes_copied
+    );
+    for id in &report.missing {
+        let name = loaded
+            .document
+            .asset(id)
+            .map_or_else(|| id.to_string(), |a| a.display_name().to_owned());
+        println!("missing: {name} ({id})");
+    }
+    Ok(if report.missing.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        println!("hint: relink the missing files on this or the target computer (`sd-cli relink`)");
+        ExitCode::from(1)
+    })
+}
+
+fn cmd_relink(
+    path: &Path,
+    search: Vec<PathBuf>,
+    extra_roots: Vec<PathBuf>,
+    save: bool,
+) -> Result<ExitCode> {
+    use sd_storage::relink::{RelinkMethod, RelinkStatus};
+    let mut loaded = open(path)?;
+    let roots = media_roots(extra_roots);
+    let mut ctx = sd_storage::RelinkContext::new(path, &roots);
+    ctx.extra_dirs = search;
+    let report = sd_storage::relink(&loaded.document, &ctx)?;
+    let mut missing = 0;
+    let mut changed = 0;
+    for e in &report.entries {
+        let name = loaded
+            .document
+            .asset(&e.asset)
+            .map_or_else(|| e.asset.to_string(), |a| a.display_name().to_owned());
+        match &e.status {
+            RelinkStatus::Found {
+                changed: false,
+                method: RelinkMethod::StoredPath,
+                ..
+            } => {}
+            RelinkStatus::Found {
+                path: p, method, ..
+            } => {
+                changed += 1;
+                println!("found:   {name} → {} ({method:?})", p.display());
+            }
+            RelinkStatus::Missing => {
+                missing += 1;
+                println!("missing: {name}");
+            }
+        }
+    }
+    println!("{changed} relinked, {missing} missing");
+    if save && changed > 0 {
+        report.apply(&mut loaded.document);
+        sd_storage::save_project(
+            path,
+            &loaded.document,
+            &mut loaded.files,
+            &Default::default(),
+        )
+        .with_context(|| format!("saving {}", path.display()))?;
+        println!("saved {}", path.display());
+    } else if changed > 0 {
+        println!("hint: add --save to write the new references into the project");
+    }
+    Ok(if missing > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 fn with_extension(path: &Path) -> PathBuf {

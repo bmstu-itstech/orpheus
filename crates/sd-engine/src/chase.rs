@@ -208,6 +208,7 @@ impl ShowRunner {
                     white: false,
                     on_end: p.on_end,
                     owner: Some(cue.id.clone()),
+                    page_transition: p.page_transition.page(),
                 };
                 st.slots.insert(slot, SlotState::Document(d, cue.clone()));
             }
@@ -258,6 +259,22 @@ impl ShowRunner {
             let on = st.blackout.get(&s.id).copied().unwrap_or(false);
             let _ = self.screen_action(s.id.as_str(), ScreenAction::Blackout, on, TimeUs::ZERO);
         }
+        // Layers that cues filled *after* the target point must be empty there (S4: a jump
+        // back removes a backdrop that only comes later).
+        let mut stale: Vec<LayerSlot> = self
+            .slot_owner
+            .keys()
+            .chain(self.docs.keys())
+            .filter(|s| !st.slots.contains_key(*s))
+            .cloned()
+            .collect();
+        stale.sort_by(|a, b| (a.screen.as_str(), a.layer).cmp(&(b.screen.as_str(), b.layer)));
+        stale.dedup();
+        for slot in stale {
+            self.e.video.clear(&slot, Transition::Cut);
+            self.docs.remove(&slot);
+            self.slot_owner.remove(&slot);
+        }
         let mut slots: Vec<_> = st.slots.into_iter().collect();
         slots.sort_by(|a, b| {
             (a.0.screen.as_str(), a.0.layer).cmp(&(b.0.screen.as_str(), b.0.layer))
@@ -267,6 +284,7 @@ impl ShowRunner {
                 SlotState::Empty => {
                     self.e.video.clear(&slot, Transition::Cut);
                     self.docs.remove(&slot);
+                    self.layer_media.remove(&slot);
                 }
                 SlotState::Media(cue) => {
                     let mut c = cue.clone();

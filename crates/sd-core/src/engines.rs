@@ -287,6 +287,13 @@ pub trait VideoEngine: Send {
     fn freeze(&mut self, screen: &ScreenId, on: bool);
     fn test_pattern(&mut self, screen: &ScreenId, on: bool);
     fn position(&self, slot: &LayerSlot) -> Option<TimeUs>;
+    /// Seek the current content of the slot to a media position (VID-14, Screens transport).
+    /// Default: unsupported, ignored.
+    fn seek(&mut self, _slot: &LayerSlot, _position: TimeUs) {}
+    /// Duration of the current content of the slot, if known (default: unknown).
+    fn duration(&self, _slot: &LayerSlot) -> Option<TimeUs> {
+        None
+    }
     fn poll(&mut self) -> Vec<VideoEvent>;
 }
 

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use sd_model::entities::Curve;
+use sd_model::entities::{Curve, Layer};
 
 use super::*;
 use crate::compositor::CpuCompositor;
@@ -206,4 +206,29 @@ fn layers_grow_on_demand_and_configure_syncs_doc_props() {
     r.handle(ScreenCmd::Configure(Arc::new(s), 1), ms(0));
     assert_eq!(r.layers[0].props.opacity, 0.25);
     assert_eq!(r.layers.len(), 6);
+}
+
+#[test]
+fn vid_10_reordering_layers_moves_their_content() {
+    let mut r = renderer(32, 18);
+    let mut s = (*r.screen).clone();
+    s.layers = vec![Layer::new("A"), Layer::new("B"), Layer::new("C")];
+    r.configure(Arc::new(s.clone()), 1, ms(0));
+    r.handle(ScreenCmd::Show(0, color("#ff0000"), Transition::Cut), ms(0));
+    r.handle(ScreenCmd::Show(1, color("#00ff00"), Transition::Cut), ms(0));
+    assert_eq!(centre(&r.render(ms(33))), [0, 255, 0]);
+    // A (red) moves to the top: red is now visible, green below it.
+    s.layers = vec![
+        s.layers[1].clone(),
+        s.layers[2].clone(),
+        s.layers[0].clone(),
+    ];
+    r.configure(Arc::new(s.clone()), 1, ms(40));
+    assert_eq!(centre(&r.render(ms(66))), [255, 0, 0], "red layer on top");
+    // Remove the red layer: its content goes with it.
+    s.layers.pop();
+    r.configure(Arc::new(s.clone()), 1, ms(70));
+    assert_eq!(centre(&r.render(ms(100))), [0, 255, 0]);
+    r.handle(ScreenCmd::Clear(0, Transition::Cut), ms(110));
+    assert_eq!(centre(&r.render(ms(133))), [0, 0, 0], "nothing left");
 }

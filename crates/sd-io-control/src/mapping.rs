@@ -219,6 +219,16 @@ impl MappingResolver {
         Self { mappings }
     }
 
+    /// Everything a project binds, in priority order: `mappings.json`, then the cue triggers
+    /// (TRG-01 hotkey / MIDI / OSC / HTTP → start that cue), then the built-in profiles.
+    pub fn for_document(doc: &sd_model::Document) -> Self {
+        let mut v = doc.mappings.mappings.clone();
+        v.extend(cue_trigger_mappings(doc));
+        v.extend(cue_list_profile().mappings);
+        v.extend(presentation_profile().mappings);
+        Self::new(v)
+    }
+
     /// Project mappings first, then the built-in cue-list and presentation profiles.
     pub fn with_defaults(project: &[Mapping]) -> Self {
         let mut v = project.to_vec();
@@ -491,6 +501,66 @@ pub fn key_source(key: &str, modifiers: &[&str]) -> ControlSource {
     }
 }
 
+/// TRG-01: cue triggers of kind hotkey / MIDI / OSC / HTTP as global mappings that start the
+/// cue (`cue.start`). One input path for everything (CTL-01): the same Edit/Show rules,
+/// learn mode and conflict detection apply. A MIDI trigger needs a note or a controller;
+/// hotkeys are written like `Ctrl+Shift+F1`.
+pub fn cue_trigger_mappings(doc: &sd_model::Document) -> Vec<Mapping> {
+    use sd_model::cue::Trigger;
+    let mut out = Vec::new();
+    for seq in &doc.sequences {
+        for cue in seq.all_cues() {
+            for (i, t) in cue.triggers.iter().enumerate() {
+                let source = match t {
+                    Trigger::Hotkey { key } => {
+                        let parts: Vec<&str> = key
+                            .split('+')
+                            .map(str::trim)
+                            .filter(|p| !p.is_empty())
+                            .collect();
+                        let Some((k, mods)) = parts.split_last() else {
+                            continue;
+                        };
+                        key_source(k, mods)
+                    }
+                    Trigger::Midi {
+                        channel,
+                        note,
+                        controller,
+                    } => match (note, controller) {
+                        (Some(n), _) => midi_source(MidiMessageKind::NoteOn, *channel, Some(*n)),
+                        (None, Some(c)) => {
+                            midi_source(MidiMessageKind::ControlChange, *channel, Some(*c))
+                        }
+                        (None, None) => continue,
+                    },
+                    Trigger::Osc { address } if !address.trim().is_empty() => ControlSource::Osc {
+                        address: address.trim().to_owned(),
+                    },
+                    // `POST /api/v1/trigger/<path>` reports `/<path>`.
+                    Trigger::Http { path } if !path.trim().is_empty() => ControlSource::Http {
+                        path: format!("/{}", path.trim().trim_start_matches('/')),
+                    },
+                    _ => continue,
+                };
+                out.push(Mapping {
+                    id: sd_model::ids::MappingId::from_raw(format!(
+                        "trigger:{}:{i}",
+                        cue.id.as_str()
+                    )),
+                    source,
+                    context: MappingContext::Global,
+                    command: Box::new(CommandPayload::CueStart {
+                        cue: sd_model::CueRef::id(cue.id.clone()),
+                    }),
+                    extra: Default::default(),
+                });
+            }
+        }
+    }
+    out
+}
+
 /// Helper: a MIDI pattern.
 pub fn midi_source(msg: MidiMessageKind, channel: Option<u8>, number: Option<u8>) -> ControlSource {
     let (note, controller, program) = match msg {
@@ -746,5 +816,70 @@ mod tests {
         assert_eq!(normalize_key("Key_PageDown"), "PageDown");
         assert_eq!(normalize_key("b"), "B");
         assert_eq!(normalize_key("→"), "Right");
+    }
+
+    #[test]
+    fn trg_01_cue_triggers_become_mappings_that_start_the_cue() {
+        use sd_model::cue::{Cue, Trigger, kinds};
+        let mut d = sd_model::Document::new_default("T", "2026-01-01T00:00:00Z", "0");
+        let mut c = Cue::new(kinds::MEMO, "x").with_number("7");
+        c.triggers = vec![
+            Trigger::Hotkey {
+                key: "Ctrl+Shift+F1".into(),
+            },
+            Trigger::Midi {
+                channel: Some(1),
+                note: Some(60),
+                controller: None,
+            },
+            Trigger::Midi {
+                channel: None,
+                note: None,
+                controller: None,
+            },
+            Trigger::Osc {
+                address: "/show/intro".into(),
+            },
+            Trigger::Http {
+                path: "intro".into(),
+            },
+            Trigger::ShowStart,
+        ];
+        let id = c.id.clone();
+        std::sync::Arc::make_mut(&mut d.sequences[0])
+            .children
+            .push(c);
+        let maps = cue_trigger_mappings(&d);
+        assert_eq!(
+            maps.len(),
+            4,
+            "incomplete MIDI and non-input triggers are skipped"
+        );
+        let r = MappingResolver::for_document(&d);
+        let start = CommandPayload::CueStart {
+            cue: sd_model::CueRef::id(id),
+        };
+        let g = MappingContext::Global;
+        assert_eq!(
+            r.resolve(&key_source("F1", &["Shift", "Ctrl"]), g),
+            Some(&start)
+        );
+        assert_eq!(
+            r.resolve(&midi_source(MidiMessageKind::NoteOn, Some(1), Some(60)), g),
+            Some(&start)
+        );
+        let osc = ControlSource::Osc {
+            address: "/show/intro".into(),
+        };
+        assert_eq!(r.resolve(&osc, g), Some(&start));
+        let http = ControlSource::Http {
+            path: "/intro".into(),
+        };
+        assert_eq!(r.resolve(&http, g), Some(&start));
+        // Built-in profiles are still there (Space = GO in the cue list).
+        assert!(
+            r.resolve(&key_source("Space", &[]), MappingContext::CueList)
+                .is_some()
+        );
     }
 }

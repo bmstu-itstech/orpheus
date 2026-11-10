@@ -334,6 +334,10 @@
         <source>Disabled</source>
         <translation>Disabled</translation>
     </message>
+    <message>
+        <source>Space</source>
+        <translation>Space</translation>
+    </message>
 </context>
 <context>
     <name>LibraryPanel</name>
@@ -417,20 +421,12 @@
         <translation>Open project…</translation>
     </message>
     <message>
-        <source>Open recent</source>
-        <translation>Open recent</translation>
-    </message>
-    <message>
         <source>Open demo project</source>
         <translation>Open demo project</translation>
     </message>
     <message>
         <source>Save</source>
         <translation>Save</translation>
-    </message>
-    <message>
-        <source>Command palette…</source>
-        <translation>Command palette…</translation>
     </message>
     <message>
         <source>Undo</source>
@@ -443,10 +439,6 @@
     <message>
         <source>Pre-show check…</source>
         <translation>Pre-show check…</translation>
-    </message>
-    <message>
-        <source>Presenter View</source>
-        <translation>Presenter View</translation>
     </message>
     <message>
         <source>Show monitor numbers</source>
@@ -503,6 +495,26 @@
     <message>
         <source>Open recent: %1</source>
         <translation>Open recent: %1</translation>
+    </message>
+    <message>
+        <source>Presenter View window</source>
+        <translation>Presenter View window</translation>
+    </message>
+    <message>
+        <source>Show/hide the library</source>
+        <translation>Show/hide the library</translation>
+    </message>
+    <message>
+        <source>Show/hide the inspector</source>
+        <translation>Show/hide the inspector</translation>
+    </message>
+    <message>
+        <source>Show/hide the mixer</source>
+        <translation>Show/hide the mixer</translation>
+    </message>
+    <message>
+        <source>Show/hide the toolbar</source>
+        <translation>Show/hide the toolbar</translation>
     </message>
 </context>
 <context>
@@ -989,6 +1001,25 @@
     <message>
         <source>Layers</source>
         <translation>Layers</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n layer(s)</source>
+        <translation>
+            <numerusform>%n layer</numerusform>
+            <numerusform>%n layers</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Add a layer first</source>
+        <translation>Add a layer first</translation>
+    </message>
+    <message>
+        <source>Add screen</source>
+        <translation>Add screen</translation>
+    </message>
+    <message>
+        <source>Play on «%1»</source>
+        <translation>Play on «%1»</translation>
     </message>
 </context>
 <context>
@@ -1519,10 +1550,6 @@
         <source>SHOW</source>
         <translation>SHOW</translation>
     </message>
-    <message>
-        <source>Menu</source>
-        <translation>Menu</translation>
-    </message>
 </context>
 <context>
     <name>TimelineView</name>
@@ -1786,6 +1813,509 @@
     <message>
         <source>%1 tracks · %2 clips</source>
         <translation>%1 tracks · %2 clips</translation>
+    </message>
+</context>
+<context>
+    <name>AppMenuBar</name>
+    <message>
+        <source>File</source>
+        <translation>File</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Edit</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Show</translation>
+    </message>
+    <message>
+        <source>View</source>
+        <translation>View</translation>
+    </message>
+    <message>
+        <source>Tools</source>
+        <translation>Tools</translation>
+    </message>
+    <message>
+        <source>Help</source>
+        <translation>Help</translation>
+    </message>
+    <message>
+        <source>New project…</source>
+        <translation>New project…</translation>
+    </message>
+    <message>
+        <source>Open project…</source>
+        <translation>Open project…</translation>
+    </message>
+    <message>
+        <source>Open recent</source>
+        <translation>Open recent</translation>
+    </message>
+    <message>
+        <source>Open demo project</source>
+        <translation>Open demo project</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>Quit</source>
+        <translation>Quit</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>Redo</source>
+        <translation>Redo</translation>
+    </message>
+    <message>
+        <source>Add cue</source>
+        <translation>Add cue</translation>
+    </message>
+    <message>
+        <source>Delete selected cue</source>
+        <translation>Delete selected cue</translation>
+    </message>
+    <message>
+        <source>GO — start the next cue</source>
+        <translation>GO — start the next cue</translation>
+    </message>
+    <message>
+        <source>Pause all</source>
+        <translation>Pause all</translation>
+    </message>
+    <message>
+        <source>Resume all</source>
+        <translation>Resume all</translation>
+    </message>
+    <message>
+        <source>Stop all cues</source>
+        <translation>Stop all cues</translation>
+    </message>
+    <message>
+        <source>Run mode</source>
+        <translation>Run mode</translation>
+    </message>
+    <message>
+        <source>Manual</source>
+        <translation>Manual</translation>
+    </message>
+    <message>
+        <source>Semi-auto</source>
+        <translation>Semi-auto</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>Switch to Edit mode</source>
+        <translation>Switch to Edit mode</translation>
+    </message>
+    <message>
+        <source>Switch to Show mode</source>
+        <translation>Switch to Show mode</translation>
+    </message>
+    <message>
+        <source>Pre-show check…</source>
+        <translation>Pre-show check…</translation>
+    </message>
+    <message>
+        <source>Notifications…</source>
+        <translation>Notifications…</translation>
+    </message>
+    <message>
+        <source>Cue List</source>
+        <translation>Cue List</translation>
+    </message>
+    <message>
+        <source>Player</source>
+        <translation>Player</translation>
+    </message>
+    <message>
+        <source>Screens</source>
+        <translation>Screens</translation>
+    </message>
+    <message>
+        <source>Timeline</source>
+        <translation>Timeline</translation>
+    </message>
+    <message>
+        <source>Toolbar</source>
+        <translation>Toolbar</translation>
+    </message>
+    <message>
+        <source>Library</source>
+        <translation>Library</translation>
+    </message>
+    <message>
+        <source>Inspector</source>
+        <translation>Inspector</translation>
+    </message>
+    <message>
+        <source>Mixer</source>
+        <translation>Mixer</translation>
+    </message>
+    <message>
+        <source>Presentation panel</source>
+        <translation>Presentation panel</translation>
+    </message>
+    <message>
+        <source>Presenter View window</source>
+        <translation>Presenter View window</translation>
+    </message>
+    <message>
+        <source>Show monitor numbers</source>
+        <translation>Show monitor numbers</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Language</translation>
+    </message>
+    <message>
+        <source>Command palette…</source>
+        <translation>Command palette…</translation>
+    </message>
+    <message>
+        <source>Plugins…</source>
+        <translation>Plugins…</translation>
+    </message>
+    <message>
+        <source>Settings…</source>
+        <translation>Settings…</translation>
+    </message>
+    <message>
+        <source>Outputs: windowed (test mode)</source>
+        <translation>Outputs: windowed (test mode)</translation>
+    </message>
+    <message>
+        <source>Outputs: full screen on displays</source>
+        <translation>Outputs: full screen on displays</translation>
+    </message>
+    <message>
+        <source>Keyboard shortcuts</source>
+        <translation>Keyboard shortcuts</translation>
+    </message>
+    <message>
+        <source>About Orpheus</source>
+        <translation>About Orpheus</translation>
+    </message>
+</context>
+<context>
+    <name>MainToolBar</name>
+    <message>
+        <source>New</source>
+        <translation>New</translation>
+    </message>
+    <message>
+        <source>New project…</source>
+        <translation>New project…</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>Open project…</source>
+        <translation>Open project…</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>Save the project</source>
+        <translation>Save the project</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>Undo the last change</source>
+        <translation>Undo the last change</translation>
+    </message>
+    <message>
+        <source>Redo</source>
+        <translation>Redo</translation>
+    </message>
+    <message>
+        <source>Pre-show check</source>
+        <translation>Pre-show check</translation>
+    </message>
+    <message>
+        <source>Check outputs, devices and media before the show</source>
+        <translation>Check outputs, devices and media before the show</translation>
+    </message>
+    <message>
+        <source>Presenter</source>
+        <translation>Presenter</translation>
+    </message>
+    <message>
+        <source>Open Presenter View in a separate window</source>
+        <translation>Open Presenter View in a separate window</translation>
+    </message>
+    <message>
+        <source>Monitors</source>
+        <translation>Monitors</translation>
+    </message>
+    <message>
+        <source>Show monitor numbers on every display</source>
+        <translation>Show monitor numbers on every display</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Settings</translation>
+    </message>
+    <message>
+        <source>Settings…</source>
+        <translation>Settings…</translation>
+    </message>
+    <message>
+        <source>Commands</source>
+        <translation>Commands</translation>
+    </message>
+    <message>
+        <source>Command palette — find and run any command</source>
+        <translation>Command palette — find and run any command</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>More</translation>
+    </message>
+</context>
+<context>
+    <name>ScreenSettings</name>
+    <message>
+        <source>Background</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Click again to remove the screen</source>
+        <translation>Click again to remove the screen</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>fps</source>
+        <translation>fps</translation>
+    </message>
+    <message>
+        <source>Frame rate</source>
+        <translation>Frame rate</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Remove screen</source>
+        <translation>Remove screen</translation>
+    </message>
+    <message>
+        <source>Resolution</source>
+        <translation>Resolution</translation>
+    </message>
+    <message>
+        <source>Screen settings</source>
+        <translation>Screen settings</translation>
+    </message>
+</context>
+<context>
+    <name>LayerTransport</name>
+    <message>
+        <source>Add a media cue to the Cue List that plays this on this layer</source>
+        <translation>Add a media cue to the Cue List that plays this on this layer</translation>
+    </message>
+    <message>
+        <source>Clear the layer (with the chosen transition)</source>
+        <translation>Clear the layer (with the chosen transition)</translation>
+    </message>
+    <message>
+        <source>Create cue</source>
+        <translation>Create cue</translation>
+    </message>
+    <message>
+        <source>cue %1</source>
+        <translation>cue %1</translation>
+    </message>
+    <message>
+        <source>Cut</source>
+        <translation>Cut</translation>
+    </message>
+    <message>
+        <source>Empty — drag an image or video from the Library onto a layer or the preview</source>
+        <translation>Empty — drag an image or video from the Library onto a layer or the preview</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>ended</translation>
+    </message>
+    <message>
+        <source>Loop</source>
+        <translation>Loop</translation>
+    </message>
+    <message>
+        <source>No layer</source>
+        <translation>No layer</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pause</translation>
+    </message>
+    <message>
+        <source>paused</source>
+        <translation>paused</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Resume</translation>
+    </message>
+    <message>
+        <source>Transition</source>
+        <translation>Transition</translation>
+    </message>
+</context>
+<context>
+    <name>ScreenLayersPanel</name>
+    <message>
+        <source>Add layer (on top)</source>
+        <translation>Add layer (on top)</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Add</translation>
+    </message>
+    <message>
+        <source>Blend</source>
+        <translation>Blend</translation>
+    </message>
+    <message>
+        <source>empty</source>
+        <translation>empty</translation>
+    </message>
+    <message>
+        <source>Fill (crop)</source>
+        <translation>Fill (crop)</translation>
+    </message>
+    <message>
+        <source>Fit (letterbox)</source>
+        <translation>Fit (letterbox)</translation>
+    </message>
+    <message>
+        <source>Fit</source>
+        <translation>Fit</translation>
+    </message>
+    <message>
+        <source>Independent layer</source>
+        <translation>Independent layer</translation>
+    </message>
+    <message>
+        <source>Layer</source>
+        <translation>Layer</translation>
+    </message>
+    <message>
+        <source>Layers</source>
+        <translation>Layers</translation>
+    </message>
+    <message>
+        <source>Move down</source>
+        <translation>Move down</translation>
+    </message>
+    <message>
+        <source>Move up</source>
+        <translation>Move up</translation>
+    </message>
+    <message>
+        <source>Multiply</source>
+        <translation>Multiply</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>No layers — press +</source>
+        <translation>No layers — press +</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Normal</translation>
+    </message>
+    <message>
+        <source>Opacity</source>
+        <translation>Opacity</translation>
+    </message>
+    <message>
+        <source>Original size</source>
+        <translation>Original size</translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <translation>Position</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>Reset position, scale and rotation</source>
+        <translation>Reset position, scale and rotation</translation>
+    </message>
+    <message>
+        <source>Rotation</source>
+        <translation>Rotation</translation>
+    </message>
+    <message>
+        <source>Scale</source>
+        <translation>Scale</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <comment>blend mode</comment>
+        <translation>Screen</translation>
+    </message>
+    <message>
+        <source>Stretch</source>
+        <translation>Stretch</translation>
+    </message>
+</context>
+<context>
+    <name>ScreenOutputsPanel</name>
+    <message>
+        <source>— not mapped —</source>
+        <translation>— not mapped —</translation>
+    </message>
+    <message>
+        <source>Auto (by number)</source>
+        <translation>Auto (by number)</translation>
+    </message>
+    <message>
+        <source>Display output</source>
+        <translation>Display output</translation>
+    </message>
+    <message>
+        <source>No display outputs — add one to show a screen on a monitor or projector</source>
+        <translation>No display outputs — add one to show a screen on a monitor or projector</translation>
+    </message>
+    <message>
+        <source>Outputs</source>
+        <translation>Outputs</translation>
+    </message>
+    <message>
+        <source>Remove output</source>
+        <translation>Remove output</translation>
+    </message>
+    <message>
+        <source>Show monitor numbers</source>
+        <translation>Show monitor numbers</translation>
     </message>
 </context>
 </TS>

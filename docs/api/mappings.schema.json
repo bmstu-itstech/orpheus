@@ -1919,6 +1919,166 @@
           ]
         },
         {
+          "description": "Show an asset on a layer now (same engine path as a `media` cue).",
+          "type": "object",
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/Id"
+            },
+            "fade_us": {
+              "description": "Dissolve duration; `None`/0 = cut.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TimeUs"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "layer.play"
+            },
+            "layer": {
+              "type": "string"
+            },
+            "loop": {
+              "type": "boolean",
+              "default": false
+            },
+            "screen": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "screen",
+            "layer",
+            "asset"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "layer.pause"
+            },
+            "layer": {
+              "type": "string"
+            },
+            "screen": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "screen",
+            "layer"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "layer.resume"
+            },
+            "layer": {
+              "type": "string"
+            },
+            "screen": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "screen",
+            "layer"
+          ]
+        },
+        {
+          "description": "Clear the layer (fade out when `fade_us` > 0).",
+          "type": "object",
+          "properties": {
+            "fade_us": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TimeUs"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "layer.clear"
+            },
+            "layer": {
+              "type": "string"
+            },
+            "screen": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "screen",
+            "layer"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "layer.seek"
+            },
+            "layer": {
+              "type": "string"
+            },
+            "position_us": {
+              "$ref": "#/$defs/TimeUs"
+            },
+            "screen": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "screen",
+            "layer",
+            "position_us"
+          ]
+        },
+        {
+          "description": "Loop the video on the layer (on) or let it end (off).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "layer.loop"
+            },
+            "layer": {
+              "type": "string"
+            },
+            "on": {
+              "type": "boolean"
+            },
+            "screen": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "screen",
+            "layer",
+            "on"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "kind": {

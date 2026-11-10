@@ -116,3 +116,66 @@ fn arc_03_run_headless_and_render_audio() {
     let out = sd_cli(&["run", "/definitely/not/here.sdshow"]);
     assert_eq!(out.status.code(), Some(2));
 }
+
+/// DAT-08 / DAT-06 (S6): `collect` packs the project with its media; on the "other computer"
+/// a moved file is found again with `relink --search … --save`.
+#[test]
+fn dat_08_dat_06_collect_then_relink_from_the_command_line() {
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("Show.sdshow");
+    let mut loaded = sd_storage::create_project(&root, "Show").unwrap();
+    // A media file outside the project folder.
+    let outside = t.path().join("elsewhere");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("song.wav"), b"RIFF-not-really-a-wav").unwrap();
+    let mr = sd_storage::media::media_ref_for(
+        &outside.join("song.wav"),
+        &root,
+        &sd_storage::MediaRoots::default(),
+    )
+    .unwrap();
+    std::sync::Arc::make_mut(&mut loaded.document.library)
+        .assets
+        .push(sd_model::entities::Asset {
+            id: sd_model::ids::AssetId::from_raw("song"),
+            kind: sd_model::entities::AssetKind::Audio,
+            name: None,
+            media_ref: mr,
+            probe: Default::default(),
+            tags: vec![],
+            extra: Default::default(),
+        });
+    sd_storage::save_project(
+        &root,
+        &loaded.document,
+        &mut loaded.files,
+        &Default::default(),
+    )
+    .unwrap();
+
+    let pkg = t.path().join("Package");
+    let out = sd_cli(&["collect", s(&root), s(&pkg)]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let pkg = t.path().join("Package.sdshow");
+    assert!(pkg.join("media/audio/song.wav").is_file());
+    let out = sd_cli(&["validate", s(&pkg)]);
+    assert_eq!(out.status.code(), Some(0));
+
+    // "Other computer": the file was moved into a folder the project does not know.
+    std::fs::rename(pkg.join("media/audio/song.wav"), t.path().join("song.wav")).unwrap();
+    let out = sd_cli(&["relink", s(&pkg)]);
+    assert_eq!(out.status.code(), Some(1), "still missing without --search");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("missing: song.wav"));
+    let out = sd_cli(&["relink", s(&pkg), "--search", s(t.path()), "--save"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let out = sd_cli(&["relink", s(&pkg)]);
+    assert!(out.status.success(), "references were saved");
+}

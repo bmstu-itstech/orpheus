@@ -71,6 +71,8 @@ pub struct DocState {
     pub white: bool,
     pub on_end: crate::params::DocEnd,
     pub owner: Option<CueId>,
+    /// DOC-13: transition used when navigating between pages.
+    pub page_transition: sd_core::engines::Transition,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -112,6 +114,12 @@ pub struct ShowRunner {
     pub(crate) telemetry: Option<(std::sync::Arc<sd_core::telemetry::TelemetryHub>, TimeUs)>,
     /// Playing timelines (TL-05).
     pub(crate) tl: crate::timeline::Timelines,
+    /// What is on every layer slot (Screens workspace, `layer.*` commands).
+    pub(crate) layer_media: HashMap<LayerSlot, crate::layers::LayerMedia>,
+    /// Telemetry keys `layer.<id>` published last time (cleared when emptied).
+    pub(crate) layer_published: HashSet<String>,
+    /// TRG-01 time-of-day / show-start triggers.
+    pub(crate) triggers: crate::triggers::TriggerState,
 }
 
 impl std::fmt::Debug for ShowRunner {
@@ -146,6 +154,9 @@ impl ShowRunner {
             log: Vec::new(),
             telemetry: None,
             tl: Default::default(),
+            layer_media: HashMap::new(),
+            layer_published: HashSet::new(),
+            triggers: Default::default(),
         };
         r.sync_document(&[DocChange::All]);
         r
@@ -226,6 +237,8 @@ impl ShowRunner {
                     "stop_after_current": p.stop_after_current(),
                 }));
         }
+        let hub = std::sync::Arc::clone(hub);
+        self.publish_layer_telemetry(&hub);
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
@@ -417,6 +430,7 @@ impl ShowRunner {
             .ok_or_else(|| CommandError::not_found("cue", cue_id.as_str()))?;
         self.record(source, format!("GO {} «{}»", cue.number, cue.name));
         self.start_in_sequence(&seq, &cue);
+        self.fire_show_start_triggers();
         Ok(())
     }
 
@@ -562,6 +576,7 @@ impl ShowRunner {
                 self.e.video.clear(s, t);
                 self.slot_owner.remove(s);
                 self.docs.remove(s);
+                self.layer_media.remove(s);
             }
         }
         for c in &run.pending_children {
@@ -585,6 +600,7 @@ impl ShowRunner {
         }
         self.timers.clear();
         self.timelines_stop_all(fade);
+        self.clear_manual_layers(fade);
         if players_too {
             let ids: Vec<_> = self.players.keys().cloned().collect();
             for id in ids {
@@ -649,6 +665,7 @@ impl ShowRunner {
             self.player_ctx_run(&id, |p, ctx| p.pause(ctx, Some(fade.duration)));
         }
         self.timelines_pause_all();
+        self.pause_manual_layers(true);
         self.emit(RuntimeEvent::GlobalPause { paused: true });
     }
 
@@ -688,6 +705,7 @@ impl ShowRunner {
             self.player_ctx_run(&id, |p, ctx| p.resume(ctx));
         }
         self.timelines_resume_all();
+        self.pause_manual_layers(false);
         self.emit(RuntimeEvent::GlobalPause { paused: false });
     }
 
@@ -1095,6 +1113,7 @@ impl ShowRunner {
     }
 
     fn slot_finished(&mut self, slot: &LayerSlot) {
+        self.layer_finished(slot);
         if let Some(id) = self.slot_owner.get(slot).cloned() {
             self.finish_cue(&id, CueState::Finished);
         }
@@ -1123,6 +1142,8 @@ impl RuntimeHandler for ShowRunner {
     }
 
     fn document_changed(&mut self, doc: &Snapshot, changes: &[DocChange]) {
+        let old = std::sync::Arc::clone(&self.doc);
+        self.remap_slots(&old, doc);
         self.doc = std::sync::Arc::clone(doc);
         self.sync_document(changes);
     }
@@ -1194,6 +1215,7 @@ impl RuntimeHandler for ShowRunner {
         self.doc = std::sync::Arc::clone(doc);
         self.process_engine_events();
         self.process_timers();
+        self.tick_time_triggers();
         self.tick_timelines();
         let ids: Vec<_> = self.players.keys().cloned().collect();
         for id in ids {

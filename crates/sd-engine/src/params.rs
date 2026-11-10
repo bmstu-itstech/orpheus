@@ -204,6 +204,27 @@ pub struct DocumentParams {
     pub on_end: DocEnd,
     #[serde(default)]
     pub transition: TransitionSpec,
+    /// DOC-13: transition between slides while navigating (Cut by default; a dissolve is
+    /// clamped to 0.3–1 s).
+    #[serde(default)]
+    pub page_transition: TransitionSpec,
+}
+
+/// DOC-13: shortest / longest slide dissolve.
+pub const PAGE_DISSOLVE_MIN: TimeUs = TimeUs::from_millis(300);
+pub const PAGE_DISSOLVE_MAX: TimeUs = TimeUs::from_millis(1_000);
+
+impl TransitionSpec {
+    /// DOC-13: the slide-to-slide transition — Cut, or a dissolve clamped to 0.3–1 s.
+    pub fn page(self) -> Transition {
+        match self.kind {
+            TransitionKind::Cut => Transition::Cut,
+            TransitionKind::Dissolve => Transition::Dissolve(Ramp::new(
+                self.duration_us.clamp(PAGE_DISSOLVE_MIN, PAGE_DISSOLVE_MAX),
+                self.curve,
+            )),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

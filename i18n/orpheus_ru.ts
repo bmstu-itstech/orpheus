@@ -334,6 +334,10 @@
         <source>Disabled</source>
         <translation>Отключён</translation>
     </message>
+    <message>
+        <source>Space</source>
+        <translation>Пробел</translation>
+    </message>
 </context>
 <context>
     <name>LibraryPanel</name>
@@ -417,20 +421,12 @@
         <translation>Открыть проект…</translation>
     </message>
     <message>
-        <source>Open recent</source>
-        <translation>Открыть недавний</translation>
-    </message>
-    <message>
         <source>Open demo project</source>
         <translation>Открыть демо-проект</translation>
     </message>
     <message>
         <source>Save</source>
         <translation>Сохранить</translation>
-    </message>
-    <message>
-        <source>Command palette…</source>
-        <translation>Командная палитра…</translation>
     </message>
     <message>
         <source>Undo</source>
@@ -443,10 +439,6 @@
     <message>
         <source>Pre-show check…</source>
         <translation>Предпроверка…</translation>
-    </message>
-    <message>
-        <source>Presenter View</source>
-        <translation>Режим докладчика</translation>
     </message>
     <message>
         <source>Show monitor numbers</source>
@@ -486,7 +478,7 @@
     </message>
     <message>
         <source>Pause all</source>
-        <translation>Пауза всего</translation>
+        <translation>Приостановить всё</translation>
     </message>
     <message>
         <source>Resume all</source>
@@ -503,6 +495,26 @@
     <message>
         <source>Open recent: %1</source>
         <translation>Открыть недавний: %1</translation>
+    </message>
+    <message>
+        <source>Presenter View window</source>
+        <translation>Окно режима докладчика</translation>
+    </message>
+    <message>
+        <source>Show/hide the library</source>
+        <translation>Показать/скрыть библиотеку</translation>
+    </message>
+    <message>
+        <source>Show/hide the inspector</source>
+        <translation>Показать/скрыть инспектор</translation>
+    </message>
+    <message>
+        <source>Show/hide the mixer</source>
+        <translation>Показать/скрыть микшер</translation>
+    </message>
+    <message>
+        <source>Show/hide the toolbar</source>
+        <translation>Показать/скрыть панель инструментов</translation>
     </message>
 </context>
 <context>
@@ -989,6 +1001,26 @@
     <message>
         <source>Layers</source>
         <translation>Слои</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n layer(s)</source>
+        <translation>
+            <numerusform>%n слой</numerusform>
+            <numerusform>%n слоя</numerusform>
+            <numerusform>%n слоёв</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Add a layer first</source>
+        <translation>Сначала добавьте слой</translation>
+    </message>
+    <message>
+        <source>Add screen</source>
+        <translation>Добавить экран</translation>
+    </message>
+    <message>
+        <source>Play on «%1»</source>
+        <translation>Воспроизвести на «%1»</translation>
     </message>
 </context>
 <context>
@@ -1522,10 +1554,6 @@
         <source>SHOW</source>
         <translation>SHOW</translation>
     </message>
-    <message>
-        <source>Menu</source>
-        <translation>Меню</translation>
-    </message>
 </context>
 <context>
     <name>TimelineView</name>
@@ -1789,6 +1817,509 @@
     <message>
         <source>%1 tracks · %2 clips</source>
         <translation>Дорожек: %1 · клипов: %2</translation>
+    </message>
+</context>
+<context>
+    <name>AppMenuBar</name>
+    <message>
+        <source>File</source>
+        <translation>Файл</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Правка</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Шоу</translation>
+    </message>
+    <message>
+        <source>View</source>
+        <translation>Вид</translation>
+    </message>
+    <message>
+        <source>Tools</source>
+        <translation>Инструменты</translation>
+    </message>
+    <message>
+        <source>Help</source>
+        <translation>Справка</translation>
+    </message>
+    <message>
+        <source>New project…</source>
+        <translation>Новый проект…</translation>
+    </message>
+    <message>
+        <source>Open project…</source>
+        <translation>Открыть проект…</translation>
+    </message>
+    <message>
+        <source>Open recent</source>
+        <translation>Открыть недавний</translation>
+    </message>
+    <message>
+        <source>Open demo project</source>
+        <translation>Открыть демо-проект</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Сохранить</translation>
+    </message>
+    <message>
+        <source>Quit</source>
+        <translation>Выход</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Отменить</translation>
+    </message>
+    <message>
+        <source>Redo</source>
+        <translation>Повторить</translation>
+    </message>
+    <message>
+        <source>Add cue</source>
+        <translation>Добавить сигнал</translation>
+    </message>
+    <message>
+        <source>Delete selected cue</source>
+        <translation>Удалить выбранный сигнал</translation>
+    </message>
+    <message>
+        <source>GO — start the next cue</source>
+        <translation>GO — запустить следующий сигнал</translation>
+    </message>
+    <message>
+        <source>Pause all</source>
+        <translation>Приостановить всё</translation>
+    </message>
+    <message>
+        <source>Resume all</source>
+        <translation>Продолжить всё</translation>
+    </message>
+    <message>
+        <source>Stop all cues</source>
+        <translation>Остановить все сигналы</translation>
+    </message>
+    <message>
+        <source>Run mode</source>
+        <translation>Режим запуска</translation>
+    </message>
+    <message>
+        <source>Manual</source>
+        <translation>Ручной</translation>
+    </message>
+    <message>
+        <source>Semi-auto</source>
+        <translation>Полуавто</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>Switch to Edit mode</source>
+        <translation>Перейти в режим Edit</translation>
+    </message>
+    <message>
+        <source>Switch to Show mode</source>
+        <translation>Перейти в режим Show</translation>
+    </message>
+    <message>
+        <source>Pre-show check…</source>
+        <translation>Предпроверка…</translation>
+    </message>
+    <message>
+        <source>Notifications…</source>
+        <translation>Уведомления…</translation>
+    </message>
+    <message>
+        <source>Cue List</source>
+        <translation>Cue List</translation>
+    </message>
+    <message>
+        <source>Player</source>
+        <translation>Плеер</translation>
+    </message>
+    <message>
+        <source>Screens</source>
+        <translation>Экраны</translation>
+    </message>
+    <message>
+        <source>Timeline</source>
+        <translation>Таймлайн</translation>
+    </message>
+    <message>
+        <source>Toolbar</source>
+        <translation>Панель инструментов</translation>
+    </message>
+    <message>
+        <source>Library</source>
+        <translation>Библиотека</translation>
+    </message>
+    <message>
+        <source>Inspector</source>
+        <translation>Инспектор</translation>
+    </message>
+    <message>
+        <source>Mixer</source>
+        <translation>Микшер</translation>
+    </message>
+    <message>
+        <source>Presentation panel</source>
+        <translation>Панель презентации</translation>
+    </message>
+    <message>
+        <source>Presenter View window</source>
+        <translation>Окно режима докладчика</translation>
+    </message>
+    <message>
+        <source>Show monitor numbers</source>
+        <translation>Показать номера мониторов</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Язык</translation>
+    </message>
+    <message>
+        <source>Command palette…</source>
+        <translation>Командная палитра…</translation>
+    </message>
+    <message>
+        <source>Plugins…</source>
+        <translation>Плагины…</translation>
+    </message>
+    <message>
+        <source>Settings…</source>
+        <translation>Настройки…</translation>
+    </message>
+    <message>
+        <source>Outputs: windowed (test mode)</source>
+        <translation>Выходы: в окнах (тестовый режим)</translation>
+    </message>
+    <message>
+        <source>Outputs: full screen on displays</source>
+        <translation>Выходы: на весь экран мониторов</translation>
+    </message>
+    <message>
+        <source>Keyboard shortcuts</source>
+        <translation>Горячие клавиши</translation>
+    </message>
+    <message>
+        <source>About Orpheus</source>
+        <translation>О программе Orpheus</translation>
+    </message>
+</context>
+<context>
+    <name>MainToolBar</name>
+    <message>
+        <source>New</source>
+        <translation>Новый</translation>
+    </message>
+    <message>
+        <source>New project…</source>
+        <translation>Новый проект…</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Открыть</translation>
+    </message>
+    <message>
+        <source>Open project…</source>
+        <translation>Открыть проект…</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Сохранить</translation>
+    </message>
+    <message>
+        <source>Save the project</source>
+        <translation>Сохранить проект</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Отменить</translation>
+    </message>
+    <message>
+        <source>Undo the last change</source>
+        <translation>Отменить последнее изменение</translation>
+    </message>
+    <message>
+        <source>Redo</source>
+        <translation>Повторить</translation>
+    </message>
+    <message>
+        <source>Pre-show check</source>
+        <translation>Предпроверка</translation>
+    </message>
+    <message>
+        <source>Check outputs, devices and media before the show</source>
+        <translation>Проверить выходы, устройства и медиа перед шоу</translation>
+    </message>
+    <message>
+        <source>Presenter</source>
+        <translation>Докладчик</translation>
+    </message>
+    <message>
+        <source>Open Presenter View in a separate window</source>
+        <translation>Открыть режим докладчика в отдельном окне</translation>
+    </message>
+    <message>
+        <source>Monitors</source>
+        <translation>Мониторы</translation>
+    </message>
+    <message>
+        <source>Show monitor numbers on every display</source>
+        <translation>Показать номера на всех мониторах</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Настройки</translation>
+    </message>
+    <message>
+        <source>Settings…</source>
+        <translation>Настройки…</translation>
+    </message>
+    <message>
+        <source>Commands</source>
+        <translation>Команды</translation>
+    </message>
+    <message>
+        <source>Command palette — find and run any command</source>
+        <translation>Командная палитра — найти и выполнить любую команду</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>Ещё</translation>
+    </message>
+</context>
+<context>
+    <name>ScreenSettings</name>
+    <message>
+        <source>Background</source>
+        <translation>Фон</translation>
+    </message>
+    <message>
+        <source>Click again to remove the screen</source>
+        <translation>Нажмите ещё раз, чтобы удалить экран</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>Своё</translation>
+    </message>
+    <message>
+        <source>fps</source>
+        <translation>кадр/с</translation>
+    </message>
+    <message>
+        <source>Frame rate</source>
+        <translation>Частота кадров</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Имя</translation>
+    </message>
+    <message>
+        <source>Remove screen</source>
+        <translation>Удалить экран</translation>
+    </message>
+    <message>
+        <source>Resolution</source>
+        <translation>Разрешение</translation>
+    </message>
+    <message>
+        <source>Screen settings</source>
+        <translation>Настройки экрана</translation>
+    </message>
+</context>
+<context>
+    <name>LayerTransport</name>
+    <message>
+        <source>Add a media cue to the Cue List that plays this on this layer</source>
+        <translation>Добавить в Cue List медиа-cue, который воспроизводит это на этом слое</translation>
+    </message>
+    <message>
+        <source>Clear the layer (with the chosen transition)</source>
+        <translation>Очистить слой (с выбранным переходом)</translation>
+    </message>
+    <message>
+        <source>Create cue</source>
+        <translation>Создать cue</translation>
+    </message>
+    <message>
+        <source>cue %1</source>
+        <translation>cue %1</translation>
+    </message>
+    <message>
+        <source>Cut</source>
+        <translation>Склейка</translation>
+    </message>
+    <message>
+        <source>Empty — drag an image or video from the Library onto a layer or the preview</source>
+        <translation>Пусто — перетащите изображение или видео из библиотеки на слой или на превью</translation>
+    </message>
+    <message>
+        <source>ended</source>
+        <translation>закончилось</translation>
+    </message>
+    <message>
+        <source>Loop</source>
+        <translation>Цикл</translation>
+    </message>
+    <message>
+        <source>No layer</source>
+        <translation>Нет слоя</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Пауза</translation>
+    </message>
+    <message>
+        <source>paused</source>
+        <translation>на паузе</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Продолжить</translation>
+    </message>
+    <message>
+        <source>Transition</source>
+        <translation>Переход</translation>
+    </message>
+</context>
+<context>
+    <name>ScreenLayersPanel</name>
+    <message>
+        <source>Add layer (on top)</source>
+        <translation>Добавить слой (сверху)</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Сложение</translation>
+    </message>
+    <message>
+        <source>Blend</source>
+        <translation>Наложение</translation>
+    </message>
+    <message>
+        <source>empty</source>
+        <translation>пусто</translation>
+    </message>
+    <message>
+        <source>Fill (crop)</source>
+        <translation>Заполнить (обрезать)</translation>
+    </message>
+    <message>
+        <source>Fit (letterbox)</source>
+        <translation>Вписать (с полями)</translation>
+    </message>
+    <message>
+        <source>Fit</source>
+        <translation>Подгонка</translation>
+    </message>
+    <message>
+        <source>Independent layer</source>
+        <translation>Независимый слой</translation>
+    </message>
+    <message>
+        <source>Layer</source>
+        <translation>Слой</translation>
+    </message>
+    <message>
+        <source>Layers</source>
+        <translation>Слои</translation>
+    </message>
+    <message>
+        <source>Move down</source>
+        <translation>Ниже</translation>
+    </message>
+    <message>
+        <source>Move up</source>
+        <translation>Выше</translation>
+    </message>
+    <message>
+        <source>Multiply</source>
+        <translation>Умножение</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Имя</translation>
+    </message>
+    <message>
+        <source>No layers — press +</source>
+        <translation>Нет слоёв — нажмите +</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Обычный</translation>
+    </message>
+    <message>
+        <source>Opacity</source>
+        <translation>Прозрачность</translation>
+    </message>
+    <message>
+        <source>Original size</source>
+        <translation>Исходный размер</translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <translation>Позиция</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Reset position, scale and rotation</source>
+        <translation>Сбросить позицию, масштаб и поворот</translation>
+    </message>
+    <message>
+        <source>Rotation</source>
+        <translation>Поворот</translation>
+    </message>
+    <message>
+        <source>Scale</source>
+        <translation>Масштаб</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <comment>blend mode</comment>
+        <translation>Экран (осветление)</translation>
+    </message>
+    <message>
+        <source>Stretch</source>
+        <translation>Растянуть</translation>
+    </message>
+</context>
+<context>
+    <name>ScreenOutputsPanel</name>
+    <message>
+        <source>— not mapped —</source>
+        <translation>— не назначен —</translation>
+    </message>
+    <message>
+        <source>Auto (by number)</source>
+        <translation>Авто (по номеру)</translation>
+    </message>
+    <message>
+        <source>Display output</source>
+        <translation>Видеовыход</translation>
+    </message>
+    <message>
+        <source>No display outputs — add one to show a screen on a monitor or projector</source>
+        <translation>Нет видеовыходов — добавьте выход, чтобы показать экран на мониторе или проекторе</translation>
+    </message>
+    <message>
+        <source>Outputs</source>
+        <translation>Выходы</translation>
+    </message>
+    <message>
+        <source>Remove output</source>
+        <translation>Удалить выход</translation>
+    </message>
+    <message>
+        <source>Show monitor numbers</source>
+        <translation>Показать номера мониторов</translation>
     </message>
 </context>
 </TS>

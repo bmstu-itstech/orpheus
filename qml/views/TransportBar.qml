@@ -3,13 +3,12 @@ import QtQuick.Layouts
 import org.orpheus.ui
 
 // Top bar (§17.2): GO, Pause/Resume, Stop (Esc), PANIC (hold), next cue, clock, run mode,
-// Edit | SHOW (SAFE-01), main menu.
+// Edit | SHOW (SAFE-01). The menu bar and toolbar live above it (qml/menu/).
 Rectangle {
     id: bar
     property var st: ({})
     property string elapsed: "00:00:00"
     property string clock: ""
-    signal menuRequested(Item anchor)
     signal alertsRequested()
     implicitHeight: Theme.s.toolbar + 8
     color: Theme.c.panel
@@ -100,16 +99,6 @@ Rectangle {
                 { value: "show", text: qsTr("SHOW"), danger: true }
             ]
             onPicked: (v) => bar.send({ kind: "app.mode", mode: v })
-        }
-        Btn {
-            id: menuBtn
-            kind: "ghost"
-            icon: "☰"
-            fontSize: Theme.f.lg
-            Layout.preferredHeight: 40
-            Layout.preferredWidth: 40
-            tip: qsTr("Menu")
-            onClicked: bar.menuRequested(menuBtn)
         }
     }
     Divider { anchors.bottom: parent.bottom; width: parent.width }

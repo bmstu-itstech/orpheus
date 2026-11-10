@@ -49,7 +49,8 @@ impl LockInfo {
     pub fn is_stale(&self) -> bool {
         // "unknown-host": written by early dev builds that could not read the host name.
         (self.host == hostname() || self.host == "unknown-host")
-            && self.pid != std::process::id() && !pid_alive(self.pid)
+            && self.pid != std::process::id()
+            && !pid_alive(self.pid)
     }
 }
 
@@ -195,7 +196,11 @@ mod tests {
             ..dead
         };
         assert!(!foreign.is_stale());
-        fs::write(d.path().join(LOCK_FILE), serde_json::to_vec(&foreign).unwrap()).unwrap();
+        fs::write(
+            d.path().join(LOCK_FILE),
+            serde_json::to_vec(&foreign).unwrap(),
+        )
+        .unwrap();
         assert!(ProjectLock::acquire(d.path()).is_err());
     }
 

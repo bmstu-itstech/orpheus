@@ -447,6 +447,44 @@ pub enum CommandPayload {
         fade_us: Option<TimeUs>,
     },
 
+    // ─── runtime: media on layers (VID-11/12/14, Screens workspace) ───
+    // `screen` = screen id / name / slug; `layer` = layer id, name or 1-based number.
+    /// Show an asset on a layer now (same engine path as a `media` cue).
+    #[serde(rename = "layer.play")]
+    LayerPlay {
+        screen: String,
+        layer: String,
+        asset: AssetId,
+        #[serde(default, rename = "loop")]
+        looping: bool,
+        /// Dissolve duration; `None`/0 = cut.
+        fade_us: Option<TimeUs>,
+    },
+    #[serde(rename = "layer.pause")]
+    LayerPause { screen: String, layer: String },
+    #[serde(rename = "layer.resume")]
+    LayerResume { screen: String, layer: String },
+    /// Clear the layer (fade out when `fade_us` > 0).
+    #[serde(rename = "layer.clear")]
+    LayerClear {
+        screen: String,
+        layer: String,
+        fade_us: Option<TimeUs>,
+    },
+    #[serde(rename = "layer.seek")]
+    LayerSeek {
+        screen: String,
+        layer: String,
+        position_us: TimeUs,
+    },
+    /// Loop the video on the layer (on) or let it end (off).
+    #[serde(rename = "layer.loop")]
+    LayerLoop {
+        screen: String,
+        layer: String,
+        on: bool,
+    },
+
     // ─── runtime: documents (DOC-12) — target `presenter` = document under control ───
     #[serde(rename = "doc.next")]
     DocNext { target: String },
@@ -587,6 +625,31 @@ mod tests {
                 cue: CueRef::number("12")
             }
         );
+    }
+
+    #[test]
+    fn vid_11_layer_runtime_commands_parse() {
+        let v: CommandPayload = serde_json::from_str(
+            r#"{"kind":"layer.play","screen":"Main","layer":"2","asset":"a1","loop":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            v,
+            CommandPayload::LayerPlay {
+                screen: "Main".into(),
+                layer: "2".into(),
+                asset: AssetId::from_raw("a1"),
+                looping: true,
+                fade_us: None,
+            }
+        );
+        assert_eq!(v.class(), CommandClass::Runtime);
+        assert!(v.allowed_in_show());
+        let v: CommandPayload = serde_json::from_str(
+            r#"{"kind":"layer.seek","screen":"s","layer":"l","position_us":5}"#,
+        )
+        .unwrap();
+        assert_eq!(v.kind(), "layer.seek");
     }
 
     #[test]

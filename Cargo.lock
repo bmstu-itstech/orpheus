@@ -2524,6 +2524,8 @@ name = "sd-app"
 version = "0.1.0-dev"
 dependencies = [
  "anyhow",
+ "chrono",
+ "crossbeam-channel",
  "sd-audio",
  "sd-core",
  "sd-docs",

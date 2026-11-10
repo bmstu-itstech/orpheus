@@ -44,6 +44,8 @@ pub struct WorkerCtx {
     pub preview: Arc<Slot<PreviewFrame>>,
     pub diagnostics: Arc<Slot<ScreenDiagnostics>>,
     pub positions: Arc<Slot<Vec<Option<TimeUs>>>>,
+    /// Duration of the current content per layer (for transport UIs).
+    pub durations: Arc<Slot<Vec<Option<TimeUs>>>>,
     pub telemetry: Option<Arc<TelemetryHub>>,
     pub preview_settings: PreviewSettings,
     pub compositor_name: String,
@@ -146,6 +148,7 @@ fn tick(
         });
     }
     ctx.positions.set(r.positions(now));
+    ctx.durations.set(r.durations());
     forward_events(r, ctx);
 }
 

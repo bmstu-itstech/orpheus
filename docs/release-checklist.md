@@ -3,6 +3,36 @@
 Копируйте этот список в issue «Release vX.Y.Z» и отмечайте пункты. Непроверенное — явно
 помечайте «не проверено» с причиной (Прил. D.13).
 
+## 0. Релиз 0.1.0 (alpha) — особые пункты
+
+Критерий (§20, M5): все P0 закрыты, сценарии S1, S4, S5 проходят вручную на 3 ОС. Состояние —
+`docs/release-0.1-audit.md` (сводка, блокеры), ручной прогон — `docs/manual-tests-0.1.md`.
+
+- [ ] Блокеры аудита закрыты или явно приняты владельцем как «известное ограничение 0.1»:
+  - [ ] VID-40 — звук видеороликов (libmpv-бэкенд или дорожка через sd-audio);
+  - [ ] PDFium в пакете (SHA-256 в `crates/sd-docs/scripts/fetch-pdfium.sh`, библиотека в
+        `Contents/Frameworks` / рядом с exe / `lib/`);
+  - [ ] ручная проверка вкладки «Экраны» (экран → слои → выход) на реальном втором мониторе.
+- [ ] Автоматические сценарии зелёные:
+      `cargo test -p sd-app --test scenario_s1 --test scenario_s4 --test scenario_s5`
+      и `cargo test -p sd-engine --test scenarios --test release_01`.
+- [ ] Ручной прогон `docs/manual-tests-0.1.md` (S1, S4, S5 + §4 платформы) на macOS arm64,
+      macOS x64, Windows 11, Ubuntu 22.04 (X11), Ubuntu 24.04 (Wayland); результаты — в §3 ниже.
+- [ ] CI на GitHub запущен хотя бы раз и зелёный (до 0.1 не запускался ни разу).
+- [ ] Версия: отдельный коммит `chore(release): 0.1.0` — `[workspace.package] version =
+      "0.1.0"` в корневом `Cargo.toml` (+ `Cargo.lock` пересобирается сам), раздел
+      `[0.1.0] - unreleased` в `CHANGELOG.md` → дата, содержимое `[Unreleased]` перенесено.
+- [ ] Пакет macOS: `cargo xtask package` → `dist/orpheus-0.1.0-macos-<arch>/Orpheus.app`
+      (Qt 6 развёрнут `macdeployqt -qmldir=qml`, пути библиотек исправлены, неиспользуемые
+      Qt-плагины удалены, ad-hoc подпись `codesign -s -`) + `bin/sd-cli`; проверено 2026-11-10
+      на macOS arm64 **с установленным** Homebrew-Qt — запустить на чистой машине; `.dmg`,
+      нотаризация, иконка `packaging/macos/Orpheus.icns`, x64/universal — ещё нет.
+- [ ] Пакеты Windows / Linux: `cargo xtask package` пока только раскладывает файлы и печатает
+      TODO (windeployqt / linuxdeploy) — собрать вручную или доделать xtask.
+- [ ] Заметки к релизу: «Известные ограничения» из `CHANGELOG.md` `[0.1.0]` (звук видео,
+      PDFium/ffmpeg, не подписано, проверенные ОС); релиз помечен как pre-release.
+- [ ] После релиза: версия → `0.2.0-dev`, новый пустой `[Unreleased]`.
+
 ## 1. Подготовка
 
 - [ ] Все требования, запланированные на релиз (P0 для 0.1, P0+P1 для 1.0), закрыты; ссылки на PR.

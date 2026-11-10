@@ -52,6 +52,8 @@ pub struct Core {
     bus: EventBus,
     runtime: Option<Box<dyn RuntimeHandler>>,
     observer: Option<Box<dyn EditObserver>>,
+    /// Panics caught in the runtime tick (§8.7 "panic in the core").
+    tick_panics: u64,
 }
 
 impl std::fmt::Debug for Core {
@@ -80,6 +82,7 @@ impl Core {
             bus,
             runtime: None,
             observer: None,
+            tick_panics: 0,
         }
     }
 
@@ -280,11 +283,37 @@ impl Core {
     }
 
     /// Periodic tick forwarded to the runtime handler.
+    ///
+    /// A panic inside the runtime is caught (§8.7): the core thread survives, the crash report
+    /// is written by the panic hook, and a critical alert is raised (first time and then every
+    /// 1000th time, so a broken tick cannot flood the UI).
     pub fn tick(&mut self) {
-        if let Some(rt) = self.runtime.as_mut() {
-            let events = rt.tick(&self.doc);
-            self.bus.publish_all(events);
+        let doc = Arc::clone(&self.doc);
+        let Some(rt) = self.runtime.as_mut() else {
+            return;
+        };
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.tick(&doc))) {
+            Ok(events) => self.bus.publish_all(events),
+            Err(_) => {
+                self.tick_panics += 1;
+                if self.tick_panics % 1000 == 1 {
+                    let alert = sd_model::Alert::new(
+                        sd_model::AlertLevel::Critical,
+                        "core.panic",
+                        "internal error in the show scheduler",
+                        "The application keeps running. Save the project and restart when \
+                         convenient; a crash report was written.",
+                    )
+                    .with_source("core");
+                    self.bus.publish(Event::Alert(alert));
+                }
+            }
         }
+    }
+
+    /// How many runtime ticks panicked so far (diagnostics).
+    pub fn tick_panics(&self) -> u64 {
+        self.tick_panics
     }
 
     fn check_editable(&self, kind: &str) -> Result<(), CommandError> {
@@ -344,6 +373,38 @@ mod tests {
 
     fn rename(n: &str) -> Command {
         Command::ui(CommandPayload::ProjectRename { name: n.into() })
+    }
+
+    /// §8.7 "Паника в ядре": a panicking runtime tick does not kill the core; commands keep
+    /// working and one critical alert is published.
+    #[test]
+    fn fail_core_panic_in_runtime_tick_is_caught_and_reported() {
+        struct Boom;
+        impl RuntimeHandler for Boom {
+            fn handle(&mut self, _c: &Command, _d: &Snapshot) -> Result<Vec<Event>, CommandError> {
+                Ok(Vec::new())
+            }
+            fn tick(&mut self, _d: &Snapshot) -> Vec<Event> {
+                std::panic::panic_any("scheduler bug")
+            }
+        }
+        let mut c = core();
+        let rx = c.bus().subscribe();
+        c.set_runtime(Box::new(Boom));
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {})); // keep the test output clean
+        for _ in 0..5 {
+            c.tick();
+        }
+        std::panic::set_hook(prev);
+        assert_eq!(c.tick_panics(), 5);
+        let alerts: Vec<_> = rx
+            .try_iter()
+            .filter(|e| matches!(&**e, Event::Alert(a) if a.code == "core.panic"))
+            .collect();
+        assert_eq!(alerts.len(), 1, "one alert, not one per tick");
+        c.execute(rename("still alive")).unwrap();
+        assert_eq!(c.document().project.name, "still alive");
     }
 
     #[test]

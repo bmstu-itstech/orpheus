@@ -290,6 +290,35 @@ static RU: &[(&str, &str)] = &[
     ("cue {} not found", "Cue {0} не найден"),
     ("bus {} not found", "Шина {0} не найдена"),
     ("asset {} not found", "Файл библиотеки {0} не найден"),
+    // ── Screens workspace (screen_actions.rs, sd-engine layers.rs) ──
+    ("screen {} not found", "Экран {0} не найден"),
+    ("layer {} not found", "Слой {0} не найден"),
+    ("output {} not found", "Выход {0} не найден"),
+    ("`{}` must be a number", "«{0}» должно быть числом"),
+    ("the name must not be empty", "Имя не может быть пустым"),
+    (
+        "resolution must be 1…{} pixels",
+        "Разрешение должно быть от 1 до {0} пикселей",
+    ),
+    (
+        "`{}` is not a colour (#rrggbb)",
+        "«{0}» — не цвет (#rrggbb)",
+    ),
+    ("unknown blend mode {}", "Неизвестный режим наложения {0}"),
+    ("unknown fit mode {}", "Неизвестный режим подгонки {0}"),
+    (
+        "unknown screen action `{}`",
+        "Неизвестное действие с экраном «{0}»",
+    ),
+    (
+        "«{}» is not a video or an image",
+        "«{0}» — не видео и не изображение",
+    ),
+    (
+        "nothing is playing on this layer",
+        "На этом слое ничего не воспроизводится",
+    ),
+    ("only videos can loop", "Зациклить можно только видео"),
     ("the project has no Cue List", "В проекте нет Cue List"),
     ("`{}` is not a number", "«{0}» — не число"),
     ("invalid JSON: {}", "Неверный JSON: {0}"),

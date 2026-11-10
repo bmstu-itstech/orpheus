@@ -52,4 +52,20 @@ QtObject {
         default: return qsTr("Waiting")
         }
     }
+    // Shortcut text for menus/tooltips from a portable spec ("Ctrl+Shift+Z", "F1", "Space"):
+    // ⇧⌘Z on macOS (Qt maps Cmd to Control there, see keys.rs), Ctrl+Shift+Z elsewhere.
+    readonly property bool mac: Qt.platform.os === "osx" || Qt.platform.os === "macos"
+    function shortcut(spec) {
+        if (!spec) return ""
+        const parts = spec.split("+")
+        const key = parts.pop()
+        if (!mac) {
+            const k = key === "Space" ? qsTr("Space") : key
+            return parts.concat([k]).join("+")
+        }
+        const sym = { Ctrl: "⌘", Shift: "⇧", Alt: "⌥", Meta: "⌃" }
+        const order = ["Meta", "Alt", "Shift", "Ctrl"]
+        const keySym = { Del: "⌫", Space: qsTr("Space") }
+        return order.filter(m => parts.indexOf(m) >= 0).map(m => sym[m]).join("") + (keySym[key] || key)
+    }
 }

@@ -705,6 +705,16 @@ impl Screen {
             extra: Extra::new(),
         }
     }
+
+    /// Where each layer of `self` ended up in `new` (matched by layer id): `moves[i]` is the
+    /// new index of old layer `i`, `None` if it was removed. Used to keep runtime content on
+    /// its layer when layers are reordered or removed (VID-10).
+    pub fn layer_moves(&self, new: &Screen) -> Vec<Option<usize>> {
+        self.layers
+            .iter()
+            .map(|l| new.layers.iter().position(|n| n.id == l.id))
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
@@ -884,6 +894,17 @@ pub fn slug(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vid_10_layer_moves_follow_ids() {
+        let mut a = Screen::new("S", 10, 10, 30);
+        a.layers = vec![Layer::new("A"), Layer::new("B"), Layer::new("C")];
+        let mut b = a.clone();
+        b.layers.rotate_left(1); // B C A
+        b.layers.remove(0); // C A
+        assert_eq!(a.layer_moves(&b), vec![Some(1), None, Some(0)]);
+        assert_eq!(a.layer_moves(&a), vec![Some(0), Some(1), Some(2)]);
+    }
 
     #[test]
     fn slug_basic() {

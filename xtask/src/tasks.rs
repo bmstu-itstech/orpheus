@@ -217,8 +217,12 @@ pub fn gen_schemas(args: &[String]) -> Result<()> {
 
 /// `cargo xtask package` — release build + staging directory `dist/orpheus-<ver>-<platform>/`.
 pub fn package_dist(args: &[String]) -> Result<()> {
-    if let Some(bad) = args.first() {
-        bail!("unknown package option `{bad}`");
+    let mut deploy = true;
+    for a in args {
+        match a.as_str() {
+            "--no-deploy" => deploy = false,
+            bad => bail!("unknown package option `{bad}`"),
+        }
     }
     run(cargo().args(["build", "--release"]))?;
 
@@ -240,6 +244,7 @@ pub fn package_dist(args: &[String]) -> Result<()> {
     std::fs::create_dir_all(dist.join("bin"))?;
 
     let mut copied = Vec::new();
+    let mut app_binary = None;
     for pkg_name in ["sd-app", "sd-cli"] {
         let Some(pkg) = package(&meta, pkg_name) else {
             continue;
@@ -253,7 +258,26 @@ pub fn package_dist(args: &[String]) -> Result<()> {
             std::fs::copy(&src, dist.join("bin").join(&file))
                 .with_context(|| format!("copying {}", src.display()))?;
             copied.push(format!("bin/{file}"));
+            if pkg_name == "sd-app" {
+                app_binary = Some(src);
+            }
         }
+    }
+    let mut bundle = None;
+    if std::env::consts::OS == "macos" {
+        let bin = app_binary.context("sd-app has no binary target")?;
+        let b = crate::package_macos::assemble_app(&dist, &bin, &version, deploy)?;
+        // The GUI lives in the bundle; keep only the CLI tools in bin/.
+        let file = bin
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        std::fs::remove_file(dist.join("bin").join(&file))
+            .with_context(|| format!("removing bin/{file}"))?;
+        copied.retain(|c| *c != format!("bin/{file}"));
+        copied.push("Orpheus.app".into());
+        bundle = Some(b);
     }
     for doc in [
         "LICENSE",
@@ -282,11 +306,18 @@ pub fn package_dist(args: &[String]) -> Result<()> {
              - build the NSIS/WiX installer from packaging/windows/; portable ZIP\n  \
              - optional code signing"
         ),
-        "macos" => println!(
-            "  - assemble Orpheus.app; macdeployqt -qmldir=qml; bundle libmpv + libpdfium\n  \
-             - create the .dmg (packaging/macos/); sign + notarize if an Apple Developer \
-             account is available (Q-3)"
-        ),
+        "macos" => {
+            if let Some(b) = &bundle {
+                println!(
+                    "  - Orpheus.app: {} (Qt deployed: {})",
+                    b.path.display(),
+                    if b.qt_deployed { "yes" } else { "no" }
+                );
+                for n in &b.notes {
+                    println!("  - {n}");
+                }
+            }
+        }
         _ => println!(
             "  - linuxdeploy + linuxdeploy-plugin-qt → AppImage (build on the oldest supported \
              Ubuntu LTS)\n  - .deb and Flatpak manifest (packaging/linux/)"

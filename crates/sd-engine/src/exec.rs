@@ -89,7 +89,7 @@ impl ShowRunner {
         Ok(spec)
     }
 
-    fn media_content(&self, p: &MediaParams) -> Result<LayerContent, CommandError> {
+    pub(crate) fn media_content(&self, p: &MediaParams) -> Result<LayerContent, CommandError> {
         let asset = self.asset(&p.asset)?;
         let path = self.path(&asset)?;
         Ok(match asset.kind {
@@ -308,13 +308,7 @@ impl ShowRunner {
     fn exec_media(&mut self, cue: &Cue) -> Result<bool, CommandError> {
         let p: MediaParams = parse(&cue.params).map_err(CommandError::invalid)?;
         let slot = self.resolve_slot(p.screen.as_deref(), &p.layer)?;
-        let content = self.media_content(&p)?;
-        let is_image = matches!(content, LayerContent::Image { .. });
-        self.e
-            .video
-            .show(&slot, content, p.transition.to_engine())
-            .map_err(|e| CommandError::invalid(e.to_string()))?;
-        self.docs.remove(&slot);
+        let is_image = self.show_media(&slot, &p, Some(&cue.id))?;
         self.take_slot(&slot, &cue.id);
         if is_image {
             if let Some(d) = cue.timing.duration_us {
@@ -363,9 +357,11 @@ impl ShowRunner {
                         white: false,
                         on_end: p.on_end,
                         owner: Some(cue.id.clone()),
+                        page_transition: p.page_transition.page(),
                     },
                 );
                 self.take_slot(&slot, &cue.id);
+                self.layer_media.remove(&slot);
                 self.presenter = Some(slot.clone());
                 if total > 0 {
                     self.show_page(&slot, p.transition.to_engine())?;
@@ -375,6 +371,7 @@ impl ShowRunner {
             DocAction::Close => {
                 self.e.video.clear(&slot, p.transition.to_engine());
                 self.docs.remove(&slot);
+                self.layer_media.remove(&slot);
                 Ok(())
             }
             action => {
@@ -490,6 +487,7 @@ impl ShowRunner {
             d.black = false;
             d.white = false;
         }
+        let d_transition = d.page_transition;
         self.docs.insert(slot.clone(), d);
         if clear {
             self.e.video.clear(slot, Transition::Cut);
@@ -501,7 +499,12 @@ impl ShowRunner {
         if go_next_cue {
             return self.handle_inner_go_internal();
         }
-        self.show_page(slot, Transition::Cut)
+        // DOC-13: slide transitions (Cut by default); blanking to black/white always cuts.
+        let transition = match nav {
+            Nav::Black(_) | Nav::White(_) => Transition::Cut,
+            _ => d_transition,
+        };
+        self.show_page(slot, transition)
     }
 
     fn handle_inner_go_internal(&mut self) -> Result<(), CommandError> {
@@ -627,6 +630,7 @@ impl ShowRunner {
                         self.set_state(&owner, CueState::Stopped);
                     }
                     self.docs.remove(&slot);
+                    self.layer_media.remove(&slot);
                 }
             }
         }
@@ -931,16 +935,19 @@ impl ShowRunner {
             C::ScreenTestPattern { target, on } => {
                 self.screen_action(target, ScreenAction::TestPattern, *on, TimeUs::ZERO)
             }
+            C::LayerPlay { .. }
+            | C::LayerPause { .. }
+            | C::LayerResume { .. }
+            | C::LayerClear { .. }
+            | C::LayerSeek { .. }
+            | C::LayerLoop { .. } => self.layer_command(cmd),
             C::LayerOpacity {
                 screen,
                 layer,
                 value,
                 fade_us,
             } => {
-                let lref = layer
-                    .parse::<usize>()
-                    .map_or_else(|_| LayerRef::Name(layer.clone()), LayerRef::Number);
-                let slot = self.resolve_slot(Some(screen), &lref)?;
+                let slot = self.resolve_slot(Some(screen), &crate::layers::layer_ref(layer))?;
                 self.e.video.set_opacity(
                     &slot,
                     value.clamp(0.0, 1.0),

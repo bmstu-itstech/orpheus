@@ -903,6 +903,7 @@ impl ShowRunner {
                             Transition::Cut
                         };
                         self.take_slot_for_timeline(&slot);
+                        self.layer_media.remove(&slot);
                         self.e
                             .video
                             .show(&slot, content, transition)

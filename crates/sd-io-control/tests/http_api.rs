@@ -487,3 +487,62 @@ async fn ctl_31_websocket_events_and_throttled_telemetry() {
     assert!(!s.status().running);
     assert_eq!(s.status().clients, 0);
 }
+
+/// DOC-34: the clicker actions (next / prev / goto / black / white) are reachable over HTTP,
+/// OSC and MIDI — all three become the same `doc.*` commands of the bus.
+#[tokio::test]
+async fn doc_34_document_actions_over_http_osc_and_midi() {
+    let f = fixture(HttpConfig::default());
+    let b = base(f.surface.local_addr().unwrap());
+    let c = reqwest::Client::new();
+    for body in [
+        r#"{"kind":"doc.next","target":"presenter"}"#,
+        r#"{"kind":"doc.prev","target":"presenter"}"#,
+        r#"{"kind":"doc.goto","target":"presenter","page":3}"#,
+        r#"{"kind":"doc.black","target":"presenter","on":true}"#,
+        r#"{"kind":"doc.white","target":"presenter","on":null}"#,
+    ] {
+        let r = c
+            .post(format!("{b}/api/v1/commands"))
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200, "{body}");
+    }
+    let cmds = f.sink.commands();
+    assert_eq!(cmds.len(), 5);
+    assert!(matches!(
+        cmds[2].payload,
+        CommandPayload::DocGoto { page: 3, .. }
+    ));
+    assert!(cmds.iter().all(|c| c.source == CommandSource::Http));
+
+    // OSC (Appendix C).
+    let osc = sd_io_control::osc::translate::translate("/sd/v1/doc/presenter/next", &[]).unwrap();
+    assert_eq!(
+        osc,
+        CommandPayload::DocNext {
+            target: "presenter".into()
+        }
+    );
+    // MIDI: a learned note bound to "next slide".
+    let note = sd_io_control::mapping::midi_source(
+        sd_model::entities::MidiMessageKind::NoteOn,
+        Some(1),
+        Some(60),
+    );
+    let r = MappingResolver::with_defaults(&[Mapping {
+        id: MappingId::from_raw("m"),
+        source: note.clone(),
+        context: MappingContext::Global,
+        command: Box::new(CommandPayload::DocNext {
+            target: "presenter".into(),
+        }),
+        extra: Default::default(),
+    }]);
+    assert!(matches!(
+        r.resolve(&note, MappingContext::Presenter),
+        Some(CommandPayload::DocNext { .. })
+    ));
+}

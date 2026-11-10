@@ -256,3 +256,27 @@ fn pause_freezes_position_and_opacity_ramps() {
     let o = step(&mut l, 1100).0.opacity;
     assert!((o - 0.5).abs() < 1e-3, "{o}");
 }
+
+#[test]
+fn vid_14_seek_moves_position_and_rearms_end() {
+    let mut l = LayerState::new(None, DEFAULT_FADE);
+    l.show(
+        Item::new(
+            &video(OnEnd::Hold, LoopMode::Once),
+            Fake::new(1000, LoopMode::Once, 0),
+        ),
+        Transition::Cut,
+    );
+    step(&mut l, 0);
+    step(&mut l, 100);
+    l.seek(ms(600), ms(100));
+    let p = l.position(ms(200)).unwrap();
+    assert_eq!(p, ms(700), "seeked + 100 ms of playback");
+    assert_eq!(step(&mut l, 1100).1, vec![LayerNote::Finished]);
+    l.seek(ms(0), ms(1100));
+    assert!(
+        step(&mut l, 1200).1.is_empty(),
+        "plays again after a seek back"
+    );
+    assert_eq!(step(&mut l, 2200).1, vec![LayerNote::Finished]);
+}

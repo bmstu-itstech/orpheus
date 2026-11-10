@@ -26,6 +26,13 @@ C.ApplicationWindow {
     property bool identify: false
     property bool audioWarning: false
     property int centerTab: 0
+    // View menu toggles (session only)
+    property bool libraryVisible: true
+    property bool inspectorVisible: true
+    property bool mixerVisible: true
+    property bool toolbarVisible: true
+    // screenshot mode: "--screenshot-view <view>[@WxH]" (e.g. "menu@1280x720")
+    readonly property string shotView: Backend.option("screenshotView").split("@")[0]
 
     function send(o) { Backend.send(JSON.stringify(o)) }
     function pad(n) { return String(n).padStart(2, "0") }
@@ -62,23 +69,55 @@ C.ApplicationWindow {
         focus: true
         Keys.onPressed: (e) => win.handleKey(e)
 
+        // In-window menu bar (QML on every OS) — also in Show mode, with editing disabled.
+        AppMenuBar {
+            id: menuBar
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            st: win.st
+            showMode: win.showMode
+            recent: win.recent
+            centerTab: win.centerTab
+            libraryVisible: win.libraryVisible
+            inspectorVisible: win.inspectorVisible
+            mixerVisible: win.mixerVisible
+            toolbarVisible: win.toolbarVisible
+            onCommand: (id) => win.runCommand(id)
+            onClosed: win.restoreKeyFocus()
+        }
+
         ColumnLayout {
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: menuBar.bottom
+            anchors.bottom: parent.bottom
             spacing: 0
             visible: !win.showMode
 
+            MainToolBar {
+                id: toolBar
+                Layout.fillWidth: true
+                visible: win.toolbarVisible
+                st: win.st
+                editable: win.editable
+                presenterOpen: presenterWin.visible
+                identifying: win.identify
+                onCommand: (id) => win.runCommand(id)
+                onClosed: win.restoreKeyFocus()
+            }
             TransportBar {
                 Layout.fillWidth: true
                 st: win.st
                 clock: win.clock
                 elapsed: win.elapsed
-                onMenuRequested: (a) => mainMenu.popup(a, 0, a.height)
             }
             RowLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 0
                 LibraryPanel {
+                    visible: win.libraryVisible
                     Layout.preferredWidth: Theme.s.sidebar
                     Layout.fillHeight: true
                     ghost: ghost
@@ -108,11 +147,12 @@ C.ApplicationWindow {
                         currentIndex: win.centerTab
                         CueListView { ghost: ghost; editable: win.editable; selectedId: win.st.selectedId || "" }
                         PlayerView { st: win.st; ghost: ghost; editable: win.editable }
-                        ScreensView { st: win.st; onIdentifyRequested: win.identifyMonitors() }
+                        ScreensView { st: win.st; ghost: ghost; onIdentifyRequested: win.identifyMonitors() }
                         TimelineView { id: timelineView; ghost: ghost; editable: win.editable }
                     }
                 }
                 Rectangle {
+                    visible: win.inspectorVisible
                     Layout.preferredWidth: Theme.s.inspector
                     Layout.fillHeight: true
                     color: Theme.c.panel
@@ -159,6 +199,7 @@ C.ApplicationWindow {
                 }
             }
             MixerPanel {
+                visible: win.mixerVisible
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.s.mixer
             }
@@ -171,7 +212,10 @@ C.ApplicationWindow {
         }
 
         ShowModeView {
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: menuBar.bottom
+            anchors.bottom: parent.bottom
             visible: win.showMode
             st: win.st
             clock: win.clock
@@ -187,45 +231,6 @@ C.ApplicationWindow {
             anchors.rightMargin: Theme.sp.lg
             anchors.bottomMargin: Theme.s.statusBar + Theme.sp.lg
         }
-    }
-
-    C.Menu {
-        id: mainMenu
-        C.MenuItem { text: qsTr("New project…"); onTriggered: projectSwitch.newProject() }
-        C.MenuItem { text: qsTr("Open project…"); onTriggered: projectSwitch.openProject() }
-        C.Menu {
-            id: recentMenu
-            title: qsTr("Open recent")
-            enabled: win.recent.length > 0
-            Instantiator {
-                model: win.recent
-                delegate: C.MenuItem {
-                    required property var modelData
-                    text: modelData.name
-                    onTriggered: projectSwitch.openRecent(modelData.path)
-                }
-                onObjectAdded: (i, o) => recentMenu.insertItem(i, o)
-                onObjectRemoved: (i, o) => recentMenu.removeItem(o)
-            }
-        }
-        C.MenuItem { text: qsTr("Open demo project"); onTriggered: projectSwitch.openDemo() }
-        C.MenuSeparator { }
-        C.MenuItem { text: qsTr("Save") + "\t⌘S"; onTriggered: Backend.save() }
-        C.MenuItem { text: qsTr("Command palette…") + "\t⌘K"; onTriggered: palette.open() }
-        C.MenuItem { text: qsTr("Undo") + (win.st.undoLabel ? " " + win.st.undoLabel : ""); enabled: !!win.st.canUndo && win.editable; onTriggered: win.send({ kind: "edit.undo" }) }
-        C.MenuItem { text: qsTr("Redo"); enabled: !!win.st.canRedo && win.editable; onTriggered: win.send({ kind: "edit.redo" }) }
-        C.MenuSeparator { }
-        C.MenuItem { text: qsTr("Pre-show check…"); onTriggered: preshow.open() }
-        C.MenuItem { text: qsTr("Presenter View"); onTriggered: presenterWin.visible = true }
-        C.MenuItem { text: qsTr("Show monitor numbers"); onTriggered: win.identifyMonitors() }
-        C.MenuItem { text: qsTr("Notifications…"); onTriggered: notifications.open() }
-        C.MenuSeparator { }
-        C.MenuItem { text: qsTr("Plugins…"); onTriggered: plugins.open() }
-        C.MenuItem { text: qsTr("Settings…"); onTriggered: settings.open() }
-        C.MenuItem { text: qsTr("Keyboard shortcuts"); onTriggered: shortcuts.open() }
-        C.MenuItem { text: qsTr("About Orpheus"); onTriggered: about.open() }
-        C.MenuSeparator { }
-        C.MenuItem { text: qsTr("Quit"); onTriggered: Qt.quit() }
     }
 
     PreshowDialog { id: preshow }
@@ -248,21 +253,25 @@ C.ApplicationWindow {
     onActiveChanged: if (active) Backend.shellRequest("recent", "")
     function paletteCommands() {
         const c = [
-            { id: "go", title: qsTr("GO — start the next cue"), hint: "Space" },
+            { id: "go", title: qsTr("GO — start the next cue"), hint: Labels.shortcut("Space") },
             { id: "stop", title: qsTr("Stop all cues"), hint: "Esc" },
             { id: "pause", title: qsTr("Pause all") },
             { id: "resume", title: qsTr("Resume all") },
             { id: "mode", title: win.showMode ? qsTr("Switch to Edit mode") : qsTr("Switch to Show mode") },
-            { id: "save", title: qsTr("Save"), hint: "⌘S" },
-            { id: "undo", title: qsTr("Undo"), hint: "⌘Z" },
-            { id: "redo", title: qsTr("Redo"), hint: "⌘⇧Z" },
+            { id: "save", title: qsTr("Save"), hint: Labels.shortcut("Ctrl+S") },
+            { id: "undo", title: qsTr("Undo"), hint: Labels.shortcut("Ctrl+Z") },
+            { id: "redo", title: qsTr("Redo"), hint: Labels.shortcut("Ctrl+Shift+Z") },
             { id: "new", title: qsTr("New project…") },
             { id: "open", title: qsTr("Open project…") },
             { id: "demo", title: qsTr("Open demo project") },
             { id: "preshow", title: qsTr("Pre-show check…") },
-            { id: "presenter", title: qsTr("Presenter View") },
+            { id: "presenter", title: qsTr("Presenter View window") },
             { id: "monitors", title: qsTr("Show monitor numbers") },
             { id: "notifications", title: qsTr("Notifications…") },
+            { id: "toggle.library", title: qsTr("Show/hide the library") },
+            { id: "toggle.inspector", title: qsTr("Show/hide the inspector") },
+            { id: "toggle.mixer", title: qsTr("Show/hide the mixer") },
+            { id: "toggle.toolbar", title: qsTr("Show/hide the toolbar") },
             { id: "plugins", title: qsTr("Plugins…") },
             { id: "settings", title: qsTr("Settings…") },
             { id: "shortcuts", title: qsTr("Keyboard shortcuts"), hint: "F1" },
@@ -272,8 +281,18 @@ C.ApplicationWindow {
         for (const r of win.recent) c.push({ id: "recent:" + r.path, title: qsTr("Open recent: %1").arg(r.name), hint: r.path })
         return c
     }
+    // Menu bar, toolbar and palette all end here. Editing / project switching is refused in
+    // Show mode (SAFE-01) even if a disabled item slipped through (the core blocks edits too).
     function runCommand(id) {
+        const editOnly = ["new", "open", "demo", "undo", "redo", "delete", "plugins", "settings",
+                          "toggle.library", "toggle.inspector", "toggle.mixer", "toggle.toolbar", "presentationPanel"]
+        if (win.showMode && (editOnly.indexOf(id) >= 0 || id.indexOf("recent:") === 0
+                             || id.indexOf("cue.add:") === 0 || id.indexOf("tab:") === 0)) return
         if (id.indexOf("recent:") === 0) return projectSwitch.openRecent(id.substring(7))
+        if (id.indexOf("cue.add:") === 0) { const k = id.substring(8); Backend.addCue(k, Labels.kind(k), ""); return }
+        if (id.indexOf("tab:") === 0) { win.centerTab = Number(id.substring(4)); return }
+        if (id.indexOf("runmode:") === 0) { win.send({ kind: "show.mode", mode: id.substring(8) }); return }
+        if (id.indexOf("lang:") === 0) { Backend.setUiLanguage(id.substring(5), true); return }
         switch (id) {
         case "go": win.send({ kind: "transport.go" }); break
         case "stop": win.send({ kind: "transport.stop", fade_us: null }); break
@@ -295,7 +314,22 @@ C.ApplicationWindow {
         case "shortcuts": shortcuts.open(); break
         case "about": about.open(); break
         case "quit": Qt.quit(); break
+        case "palette": palette.open(); break
+        case "delete": if (win.st.selectedId) Backend.removeCue(win.st.selectedId); break
+        case "toggle.library": win.libraryVisible = !win.libraryVisible; break
+        case "toggle.inspector": win.inspectorVisible = !win.inspectorVisible; break
+        case "toggle.mixer": win.mixerVisible = !win.mixerVisible; break
+        case "toggle.toolbar": win.toolbarVisible = !win.toolbarVisible; break
+        case "presentationPanel": win.inspectorVisible = true; rightTabs.current = 1; break
         }
+    }
+    // After a menu closes, give the keyboard back to the main window (Space = GO) unless a
+    // dialog opened from the menu took it.
+    function restoreKeyFocus() {
+        Qt.callLater(() => {
+            const f = win.activeFocusItem
+            if (!f || f === win.contentItem || f === keyRoot) keyRoot.forceActiveFocus()
+        })
     }
 
     PresenterWindow { id: presenterWin; st: win.st; visible: false }
@@ -350,9 +384,19 @@ C.ApplicationWindow {
         Backend.request("warnings", "")
         if (Backend.option("screenshot") === "") Backend.request("recovery", "")
         if (Backend.option("screenshot") !== "") {
+            // optional window size suffix: "main@1280x720"
+            const size = /@(\d+)x(\d+)$/.exec(Backend.option("screenshotView"))
+            if (size) {
+                win.minimumWidth = Math.min(win.minimumWidth, Number(size[1]))
+                win.minimumHeight = Math.min(win.minimumHeight, Number(size[2]))
+                win.width = Number(size[1]); win.height = Number(size[2])
+            }
             // "perf": run the first cue and keep going 10 s (frame transport measurement).
-            if (Backend.option("screenshotView") === "perf") shotTimer.interval = 10000
-            if (Backend.option("screenshotView") === "timelineperf") shotTimer.interval = 9000
+            if (win.shotView === "perf") shotTimer.interval = 10000
+            if (win.shotView === "timelineperf") shotTimer.interval = 9000
+            // "screens-media": Screens tab without test pattern (with ORPHEUS_UI_TEST=screens-play
+            // the view drops a video on a layer and logs the preview frames).
+            if (win.shotView === "screens-media") shotTimer.interval = 6000
             prepTimer.start()
             shotTimer.start()
         }
@@ -361,12 +405,13 @@ C.ApplicationWindow {
         id: prepTimer
         interval: 400
         onTriggered: {
-            const view = Backend.option("screenshotView")
+            const view = win.shotView
             if (view === "show") win.send({ kind: "app.mode", mode: "show" })
             if (view === "presenter") presenterWin.visible = true
             if (view === "player") win.centerTab = 1
             if (view === "timeline") win.centerTab = 3
             if (view === "timelineperf") { win.centerTab = 3; timelineView.runPerf() }
+            if (view === "screens-media") win.centerTab = 2
             if (view === "screens") {
                 win.centerTab = 2
                 if (win.st.screenId) win.send({ kind: "screen.test_pattern", target: win.st.screenId, on: true })
@@ -379,6 +424,16 @@ C.ApplicationWindow {
             if (view === "perf") { win.centerTab = 2; win.send({ kind: "transport.go" }) }
             if (view === "preshow") preshow.open()
             if (view === "palette") palette.open()
+            // "menu" opens File; "menu:N" opens the N-th menu (0 File … 5 Help); "overflow"
+            // opens the toolbar's » menu (narrow windows)
+            if (view === "menu") menuBar.openMenu(0)
+            if (view === "overflow") {
+                // squeeze the toolbar to show its "»" overflow menu (diagnostics)
+                toolBar.Layout.maximumWidth = 320
+                toolBar.openOverflowSoon()
+            }
+            if (view.indexOf("menu:") === 0) menuBar.openMenu(Number(view.substring(5)))
+            if (view === "showmenu") { win.send({ kind: "app.mode", mode: "show" }); menuBar.openMenu(0) }
 
         }
     }
@@ -387,7 +442,7 @@ C.ApplicationWindow {
         interval: 1500
         onTriggered: {
             const path = Backend.option("screenshot")
-            const w = Backend.option("screenshotView") === "presenter" ? presenterWin : win
+            const w = win.shotView === "presenter" ? presenterWin : win
             if (WindowGrabber.grab(w, path)) Backend.log("screenshot saved: " + path)
             else Backend.log("screenshot: cannot grab/write " + path)
             Qt.quit()

@@ -44,6 +44,9 @@ pub enum Call {
     },
     Clear(LayerSlot),
     Prepare(LayerSlot),
+    VideoPause(LayerSlot),
+    VideoResume(LayerSlot),
+    VideoSeek(LayerSlot, TimeUs),
     Opacity {
         slot: LayerSlot,
         value: f32,
@@ -320,8 +323,15 @@ impl VideoEngine for FakeVideo {
         self.playing.remove(slot);
         self.shown.remove(slot);
     }
-    fn pause(&mut self, _s: &LayerSlot) {}
-    fn resume(&mut self, _s: &LayerSlot) {}
+    fn pause(&mut self, s: &LayerSlot) {
+        log(&self.calls, Call::VideoPause(s.clone()));
+    }
+    fn resume(&mut self, s: &LayerSlot) {
+        log(&self.calls, Call::VideoResume(s.clone()));
+    }
+    fn seek(&mut self, s: &LayerSlot, position: TimeUs) {
+        log(&self.calls, Call::VideoSeek(s.clone(), position));
+    }
     fn set_props(&mut self, _s: &LayerSlot, _p: &LayerProps, _r: Ramp) {}
     fn set_opacity(&mut self, slot: &LayerSlot, opacity: f32, _r: Ramp) {
         log(

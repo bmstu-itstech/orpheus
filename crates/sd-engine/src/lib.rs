@@ -12,6 +12,7 @@
 
 pub mod chase;
 mod exec;
+pub mod layers;
 pub mod params;
 pub mod player;
 pub mod preshow;
@@ -19,6 +20,7 @@ pub mod runner;
 pub mod shuffle;
 pub mod testing;
 pub mod timeline;
+pub mod triggers;
 
 use std::path::PathBuf;
 

@@ -125,6 +125,17 @@ impl AppRuntime {
         opts: RuntimeOptions,
         video: Box<dyn VideoEngine>,
     ) -> Result<Self> {
+        Self::open_with(root, opts, video, None)
+    }
+
+    /// Like [`open_with_video`](Self::open_with_video), optionally with a ready audio engine
+    /// instead of the one chosen by `opts.audio` (tests inject failing devices, S5).
+    pub fn open_with(
+        root: &Path,
+        opts: RuntimeOptions,
+        video: Box<dyn VideoEngine>,
+        audio: Option<Box<dyn AudioEngine>>,
+    ) -> Result<Self> {
         let settings_path = AppSettings::default_path();
         let (settings, settings_err) = match &settings_path {
             Some(p) => AppSettings::load_or_default(p),
@@ -171,7 +182,10 @@ impl AppRuntime {
             sd_docs::DocsEngine::new(docs_cfg).context("cannot start the document engine")?;
         let plugin_cues = crate::plugins::PluginCues::new();
         let engines = EngineSet {
-            audio: build_audio(opts.audio, &settings, &telemetry, &mut warnings)?,
+            audio: match audio {
+                Some(a) => a,
+                None => build_audio(opts.audio, &settings, &telemetry, &mut warnings)?,
+            },
             video,
             docs: Box::new(docs),
             control: Box::new(IoControlOut::new()),
@@ -179,6 +193,7 @@ impl AppRuntime {
         };
         let mut runner = ShowRunner::new(engines, Box::new(resolver), Arc::clone(&doc));
         runner.set_telemetry(Arc::clone(&telemetry));
+        runner.set_wall_clock(Box::new(LocalWallClock));
 
         let mut core = Core::new(loaded.document.clone(), bus);
         core.set_read_only(loaded.read_only);
@@ -283,7 +298,8 @@ impl AppRuntime {
     ) -> Vec<String> {
         use sd_io_control::{MappingResolver, SharedMappings};
         let doc = self.core.snapshot();
-        let mappings = SharedMappings::new(MappingResolver::with_defaults(&doc.mappings.mappings));
+        let mappings = SharedMappings::new(MappingResolver::for_document(&doc));
+        spawn_mapping_refresh(&self.core, Arc::clone(&mappings), Arc::clone(&self.stop));
         let sink: Arc<dyn sd_io_control::CommandSink> = Arc::new(self.core.clone());
         let mut errors = Vec::new();
         if osc {
@@ -341,6 +357,46 @@ impl AppRuntime {
             let _ = t.join();
         }
         self.core.shutdown();
+    }
+}
+
+/// Local time (system time zone) for time-of-day cue triggers (TRG-01).
+#[derive(Debug, Clone, Copy)]
+pub struct LocalWallClock;
+
+impl sd_engine::triggers::WallClock for LocalWallClock {
+    fn now(&self) -> sd_engine::triggers::LocalTime {
+        let now = chrono::Local::now();
+        let offset = i64::from(now.offset().local_minus_utc());
+        sd_engine::triggers::local_from_unix(now.timestamp(), offset)
+    }
+}
+
+/// Keep the surfaces' mappings in sync with the document: edits of `mappings.json` and of
+/// cue triggers (TRG-01) apply without restarting OSC / MIDI / HTTP (CTL-40).
+fn spawn_mapping_refresh(
+    core: &CoreHandle,
+    mappings: Arc<sd_io_control::SharedMappings>,
+    stop: Arc<AtomicBool>,
+) {
+    let events = core.subscribe();
+    let core = core.clone();
+    let spawned = std::thread::Builder::new()
+        .name("orpheus-mappings".into())
+        .spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                match events.recv_timeout(Duration::from_millis(250)) {
+                    Ok(ev) if matches!(&*ev, sd_model::Event::DocumentChanged { .. }) => {
+                        let doc = core.snapshot();
+                        mappings.set_resolver(sd_io_control::MappingResolver::for_document(&doc));
+                    }
+                    Ok(_) | Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::warn!("cannot start the mapping refresh thread: {e}");
     }
 }
 
