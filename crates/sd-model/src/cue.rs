@@ -265,6 +265,51 @@ impl Sequence {
     pub fn find_by_number(&self, number: &str) -> Option<&Cue> {
         self.all_cues().into_iter().find(|c| c.number == number)
     }
+
+    /// Returns the cell for a specific layer/row in a column (if directly defined).
+    pub fn board_cell_for_layer(&self, col_idx: usize, layer_name_or_num: &str) -> Option<&Cue> {
+        let col = self.children.get(col_idx)?;
+        col.children.iter().find(|cell| {
+            cell.params.get("layer").is_some_and(|l| {
+                if let Some(s) = l.as_str() {
+                    s == layer_name_or_num
+                } else if let Some(n) = l.as_u64() {
+                    n.to_string() == layer_name_or_num
+                } else {
+                    false
+                }
+            })
+        })
+    }
+
+    /// BRD-04: Resolves the effective cell for a layer at `col_idx`.
+    /// If the column does not define a cell on this layer, looks backwards to find the last active cell.
+    /// Returns `(cell, is_inherited)`.
+    pub fn board_effective_cell(
+        &self,
+        col_idx: usize,
+        layer_name_or_num: &str,
+    ) -> Option<(&Cue, bool)> {
+        if col_idx >= self.children.len() {
+            return None;
+        }
+        for (i, col) in self.children[..=col_idx].iter().enumerate().rev() {
+            if let Some(cell) = col.children.iter().find(|cell| {
+                cell.params.get("layer").is_some_and(|l| {
+                    if let Some(s) = l.as_str() {
+                        s == layer_name_or_num
+                    } else if let Some(n) = l.as_u64() {
+                        n.to_string() == layer_name_or_num
+                    } else {
+                        false
+                    }
+                })
+            }) {
+                return Some((cell, i != col_idx));
+            }
+        }
+        None
+    }
 }
 
 /// Mutable lookup of a cue anywhere in a tree.

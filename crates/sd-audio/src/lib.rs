@@ -23,6 +23,7 @@ pub mod dsp;
 mod engine;
 pub mod error;
 mod io;
+pub mod lufs;
 mod meter;
 pub mod peaks;
 pub mod rt;

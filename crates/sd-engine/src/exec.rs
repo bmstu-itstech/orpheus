@@ -176,6 +176,7 @@ impl ShowRunner {
                 | kinds::WAIT
                 | kinds::MEMO
                 | kinds::TIMELINE
+                | kinds::BOARD_COLUMN
         )
     }
 
@@ -193,6 +194,7 @@ impl ShowRunner {
             kinds::CONTROL => self.exec_control(cue).map(|()| true),
             kinds::TRANSPORT => self.exec_transport(cue).map(|()| true),
             kinds::GROUP => self.exec_group(cue),
+            kinds::BOARD_COLUMN => self.exec_board_column(cue),
             kinds::WAIT => {
                 let d = cue
                     .timing
@@ -789,6 +791,82 @@ impl ShowRunner {
             }
         }
         Ok(false)
+    }
+
+    /// BRD-01..BRD-08: Execute a Board column by firing its active cells.
+    fn exec_board_column(&mut self, cue: &Cue) -> Result<bool, CommandError> {
+        let mut active_children = Vec::new();
+        for child in &cue.children {
+            if !child.enabled {
+                continue;
+            }
+            // VID-16 / BRD-06: skip cell if it targets an independent layer
+            if let Some(target_layer) = self.cue_target_layer(child) {
+                if target_layer.independent {
+                    continue;
+                }
+            }
+            active_children.push(child.clone());
+        }
+
+        if active_children.is_empty() {
+            return Ok(true);
+        }
+
+        if let Some(r) = self.runs.get_mut(&cue.id) {
+            r.pending_children = active_children.iter().map(|c| c.id.clone()).collect();
+        }
+
+        let seq = self.runs.get(&cue.id).and_then(|r| r.seq.clone());
+        for mut cell in active_children {
+            // BRD-02 / BRD-03: inherit column transition duration and curve if not explicitly set
+            self.apply_column_transition_to_cell(cue, &mut cell);
+            self.start_cue(&cell, seq.clone(), Some(cue.id.clone()));
+        }
+
+        Ok(false)
+    }
+
+    fn cue_target_layer(&self, cue: &Cue) -> Option<sd_model::entities::Layer> {
+        if cue.kind == kinds::MEDIA {
+            let p: MediaParams = parse(&cue.params).ok()?;
+            let slot = self.resolve_slot(p.screen.as_deref(), &p.layer).ok()?;
+            let screen = self.doc.screens.iter().find(|s| s.id == slot.screen)?;
+            screen.layers.get(slot.layer).cloned()
+        } else {
+            None
+        }
+    }
+
+    fn apply_column_transition_to_cell(&self, col_cue: &Cue, cell: &mut Cue) {
+        let col_dur = col_cue.timing.duration_us.or_else(|| {
+            col_cue
+                .params
+                .get("transition_us")
+                .and_then(|v| v.as_i64())
+                .map(TimeUs)
+        });
+        let col_curve = col_cue
+            .params
+            .get("curve")
+            .and_then(|v| serde_json::from_value::<Curve>(v.clone()).ok());
+
+        if let Some(dur) = col_dur {
+            if cell.kind == kinds::MEDIA {
+                if let Ok(mut p) = parse::<MediaParams>(&cell.params) {
+                    if p.transition.duration_us == TimeUs::ZERO && dur > TimeUs::ZERO {
+                        p.transition.kind = TransitionKind::Dissolve;
+                        p.transition.duration_us = dur;
+                        if let Some(c) = col_curve {
+                            p.transition.curve = c;
+                        }
+                        if let Ok(val) = serde_json::to_value(&p) {
+                            cell.params = val;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     pub(crate) fn child_finished(&mut self, parent: &CueId, child: &CueId) {

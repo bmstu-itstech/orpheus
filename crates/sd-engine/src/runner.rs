@@ -501,6 +501,45 @@ impl ShowRunner {
         self.arm_upcoming();
     }
 
+    /// BRD-02 / BRD-08: Launch a board column by index on the specified (or first) Board sequence.
+    pub(crate) fn launch_board_column(
+        &mut self,
+        board: Option<&SequenceId>,
+        column: usize,
+        src: &CommandSource,
+    ) -> Result<(), CommandError> {
+        let b = match board {
+            Some(id) => self
+                .doc
+                .sequence(id)
+                .ok_or_else(|| CommandError::not_found("sequence", id.as_str()))?,
+            None => self
+                .doc
+                .sequences
+                .iter()
+                .find(|s| s.kind == sd_model::cue::SequenceKind::Board)
+                .ok_or_else(|| CommandError::not_found("sequence", "board"))?,
+        };
+        let col_cue = b.children.get(column).ok_or_else(|| {
+            CommandError::new(
+                ErrorCode::NotFound,
+                format!(
+                    "column index {column} out of range (board has {} columns)",
+                    b.children.len()
+                ),
+                "Pick an existing column index",
+            )
+        })?;
+        let col_cue = col_cue.clone();
+        let seq_id = b.id.clone();
+        self.record(
+            src,
+            format!("board column {} «{}»", col_cue.number, col_cue.name),
+        );
+        self.start_in_sequence(&seq_id, &col_cue);
+        Ok(())
+    }
+
     fn continue_after(&mut self, seq: &SequenceId, after: &CueId) {
         let Some(next) = self.next_cue(seq, Some(after)) else {
             return;
@@ -983,6 +1022,17 @@ impl ShowRunner {
                     self.set_active_list(&seq);
                 }
                 self.chase_to(&seq, &c.id);
+            }
+            C::BoardColumnLaunch { board, column } => {
+                self.launch_board_column(board.as_ref(), *column, src)?;
+            }
+            C::Action { name, args } if name == "board.column.launch" => {
+                let col = args.get("column").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let board_id = args
+                    .get("board")
+                    .and_then(|v| v.as_str())
+                    .map(sd_model::ids::SequenceId::from_raw);
+                self.launch_board_column(board_id.as_ref(), col, src)?;
             }
             C::TimelineRuntime(t) => self.timeline_command(t, src)?,
             other => self.handle_media_command(other, src)?,

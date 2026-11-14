@@ -318,6 +318,9 @@ pub struct Bus {
     /// AUD-44: 10 band gains (dB), 31 Hz … 16 kHz. Empty = flat.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub eq: Vec<f32>,
+    /// AUD-36: bus ducking triggered by another bus.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ducking: Option<DuckingSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limiter: Option<LimiterSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -339,10 +342,57 @@ impl Bus {
             mute: false,
             solo: false,
             eq: Vec::new(),
+            ducking: None,
             limiter,
             route: None,
             parent,
             extra: Extra::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DuckingSettings {
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Bus id of the trigger bus (e.g. speech bus).
+    pub source: BusId,
+    /// Threshold in dBFS (-60..0) above which ducking triggers.
+    #[serde(default = "default_ducking_threshold")]
+    pub threshold_db: f32,
+    /// Reduction depth in dB (-60..0).
+    #[serde(default = "default_ducking_reduction")]
+    pub reduction_db: f32,
+    /// Attack time in ms.
+    #[serde(default = "default_ducking_attack")]
+    pub attack_ms: f32,
+    /// Release time in ms.
+    #[serde(default = "default_ducking_release")]
+    pub release_ms: f32,
+}
+
+fn default_ducking_threshold() -> f32 {
+    -24.0
+}
+fn default_ducking_reduction() -> f32 {
+    -12.0
+}
+fn default_ducking_attack() -> f32 {
+    50.0
+}
+fn default_ducking_release() -> f32 {
+    500.0
+}
+
+impl Default for DuckingSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            source: BusId::new(),
+            threshold_db: default_ducking_threshold(),
+            reduction_db: default_ducking_reduction(),
+            attack_ms: default_ducking_attack(),
+            release_ms: default_ducking_release(),
         }
     }
 }

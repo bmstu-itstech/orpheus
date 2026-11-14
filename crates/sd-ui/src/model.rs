@@ -233,9 +233,10 @@ impl Worker {
         let d = &self.doc;
         let rt = &self.rt;
         let v = &self.view;
-        let models: [(&str, Vec<Value>); 11] = [
+        let models: [(&str, Vec<Value>); 12] = [
             ("cues", rows::cue_rows(d, rt, v)),
             ("cueLists", crate::cue_lists::list_rows(d, rt)),
+            ("board", rows::board_rows(d, rt)),
             ("assets", rows::asset_rows(d, &v.library_filter)),
             ("playlists", rows::playlist_rows(d, v)),
             ("playlistItems", rows::playlist_item_rows(d, rt, v)),
@@ -466,7 +467,7 @@ mod tests {
         let mut w = Worker::new(h.clone());
         let first = w.diff();
         assert!(first.state.is_some());
-        assert_eq!(first.rows.len(), 11);
+        assert_eq!(first.rows.len(), 12);
         assert!(w.diff().is_empty(), "nothing changed");
         let seq = h.snapshot().sequences[0].id.clone();
         h.request(Command::ui(CommandPayload::CueInsert {

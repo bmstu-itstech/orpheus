@@ -611,6 +611,82 @@ pub fn has_cue_list(doc: &Document) -> bool {
         .any(|s| s.kind == SequenceKind::CueList)
 }
 
+/// Millumin-style Board dashboard view (§17, BRD-01..BRD-08).
+/// Returns `[{ id, name, rows, columns }]` or `[]` if no board sequence exists.
+pub fn board_rows(doc: &Document, rt: &RuntimeView) -> Vec<Value> {
+    let Some(board) = doc.sequences.iter().find(|s| s.kind == SequenceKind::Board) else {
+        return Vec::new();
+    };
+
+    let mut row_defs = Vec::new();
+    for screen in &doc.screens {
+        for (l_idx, layer) in screen.layers.iter().enumerate() {
+            row_defs.push(json!({
+                "screen_id": screen.id.as_str(),
+                "screen_name": screen.name,
+                "layer_index": l_idx,
+                "layer_id": layer.id.as_str(),
+                "layer_name": layer.name,
+                "independent": layer.independent,
+            }));
+        }
+    }
+
+    let standby_id = rt.standby.get(&board.id).and_then(Option::as_ref);
+
+    let columns: Vec<Value> = board
+        .children
+        .iter()
+        .enumerate()
+        .map(|(col_idx, col)| {
+            let col_st = rt.cue_state(&col.id);
+            let is_standby = standby_id == Some(&col.id);
+
+            let mut cells = Vec::new();
+            for r in &row_defs {
+                let l_idx = r["layer_index"].as_u64().unwrap_or(0);
+                let l_num_str = (l_idx + 1).to_string();
+                let effective = board.board_effective_cell(col_idx, &l_num_str);
+                let cell_json = match effective {
+                    Some((cell, is_inherited)) => {
+                        let st = rt.cue_state(&cell.id);
+                        json!({
+                            "id": cell.id.as_str(),
+                            "name": cell.name,
+                            "kind": cell.kind,
+                            "cueState": state_name(st),
+                            "symbol": st.symbol(),
+                            "is_inherited": is_inherited,
+                            "duration": fmt_dur(cell.timing.duration_us),
+                        })
+                    }
+                    None => json!(null),
+                };
+                cells.push(cell_json);
+            }
+
+            json!({
+                "id": col.id.as_str(),
+                "number": col.number,
+                "name": col.name,
+                "cueState": state_name(col_st),
+                "symbol": col_st.symbol(),
+                "is_standby": is_standby,
+                "enabled": col.enabled,
+                "duration": fmt_dur(col.timing.duration_us),
+                "cells": cells,
+            })
+        })
+        .collect();
+
+    vec![json!({
+        "id": board.id.as_str(),
+        "name": board.name,
+        "rows": row_defs,
+        "columns": columns,
+    })]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

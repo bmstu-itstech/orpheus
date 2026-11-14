@@ -1,12 +1,16 @@
 //! Small DSP building blocks, all RT-safe (no allocation after construction).
 
 pub mod curve;
+pub mod ducking;
 pub mod env;
+pub mod eq;
 pub mod limiter;
 pub mod signal;
 
 pub use curve::{db_to_lin, fade_in, fade_out, interpolate, lin_to_db, pan_gains};
+pub use ducking::DuckingProcessor;
 pub use env::Env;
+pub use eq::GraphicEq10;
 pub use limiter::Limiter;
 
 /// Fixed-length stereo delay line (CLK-04 / AUD-63 latency compensation on an output path).

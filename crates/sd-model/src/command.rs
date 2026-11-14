@@ -355,6 +355,14 @@ pub enum CommandPayload {
     #[serde(rename = "cue.goto")]
     CueGoto { cue: CueRef },
 
+    // ─── runtime: board (BRD-*) ───
+    #[serde(rename = "board.column.launch")]
+    BoardColumnLaunch {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        board: Option<SequenceId>,
+        column: usize,
+    },
+
     // ─── runtime: player ───
     #[serde(rename = "player.play")]
     PlayerPlay {

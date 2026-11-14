@@ -9,7 +9,7 @@ use sd_model::entities::Curve;
 
 use super::{MAX_BLOCK, MAX_BUS_SLOTS};
 use crate::dsp::signal::{PinkNoise, Sine, TEST_LEVEL};
-use crate::dsp::{DelayLine, Env, Limiter, pan_gains};
+use crate::dsp::{DelayLine, DuckingProcessor, Env, GraphicEq10, Limiter, pan_gains};
 
 /// Lock-free meter tap (AUD-55): the RT thread accumulates, the meter thread takes & resets.
 #[derive(Debug, Default)]
@@ -78,12 +78,15 @@ impl MeterTap {
 pub struct BusRt {
     pub slot: u16,
     pub parent: Option<usize>,
+    pub ducking_source: Option<usize>,
     buf: Vec<f32>,
     gain: Env,
     pan: Env,
     mute: Env,
     user_mute: bool,
     solo_mute: bool,
+    pub eq: GraphicEq10,
+    pub ducking: DuckingProcessor,
     limiter: Option<Limiter>,
     test: Option<TestSignal>,
     sine: Sine,
@@ -96,24 +99,37 @@ impl BusRt {
     pub fn new(
         slot: u16,
         parent: Option<usize>,
+        ducking_source: Option<usize>,
         gain: f32,
         pan: f32,
         user_mute: bool,
         solo_mute: bool,
+        eq_gains: &[f32],
+        ducking_params: Option<(f32, f32, f32, f32)>,
         limiter: Option<Limiter>,
         rate: u32,
         tap: Arc<MeterTap>,
     ) -> Self {
         let audible = !(user_mute || solo_mute);
+        let mut eq = GraphicEq10::new(rate);
+        eq.set_gains(eq_gains);
+        let mut ducking = DuckingProcessor::new(rate);
+        if let Some((thresh, red, att, rel)) = ducking_params {
+            ducking.set_params(thresh, red, att, rel);
+            ducking.set_enabled(true);
+        }
         Self {
             slot,
             parent,
+            ducking_source,
             buf: vec![0.0; MAX_BLOCK * 2],
             gain: Env::new(gain),
             pan: Env::new(pan),
             mute: Env::new(if audible { 1.0 } else { 0.0 }),
             user_mute,
             solo_mute,
+            eq,
+            ducking,
             limiter,
             test: None,
             sine: Sine::new(1000.0, rate),
@@ -180,6 +196,7 @@ impl BusRt {
             f[0] *= g * gl;
             f[1] *= g * gr;
         }
+        self.eq.process(buf);
         if let Some(l) = self.limiter.as_mut() {
             l.process(buf);
         }
@@ -198,6 +215,8 @@ impl BusRt {
         self.pan.ramp_to(p, ramp, Curve::Linear);
         self.mute = Env::new(old.mute.value());
         self.mute.ramp_to(m, ramp, Curve::Linear);
+        self.eq.adopt(&old.eq);
+        self.ducking.adopt(&old.ducking);
         self.test = old.test;
         self.sine = old.sine;
         self.pink = old.pink;
@@ -239,7 +258,23 @@ impl Graph {
             d
         };
         let mut order: Vec<usize> = (0..buses.len()).filter(|&i| i != master).collect();
-        order.sort_by_key(|&i| std::cmp::Reverse(depth(i)));
+        order.sort_by(|&a, &b| {
+            let da = depth(a);
+            let db = depth(b);
+            if da != db {
+                db.cmp(&da)
+            } else {
+                let b_ducked_by_a = buses[b].ducking_source == Some(a);
+                let a_ducked_by_b = buses[a].ducking_source == Some(b);
+                if b_ducked_by_a {
+                    std::cmp::Ordering::Less
+                } else if a_ducked_by_b {
+                    std::cmp::Ordering::Greater
+                } else {
+                    a.cmp(&b)
+                }
+            }
+        });
         Self {
             buses,
             order,
@@ -284,6 +319,20 @@ impl Graph {
     pub fn process(&mut self, n: usize, out: &mut [f32], meters: bool) {
         for k in 0..self.order.len() {
             let b = self.order[k];
+            if let Some(src) = self.buses[b].ducking_source {
+                if src != b && src < self.buses.len() && self.buses[b].ducking.is_enabled() {
+                    let (target, trigger) = if b < src {
+                        let (left, right) = self.buses.split_at_mut(src);
+                        (&mut left[b], &right[0])
+                    } else {
+                        let (left, right) = self.buses.split_at_mut(b);
+                        (&mut right[0], &left[src])
+                    };
+                    target
+                        .ducking
+                        .process(&mut target.buf[..n * 2], &trigger.buf[..n * 2]);
+                }
+            }
             self.buses[b].process(n, meters);
             let parent = self.buses[b].parent.unwrap_or(self.master);
             let src = std::mem::take(&mut self.buses[b].buf);
@@ -296,6 +345,20 @@ impl Graph {
             self.buses[b].buf = src;
         }
         let m = self.master;
+        if let Some(src) = self.buses[m].ducking_source {
+            if src != m && src < self.buses.len() && self.buses[m].ducking.is_enabled() {
+                let (target, trigger) = if m < src {
+                    let (left, right) = self.buses.split_at_mut(src);
+                    (&mut left[m], &right[0])
+                } else {
+                    let (left, right) = self.buses.split_at_mut(m);
+                    (&mut right[0], &left[src])
+                };
+                target
+                    .ducking
+                    .process(&mut target.buf[..n * 2], &trigger.buf[..n * 2]);
+            }
+        }
         self.buses[m].process(n, meters);
         out[..n * 2].copy_from_slice(&self.buses[m].buf[..n * 2]);
         self.delay.process(&mut out[..n * 2]);

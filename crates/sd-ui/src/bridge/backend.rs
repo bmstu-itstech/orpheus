@@ -76,6 +76,8 @@ pub mod qobject {
         #[qinvokable]
         fn duplicate_playlist(self: &Backend, player_id: &QString, playlist_id: &QString);
         #[qinvokable]
+        fn launch_board_column(self: &Backend, col_index: i32);
+        #[qinvokable]
         fn set_bus_gain(self: &Backend, bus: &QString, pos: f64);
         #[qinvokable]
         fn commit_bus_gain(self: &Backend, bus: &QString, pos: f64);
@@ -597,6 +599,15 @@ impl qobject::Backend {
         match crate::clipboard::playlist_duplicate(&doc, &player, &playlist) {
             Ok(cmd) => self.job(CmdJob::Send(Box::new(cmd))),
             Err(e) => toast_from(&self.qt(), "warning", e, String::new()),
+        }
+    }
+
+    pub fn launch_board_column(&self, col_index: i32) {
+        if col_index >= 0 {
+            self.job(CmdJob::Send(Box::new(CommandPayload::BoardColumnLaunch {
+                board: None,
+                column: col_index as usize,
+            })));
         }
     }
 

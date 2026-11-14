@@ -176,7 +176,7 @@ C.ApplicationWindow {
                                 anchors.left: parent.left
                                 anchors.leftMargin: Theme.sp.sm
                                 anchors.bottom: parent.bottom
-                                model: [qsTr("Cue List"), qsTr("Player"), qsTr("Screens"), qsTr("Timeline")]
+                                model: [qsTr("Cue List"), qsTr("Board"), qsTr("Player"), qsTr("Screens"), qsTr("Timeline")]
                                 current: win.centerTab
                                 onPicked: (i) => { win.centerTab = i; keyRoot.forceActiveFocus() }
                             }
@@ -187,6 +187,7 @@ C.ApplicationWindow {
                             Layout.fillHeight: true
                             currentIndex: win.centerTab
                             CueListView { ghost: ghost; editable: win.editable; selectedId: win.st.selectedId || "" }
+                            BoardView { ghost: ghost; editable: win.editable }
                             PlayerView { st: win.st; ghost: ghost; editable: win.editable }
                             ScreensView { st: win.st; ghost: ghost; onIdentifyRequested: win.identifyMonitors() }
                             TimelineView { id: timelineView; ghost: ghost; editable: win.editable }

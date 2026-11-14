@@ -1089,6 +1089,34 @@
     {
       "type": "object",
       "properties": {
+        "board": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "column": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "const": "board.column.launch"
+        }
+      },
+      "required": [
+        "kind",
+        "column"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "item": {
           "anyOf": [
             {
@@ -2077,6 +2105,17 @@
     "Bus": {
       "type": "object",
       "properties": {
+        "ducking": {
+          "description": "AUD-36: bus ducking triggered by another bus.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DuckingSettings"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "eq": {
           "description": "AUD-44: 10 band gains (dB), 31 Hz … 16 kHz. Empty = flat.",
           "type": "array",
@@ -2498,6 +2537,46 @@
         "equal_power",
         "s_curve",
         "log"
+      ]
+    },
+    "DuckingSettings": {
+      "type": "object",
+      "properties": {
+        "attack_ms": {
+          "description": "Attack time in ms.",
+          "type": "number",
+          "format": "float",
+          "default": 50.0
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "reduction_db": {
+          "description": "Reduction depth in dB (-60..0).",
+          "type": "number",
+          "format": "float",
+          "default": -12.0
+        },
+        "release_ms": {
+          "description": "Release time in ms.",
+          "type": "number",
+          "format": "float",
+          "default": 500.0
+        },
+        "source": {
+          "description": "Bus id of the trigger bus (e.g. speech bus).",
+          "$ref": "#/$defs/Id"
+        },
+        "threshold_db": {
+          "description": "Threshold in dBFS (-60..0) above which ducking triggers.",
+          "type": "number",
+          "format": "float",
+          "default": -24.0
+        }
+      },
+      "required": [
+        "source"
       ]
     },
     "Edge": {

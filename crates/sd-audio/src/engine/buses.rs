@@ -128,13 +128,27 @@ impl BusTable {
             .enumerate()
             .map(|(i, b)| {
                 let e = &self.entries[i];
+                let ducking_source = b.ducking.as_ref().and_then(|d| {
+                    if d.enabled {
+                        buses.buses.iter().position(|x| x.id == d.source)
+                    } else {
+                        None
+                    }
+                });
+                let ducking_params = b
+                    .ducking
+                    .as_ref()
+                    .map(|d| (d.threshold_db, d.reduction_db, d.attack_ms, d.release_ms));
                 BusRt::new(
                     e.slot,
                     e.parent,
+                    ducking_source,
                     bus_gain(b.gain_db),
                     b.pan.clamp(-1.0, 1.0),
                     b.mute,
                     solo[i].1,
+                    &b.eq,
+                    ducking_params,
                     limiter_for(b, rate),
                     rate,
                     Arc::clone(&taps[i]),
