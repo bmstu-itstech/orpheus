@@ -16,8 +16,8 @@ Rectangle {
     Rows { id: boardRows; source: "board" }
 
     readonly property var boardData: boardRows.count > 0 ? boardRows.get(0) : null
-    readonly property var rowDefs: boardData && boardData.rows ? boardData.rows : []
-    readonly property var colDefs: boardData && boardData.columns ? boardData.columns : []
+    readonly property var rowDefs: (boardData && Array.isArray(boardData.rows)) ? boardData.rows : []
+    readonly property var colDefs: (boardData && Array.isArray(boardData.columns)) ? boardData.columns : []
 
     readonly property int rowHeaderWidth: 160
     readonly property int colWidth: 170
@@ -101,7 +101,7 @@ Rectangle {
             }
 
             Rectangle {
-                visible: colDefs.length > 0
+                visible: (colDefs || []).length > 0
                 radius: 4
                 color: Theme.c.panel
                 border.color: Theme.c.border
@@ -111,7 +111,7 @@ Rectangle {
                 Label {
                     id: colCountLabel
                     anchors.centerIn: parent
-                    text: qsTr("%1 columns").arg(colDefs.length)
+                    text: qsTr("%1 columns").arg((colDefs || []).length)
                     font.pixelSize: Theme.f.sm
                     color: Theme.c.textDim
                 }
@@ -136,7 +136,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        visible: !boardData || colDefs.length === 0
+        visible: !boardData || (colDefs || []).length === 0
 
         ColumnLayout {
             anchors.centerIn: parent
@@ -172,7 +172,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        visible: !!boardData && colDefs.length > 0
+        visible: !!boardData && (colDefs || []).length > 0
         clip: true
 
         // Top-left corner cell (intersection of row header and col header)
@@ -203,7 +203,7 @@ Rectangle {
             anchors.left: cornerBox.right
             anchors.right: parent.right
             height: view.colHeaderHeight
-            contentWidth: colDefs.length * view.colWidth
+            contentWidth: (colDefs || []).length * view.colWidth
             contentHeight: view.colHeaderHeight
             contentX: mainGrid.contentX
             interactive: false
@@ -222,15 +222,15 @@ Rectangle {
                         id: colHeaderCell
                         width: view.colWidth
                         height: view.colHeaderHeight
-                        color: modelData.is_standby ? Qt.rgba(0.2, 0.45, 0.3, 0.25) : Theme.c.bg
-                        border.color: modelData.is_standby ? Theme.c.accent : Theme.c.border
+                        color: modelData && modelData.is_standby ? Qt.rgba(0.2, 0.45, 0.3, 0.25) : Theme.c.bg
+                        border.color: modelData && modelData.is_standby ? Theme.c.accent : Theme.c.border
 
                         Rectangle {
                             anchors.top: parent.top
                             anchors.left: parent.left
                             anchors.right: parent.right
                             height: 3
-                            color: modelData.cueState === "running" ? Theme.c.accent : (modelData.is_standby ? Qt.rgba(0.3, 0.8, 0.4, 1.0) : "transparent")
+                            color: modelData && modelData.cueState === "running" ? Theme.c.accent : (modelData && modelData.is_standby ? Qt.rgba(0.3, 0.8, 0.4, 1.0) : "transparent")
                         }
 
                         ColumnLayout {
@@ -243,15 +243,15 @@ Rectangle {
                                 spacing: 4
 
                                 Label {
-                                    text: modelData.number ? modelData.number : ("#" + (index + 1))
+                                    text: modelData && modelData.number ? modelData.number : ("#" + (index + 1))
                                     font.bold: true
                                     font.pixelSize: Theme.f.sm
-                                    color: modelData.is_standby ? Theme.c.accent : Theme.c.textDim
+                                    color: modelData && modelData.is_standby ? Theme.c.accent : Theme.c.textDim
                                 }
 
                                 Label {
                                     Layout.fillWidth: true
-                                    text: modelData.name
+                                    text: modelData && modelData.name ? modelData.name : ""
                                     font.bold: true
                                     elide: Text.ElideRight
                                     color: Theme.c.text
@@ -286,8 +286,8 @@ Rectangle {
                                 spacing: 4
 
                                 Label {
-                                    visible: !!modelData.duration
-                                    text: "⏱ " + (modelData.duration || "")
+                                    visible: !!(modelData && modelData.duration)
+                                    text: "⏱ " + ((modelData && modelData.duration) || "")
                                     font.pixelSize: 10
                                     color: Theme.c.textDim
                                 }
@@ -295,7 +295,7 @@ Rectangle {
                                 Item { Layout.fillWidth: true }
 
                                 Label {
-                                    visible: !modelData.enabled
+                                    visible: !!(modelData && !modelData.enabled)
                                     text: qsTr("Skip")
                                     font.pixelSize: 9
                                     font.bold: true
@@ -319,7 +319,7 @@ Rectangle {
             anchors.left: parent.left
             width: view.rowHeaderWidth
             contentWidth: view.rowHeaderWidth
-            contentHeight: rowDefs.length * view.cellHeight
+            contentHeight: (rowDefs || []).length * view.cellHeight
             contentY: mainGrid.contentY
             interactive: false
             clip: true
@@ -345,14 +345,14 @@ Rectangle {
                             spacing: 4
 
                             Label {
-                                text: modelData.screen_name
+                                text: modelData && modelData.screen_name ? modelData.screen_name : ""
                                 font.pixelSize: 10
                                 color: Theme.c.textDim
                                 elide: Text.ElideRight
                             }
 
                             Label {
-                                text: modelData.layer_name
+                                text: modelData && modelData.layer_name ? modelData.layer_name : ""
                                 font.bold: true
                                 font.pixelSize: Theme.f.sm
                                 color: Theme.c.text
@@ -360,7 +360,7 @@ Rectangle {
                             }
 
                             Rectangle {
-                                visible: !!modelData.independent
+                                visible: !!(modelData && modelData.independent)
                                 radius: 3
                                 color: Qt.rgba(0.5, 0.4, 0.2, 0.3)
                                 border.color: Qt.rgba(0.8, 0.6, 0.2, 0.6)
@@ -391,8 +391,8 @@ Rectangle {
             anchors.bottom: parent.bottom
             anchors.left: cornerBox.right
             anchors.right: parent.right
-            contentWidth: colDefs.length * view.colWidth
-            contentHeight: rowDefs.length * view.cellHeight
+            contentWidth: (colDefs || []).length * view.colWidth
+            contentHeight: (rowDefs || []).length * view.cellHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
 
