@@ -66,6 +66,16 @@ pub mod qobject {
         #[qinvokable]
         fn import_file_now(self: &Backend, path: &QString) -> QString;
         #[qinvokable]
+        fn duplicate_cue(self: &Backend, cue_id: &QString);
+        #[qinvokable]
+        fn copy_cue(self: &Backend, cue_id: &QString);
+        #[qinvokable]
+        fn paste_cue(self: &Backend, before_id: &QString);
+        #[qinvokable]
+        fn has_cue_clipboard(self: &Backend) -> bool;
+        #[qinvokable]
+        fn duplicate_playlist(self: &Backend, player_id: &QString, playlist_id: &QString);
+        #[qinvokable]
         fn set_bus_gain(self: &Backend, bus: &QString, pos: f64);
         #[qinvokable]
         fn commit_bus_gain(self: &Backend, bus: &QString, pos: f64);
@@ -527,6 +537,67 @@ impl qobject::Backend {
             let _ = tx.send(CmdJob::Build(build));
         }
         id
+    }
+
+    pub fn duplicate_cue(&self, cue_id: &QString) {
+        let Some(ctx) = ctx() else { return };
+        let id = s(cue_id);
+        let doc = ctx.core.snapshot();
+        match crate::clipboard::cue_duplicate(&doc, &id) {
+            Ok(cmd) => self.job(CmdJob::Send(Box::new(cmd))),
+            Err(e) => toast_from(&self.qt(), "warning", e, String::new()),
+        }
+    }
+
+    pub fn copy_cue(&self, cue_id: &QString) {
+        let Some(ctx) = ctx() else { return };
+        let id = s(cue_id);
+        let doc = ctx.core.snapshot();
+        match crate::clipboard::cues_copy(&doc, &[id]) {
+            Ok(json) => {
+                crate::clipboard::set_clipboard_text(&json);
+                toast_from(&self.qt(), "ok", "Cue copied".into(), String::new());
+            }
+            Err(e) => toast_from(&self.qt(), "warning", e, String::new()),
+        }
+    }
+
+    pub fn paste_cue(&self, before_id: &QString) {
+        let Some(ctx) = ctx() else { return };
+        let Some(json) = crate::clipboard::get_clipboard_text() else {
+            toast_from(
+                &self.qt(),
+                "warning",
+                "Clipboard is empty".into(),
+                String::new(),
+            );
+            return;
+        };
+        let before = s(before_id);
+        let before_opt = if before.is_empty() {
+            None
+        } else {
+            Some(before.as_str())
+        };
+        let doc = ctx.core.snapshot();
+        match crate::clipboard::cues_paste(&doc, &json, before_opt) {
+            Ok(cmd) => self.job(CmdJob::Send(Box::new(cmd))),
+            Err(e) => toast_from(&self.qt(), "warning", e, String::new()),
+        }
+    }
+
+    pub fn has_cue_clipboard(&self) -> bool {
+        crate::clipboard::has_clipboard_text()
+    }
+
+    pub fn duplicate_playlist(&self, player_id: &QString, playlist_id: &QString) {
+        let Some(ctx) = ctx() else { return };
+        let (player, playlist) = (s(player_id), s(playlist_id));
+        let doc = ctx.core.snapshot();
+        match crate::clipboard::playlist_duplicate(&doc, &player, &playlist) {
+            Ok(cmd) => self.job(CmdJob::Send(Box::new(cmd))),
+            Err(e) => toast_from(&self.qt(), "warning", e, String::new()),
+        }
     }
 
     pub fn set_bus_gain(&self, bus: &QString, pos: f64) {

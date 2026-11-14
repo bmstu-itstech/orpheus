@@ -50,11 +50,15 @@ mod tests {
             let (w, h) = fit_inside(pw, ph, mw, mh).unwrap();
             prop_assert!(w >= 1 && h >= 1 && w <= mw && h <= mh);
             prop_assert!(w == mw || h == mh || w == 1 || h == 1);
-            // aspect error bounded by rounding (one pixel on either side)
-            let target = f64::from(pw) / f64::from(ph);
-            let lo = (f64::from(w) - 1.0).max(0.5) / (f64::from(h) + 1.0);
-            let hi = (f64::from(w) + 1.0) / (f64::from(h) - 1.0).max(0.5);
-            prop_assert!(lo <= target * 1.0001 && target <= hi * 1.0001);
+            // aspect error bounded by rounding (one pixel on either side), unless clamped to 1 px min
+            let (pw_f, ph_f) = (f64::from(pw), f64::from(ph));
+            let scale = (f64::from(mw) / pw_f).min(f64::from(mh) / ph_f);
+            if pw_f * scale >= 0.5 && ph_f * scale >= 0.5 {
+                let target = pw_f / ph_f;
+                let lo = (f64::from(w) - 1.0).max(0.5) / (f64::from(h) + 1.0);
+                let hi = (f64::from(w) + 1.0) / (f64::from(h) - 1.0).max(0.5);
+                prop_assert!(lo <= target * 1.0001 && target <= hi * 1.0001);
+            }
         }
     }
 }

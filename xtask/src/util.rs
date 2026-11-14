@@ -20,6 +20,10 @@ pub fn cargo() -> Command {
     let exe = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut cmd = Command::new(exe);
     cmd.current_dir(workspace_root());
+    // Avoid sandbox issues when cargo tries to read ~/.gitignore_global
+    if std::env::var_os("GIT_CONFIG_GLOBAL").is_none() {
+        cmd.env("GIT_CONFIG_GLOBAL", "/dev/null");
+    }
     // cxx-qt finds Qt through QMAKE. On Apple Silicon prefer the native Homebrew Qt when the
     // user has not chosen one (an x86_64 Qt under /usr/local would fail to link).
     if std::env::var_os("QMAKE").is_none() {

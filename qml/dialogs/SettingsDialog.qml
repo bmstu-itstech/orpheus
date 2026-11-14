@@ -57,6 +57,15 @@ Sheet {
                 onEditingFinished: d.s = Object.assign({}, d.s, { libreoffice_path: text })
             }
         }
+        FormRow {
+            label: qsTr("Poppler (PDF)")
+            Field {
+                width: parent.width
+                placeholderText: qsTr("auto (PATH, /opt/homebrew/bin…)")
+                text: d.s.poppler_path || ""
+                onEditingFinished: d.s = Object.assign({}, d.s, { poppler_path: text })
+            }
+        }
         Label {
             Layout.fillWidth: true
             text: qsTr("The language switches immediately; audio changes take effect when a project is opened again.")

@@ -207,6 +207,76 @@ pub fn is_dir(path: &str) -> bool {
     PathBuf::from(path).is_dir()
 }
 
+/// Recursively copy directory tree from `src` to `dst`.
+pub fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_all(&from, &to)?;
+        } else if ty.is_file() {
+            std::fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Copies a file from `src` into `dest_dir`. Creates `dest_dir` if needed.
+pub fn copy_file_to(src: &Path, dest_dir: &Path) -> Result<PathBuf, ListError> {
+    if !src.is_file() {
+        return Err(ListError {
+            code: "not_found",
+            detail: format!("source is not a file: {}", src.display()),
+        });
+    }
+    std::fs::create_dir_all(dest_dir).map_err(|e| error_of(&e))?;
+    let file_name = src.file_name().ok_or_else(|| ListError {
+        code: "io",
+        detail: "missing file name".into(),
+    })?;
+    let target = dest_dir.join(file_name);
+    if src != target {
+        std::fs::copy(src, &target).map_err(|e| error_of(&e))?;
+    }
+    Ok(target)
+}
+
+/// Copies a directory recursively from `src` into `dest_dir/<dirname>`.
+pub fn copy_dir_to(src: &Path, dest_dir: &Path) -> Result<PathBuf, ListError> {
+    if !src.is_dir() {
+        return Err(ListError {
+            code: "not_dir",
+            detail: format!("source is not a directory: {}", src.display()),
+        });
+    }
+    std::fs::create_dir_all(dest_dir).map_err(|e| error_of(&e))?;
+    let dir_name = src.file_name().ok_or_else(|| ListError {
+        code: "io",
+        detail: "missing directory name".into(),
+    })?;
+    let target = dest_dir.join(dir_name);
+    if src != target {
+        copy_dir_all(src, &target).map_err(|e| error_of(&e))?;
+    }
+    Ok(target)
+}
+
+/// Given project path (e.g. `/path/to/MyShow.sdshow`), returns its internal media folder
+/// (`/path/to/MyShow.sdshow/media`), ensuring it exists on disk.
+pub fn project_media_dir(project_path: &str) -> String {
+    let trimmed = project_path.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let p = Path::new(trimmed);
+    let media = p.join("media");
+    let _ = std::fs::create_dir_all(&media);
+    media.to_string_lossy().into_owned()
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -342,5 +412,42 @@ mod tests {
         assert_eq!(url_to_path("file:///C:/Show/media"), "C:/Show/media");
         assert_eq!(url_to_path("/plain/path"), "/plain/path");
         assert_eq!(url_to_path("file:///a/100%"), "/a/100%");
+    }
+
+    #[test]
+    fn ui_11_copy_file_and_dir_to_destination() {
+        let d = tmp("copy_test");
+        let src_file = d.join("sample.wav");
+        fs::write(&src_file, b"wavdata").unwrap();
+        let target_dir = d.join("dest_media");
+        let copied = copy_file_to(&src_file, &target_dir).unwrap();
+        assert_eq!(copied, target_dir.join("sample.wav"));
+        assert_eq!(fs::read(&copied).unwrap(), b"wavdata");
+
+        // Copy directory
+        let src_dir = d.join("album");
+        fs::create_dir_all(src_dir.join("sub")).unwrap();
+        fs::write(src_dir.join("song1.mp3"), b"song1").unwrap();
+        fs::write(src_dir.join("sub").join("song2.mp3"), b"song2").unwrap();
+
+        let copied_dir = copy_dir_to(&src_dir, &target_dir).unwrap();
+        assert_eq!(copied_dir, target_dir.join("album"));
+        assert_eq!(fs::read(copied_dir.join("song1.mp3")).unwrap(), b"song1");
+        assert_eq!(
+            fs::read(copied_dir.join("sub").join("song2.mp3")).unwrap(),
+            b"song2"
+        );
+
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn ui_11_project_media_dir_creates_and_returns_path() {
+        let d = tmp("proj");
+        let proj = d.join("MyShow.sdshow");
+        let m = project_media_dir(proj.to_str().unwrap());
+        assert_eq!(m, proj.join("media").to_string_lossy());
+        assert!(proj.join("media").is_dir());
+        let _ = fs::remove_dir_all(&d);
     }
 }

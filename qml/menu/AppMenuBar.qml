@@ -134,6 +134,31 @@ Rectangle {
             onTriggered: bar.run("redo")
         }
         AppMenuSeparator { }
+        AppMenuItem {
+            text: qsTr("Cut")
+            shortcut: "Ctrl+X"
+            enabled: bar.editable && !!bar.st.selectedId
+            onTriggered: bar.run("cut")
+        }
+        AppMenuItem {
+            text: qsTr("Copy")
+            shortcut: "Ctrl+C"
+            enabled: !!bar.st.selectedId
+            onTriggered: bar.run("copy")
+        }
+        AppMenuItem {
+            text: qsTr("Paste")
+            shortcut: "Ctrl+V"
+            enabled: bar.editable && Backend.hasCueClipboard()
+            onTriggered: bar.run("paste")
+        }
+        AppMenuItem {
+            text: qsTr("Duplicate")
+            shortcut: "Ctrl+D"
+            enabled: bar.editable && !!bar.st.selectedId
+            onTriggered: bar.run("duplicate")
+        }
+        AppMenuSeparator { }
         AppMenu {
             id: addMenu
             title: qsTr("Add cue")

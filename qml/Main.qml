@@ -326,7 +326,7 @@ C.ApplicationWindow {
     // Menu bar, toolbar and palette all end here. Editing / project switching is refused in
     // Show mode (SAFE-01) even if a disabled item slipped through (the core blocks edits too).
     function runCommand(id) {
-        const editOnly = ["new", "open", "demo", "undo", "redo", "delete", "plugins", "settings", "cuelist.new",
+        const editOnly = ["new", "open", "demo", "undo", "redo", "delete", "cut", "paste", "duplicate", "plugins", "settings", "cuelist.new",
                           "toggle.library", "toggle.inspector", "toggle.mixer", "toggle.toolbar", "presentationPanel"]
         if (win.showMode && (editOnly.indexOf(id) >= 0 || id.indexOf("recent:") === 0
                              || id.indexOf("cue.add:") === 0 || id.indexOf("tab:") === 0)) return
@@ -361,6 +361,10 @@ C.ApplicationWindow {
         case "quit": Qt.quit(); break
         case "palette": palette.open(); break
         case "delete": if (win.st.selectedId) Backend.removeCue(win.st.selectedId); break
+        case "duplicate": if (win.st.selectedId) Backend.duplicateCue(win.st.selectedId); break
+        case "copy": if (win.st.selectedId) Backend.copyCue(win.st.selectedId); break
+        case "cut": if (win.st.selectedId) { Backend.copyCue(win.st.selectedId); Backend.removeCue(win.st.selectedId); } break
+        case "paste": Backend.pasteCue(win.st.selectedId || ""); break
         case "toggle.library": win.libraryVisible = !win.libraryVisible; break
         case "toggle.inspector": win.inspectorVisible = !win.inspectorVisible; break
         case "toggle.mixer": win.mixerVisible = !win.mixerVisible; break

@@ -27,6 +27,12 @@ pub mod qobject {
         fn to_path(self: &FsBrowser, url: &QString) -> QString;
         #[qinvokable]
         fn is_dir(self: &FsBrowser, path: &QString) -> bool;
+        #[qinvokable]
+        fn project_media_dir(self: &FsBrowser, project_path: &QString) -> QString;
+        #[qinvokable]
+        fn copy_file_to(self: &FsBrowser, src: &QString, dest_dir: &QString) -> QString;
+        #[qinvokable]
+        fn copy_dir_to(self: &FsBrowser, src: &QString, dest_dir: &QString) -> QString;
     }
 }
 
@@ -46,5 +52,31 @@ impl qobject::FsBrowser {
 
     pub fn is_dir(&self, path: &QString) -> bool {
         crate::fsbrowse::is_dir(&String::from(path))
+    }
+
+    pub fn project_media_dir(&self, project_path: &QString) -> QString {
+        QString::from(crate::fsbrowse::project_media_dir(&String::from(
+            project_path,
+        )))
+    }
+
+    pub fn copy_file_to(&self, src: &QString, dest_dir: &QString) -> QString {
+        match crate::fsbrowse::copy_file_to(
+            std::path::Path::new(&String::from(src)),
+            std::path::Path::new(&String::from(dest_dir)),
+        ) {
+            Ok(p) => QString::from(p.to_string_lossy().as_ref()),
+            Err(_) => QString::default(),
+        }
+    }
+
+    pub fn copy_dir_to(&self, src: &QString, dest_dir: &QString) -> QString {
+        match crate::fsbrowse::copy_dir_to(
+            std::path::Path::new(&String::from(src)),
+            std::path::Path::new(&String::from(dest_dir)),
+        ) {
+            Ok(p) => QString::from(p.to_string_lossy().as_ref()),
+            Err(_) => QString::default(),
+        }
     }
 }

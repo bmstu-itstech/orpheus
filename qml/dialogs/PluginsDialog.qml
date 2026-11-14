@@ -28,12 +28,48 @@ Sheet {
         default: return s
         }
     }
-    ListView {
+    ColumnLayout {
         anchors.fill: parent
-        clip: true
         spacing: Theme.sp.sm
-        model: d.rows
-        delegate: Rectangle {
+
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: bannerRow.implicitHeight + 16
+            radius: Theme.r.sm
+            color: Theme.c.panelAlt
+            border.color: Theme.c.warning
+            border.width: 1
+
+            RowLayout {
+                id: bannerRow
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: Theme.sp.sm
+
+                Label {
+                    text: "⚠"
+                    color: Theme.c.warning
+                    font.pixelSize: Theme.f.lg
+                    Layout.alignment: Qt.AlignTop
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Security notice (PLG-03): process plugins run with your operating system user rights. Install and enable only plugins from authors you trust.")
+                    color: Theme.c.textDim
+                    font.pixelSize: Theme.f.sm
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+
+        ListView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            spacing: Theme.sp.sm
+            model: d.rows
+            delegate: Rectangle {
             id: p
             required property var modelData
             width: ListView.view.width
@@ -93,6 +129,7 @@ Sheet {
             text: qsTr("No plugins in this project")
             faint: true
         }
+    }
     }
     footer: [ Btn { text: qsTr("Close"); kind: "primary"; onClicked: d.close() } ]
 }

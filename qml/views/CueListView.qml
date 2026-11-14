@@ -51,6 +51,10 @@ Rectangle {
         C.MenuItem { text: qsTr("Stop"); onTriggered: view.send({ kind: "cue.stop", cue: { id: ctx.uid }, fade_us: null }) }
         C.MenuItem { text: qsTr("Set as next"); onTriggered: view.send({ kind: "transport.standby", sequence: null, cue: { id: ctx.uid } }) }
         C.MenuSeparator { }
+        C.MenuItem { text: qsTr("Duplicate"); enabled: view.editable; onTriggered: Backend.duplicateCue(ctx.uid) }
+        C.MenuItem { text: qsTr("Copy"); onTriggered: Backend.copyCue(ctx.uid) }
+        C.MenuItem { text: qsTr("Paste"); enabled: view.editable && Backend.hasCueClipboard(); onTriggered: Backend.pasteCue(ctx.uid) }
+        C.MenuSeparator { }
         C.MenuItem { text: qsTr("Delete"); enabled: view.editable; onTriggered: Backend.removeCue(ctx.uid) }
     }
     C.Menu {

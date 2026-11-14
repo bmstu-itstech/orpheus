@@ -5,13 +5,11 @@ import QtCore
 import QtQuick.Layouts
 import org.orpheus.ui
 
-// Library (§17.2): assets grouped Audio / Video / Images / Documents, live search, import by
-// drag & drop from the file manager or the "+" button (UI-11); drag an asset onto the cue list
-// or a playlist (CUE-12).
-// Second view "Folders": linked folders shown as an expandable tree (lazy, one level per
-// expand, FsBrowser). A file dragged out of the tree is imported into the project library at
-// drag start (same as "Import media") and then behaves exactly like a library item. Linked
-// folders are remembered per project in the machine's UI settings (see `folderStore`).
+// Files panel (§17.2, UI-11): unified file and folder tree without artificial category splits.
+// The project's own media folder is the root of the project file tree. Files dragged into the
+// panel are saved in the project media folder and imported. Entire folders can be dropped or
+// linked and browsed with their full tree structure (like in an IDE).
+// Files dragged from the tree onto the cue list, screens, player or timeline are imported as assets.
 Rectangle {
     id: lib
     property DragGhost ghost
@@ -19,15 +17,6 @@ Rectangle {
     color: Theme.c.panel
     clip: true
 
-    function groupTitle(g) {
-        switch (g) {
-        case "audio": return qsTr("Audio")
-        case "video": return qsTr("Video")
-        case "image": return qsTr("Images")
-        case "document": return qsTr("Documents")
-        default: return qsTr("Other")
-        }
-    }
     function kindIcon(k) {
         switch (k) {
         case "audio": return "♪"
@@ -39,8 +28,7 @@ Rectangle {
     }
 
     // ── folder tree state ──
-    property string viewMode: "categories"      // "categories" | "folders"
-    property var folders: []                    // linked folder paths (this project)
+    property var folders: []                    // list of roots: [projectMediaDir, ...linkedFolders]
     property var expanded: ({})
     property var cache: ({})
     property var flat: []
@@ -48,39 +36,61 @@ Rectangle {
     property var importedByPath: ({})
     readonly property bool persist: Backend.option("screenshot") === ""
     readonly property string projectKey: Backend.option("project")
+    readonly property string projectMediaDir: FsBrowser.projectMediaDir(lib.projectKey)
+    readonly property string projectName: {
+        const bn = lib.baseName(lib.projectKey)
+        return bn.endsWith(".sdshow") ? bn.substring(0, bn.length - 7) : bn
+    }
 
     Settings {
         id: folderStore
         category: "library"
-        property string viewMode: "categories"
         property string foldersByProject: "{}"   // JSON { projectPath: [folder, …] }
     }
+
     function loadStore() {
         if (!lib.persist) return
-        lib.viewMode = folderStore.viewMode === "folders" ? "folders" : "categories"
+        let savedFolders = []
         try {
             const m = JSON.parse(folderStore.foldersByProject || "{}")
-            lib.folders = m[lib.projectKey] || []
-        } catch (e) { lib.folders = [] }
+            savedFolders = m[lib.projectKey] || []
+        } catch (e) { savedFolders = [] }
+
+        const all = []
+        if (lib.projectMediaDir !== "") {
+            all.push(lib.projectMediaDir)
+            if (lib.expanded[lib.projectMediaDir] === undefined) {
+                lib.expanded[lib.projectMediaDir] = true
+            }
+        }
+        for (const f of savedFolders) {
+            if (f !== lib.projectMediaDir && all.indexOf(f) < 0 && FsBrowser.isDir(f)) {
+                all.push(f)
+            }
+        }
+        lib.folders = all
         lib.build()
     }
+
     function saveStore() {
         if (!lib.persist) return
-        folderStore.viewMode = lib.viewMode
         let m = {}
         try { m = JSON.parse(folderStore.foldersByProject || "{}") } catch (e) { m = {} }
-        m[lib.projectKey] = lib.folders
+        m[lib.projectKey] = lib.folders.filter(f => f !== lib.projectMediaDir)
         folderStore.foldersByProject = JSON.stringify(m)
     }
+
     function baseName(p) {
         const t = p.replace(/[\\/]+$/, "")
         const i = Math.max(t.lastIndexOf("/"), t.lastIndexOf("\\"))
         return i >= 0 ? t.substring(i + 1) || t : t
     }
+
     function listing(dir) {
         if (!lib.cache[dir]) lib.cache[dir] = JSON.parse(FsBrowser.list(dir, false))
         return lib.cache[dir]
     }
+
     function errorText(code) {
         switch (code) {
         case "not_found": return qsTr("Folder not found")
@@ -89,6 +99,7 @@ Rectangle {
         default: return qsTr("Cannot read this folder")
         }
     }
+
     function addChildren(dir, depth, out) {
         const l = lib.listing(dir)
         if (l.error !== "") {
@@ -103,51 +114,66 @@ Rectangle {
             if (open) lib.addChildren(e.path, depth + 1, out)
         }
     }
+
     function build() {
         const out = []
         for (const r of lib.folders) {
+            const isProj = (r === lib.projectMediaDir)
             const open = !!lib.expanded[r]
-            out.push({ path: r, name: lib.baseName(r), depth: 0, dir: true, kind: "folder", root: true, open: open })
+            const name = isProj ? (lib.projectName || qsTr("Project")) : lib.baseName(r)
+            out.push({
+                path: r,
+                name: name,
+                depth: 0,
+                dir: true,
+                kind: "folder",
+                root: true,
+                isProject: isProj,
+                open: open
+            })
             if (open) lib.addChildren(r, 1, out)
         }
         lib.flat = out
     }
+
     function toggle(path) {
         const e = lib.expanded
         if (e[path]) delete e[path]; else e[path] = true
         lib.expanded = e
         lib.build()
     }
+
     function refresh(root) {
         if (root === undefined) lib.cache = ({})
         else for (const k of Object.keys(lib.cache)) if (k.indexOf(root) === 0) delete lib.cache[k]
         lib.build()
     }
+
     function addFolder(path) {
         if (path === "" || lib.folders.indexOf(path) >= 0) return
         lib.folders = lib.folders.concat([path])
         lib.expanded[path] = true
-        lib.viewMode = "folders"
         lib.saveStore()
         lib.build()
     }
+
     function removeFolder(path) {
         lib.folders = lib.folders.filter(f => f !== path)
         lib.saveStore()
         lib.build()
     }
-    // Asset id for a file of the tree: import (or find) it now, so the drop targets get the
-    // same payload as for a library item. "" = could not import (a toast says why).
+
     function assetFor(path) {
         if (lib.importedByPath[path]) return lib.importedByPath[path]
         const id = Backend.importFileNow(path)
         if (id !== "") lib.importedByPath[path] = id
         return id
     }
+
     onFilterTextChanged: lib.build()
+
     Component.onCompleted: {
         lib.loadStore()
-        // Diagnostics: ORPHEUS_UI_TEST=library-folder:<path> shows that folder as a tree.
         const t = Backend.option("uiTest")
         if (t.indexOf("library-folder:") === 0) {
             lib.addFolder(t.substring(15))
@@ -156,91 +182,98 @@ Rectangle {
         }
     }
 
-    Rows { id: assets; source: "assets" }
     FolderDialog {
         id: folderPicker
-        title: qsTr("Add folder to the library")
+        title: qsTr("Add folder to panel")
         onAccepted: lib.addFolder(FsBrowser.toPath(selectedFolder.toString()))
     }
+
     FileDialog {
         id: picker
-        title: qsTr("Import media")
+        title: qsTr("Import media files into project")
         fileMode: FileDialog.OpenFiles
-        onAccepted: Backend.importUrls(JSON.stringify(selectedFiles.map(u => u.toString())), "library")
+        onAccepted: {
+            for (let i = 0; i < selectedFiles.length; i++) {
+                const p = FsBrowser.toPath(selectedFiles[i].toString())
+                if (p === "") continue
+                if (lib.projectMediaDir !== "") {
+                    const dest = FsBrowser.copyFileTo(p, lib.projectMediaDir)
+                    if (dest !== "") Backend.importFileNow(dest)
+                } else {
+                    Backend.importFileNow(p)
+                }
+            }
+            if (lib.projectMediaDir !== "") lib.refresh(lib.projectMediaDir)
+            lib.build()
+        }
+    }
+
+    C.Menu {
+        id: addMenu
+        C.MenuItem {
+            text: qsTr("Import files…")
+            onTriggered: picker.open()
+        }
+        C.MenuItem {
+            text: qsTr("Add folder…")
+            onTriggered: folderPicker.open()
+        }
     }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+
         SectionHeader {
-            title: qsTr("Library")
-            Btn {
-                kind: "ghost"; icon: "+"; width: 26; height: 26
-                enabled: lib.editable
-                tip: qsTr("Import media files…")
-                onClicked: picker.open()
+            title: qsTr("Files")
+            RowLayout {
+                spacing: Theme.sp.xs
+                Btn {
+                    kind: "ghost"; icon: "+"; width: 26; height: 26
+                    enabled: lib.editable
+                    tip: qsTr("Add files or folder…")
+                    onClicked: addMenu.popup()
+                }
+                Btn {
+                    kind: "ghost"; icon: "↻"; width: 26; height: 26
+                    tip: qsTr("Refresh")
+                    onClicked: lib.refresh()
+                }
             }
         }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: Theme.sp.sm
-            Layout.rightMargin: Theme.sp.sm
-            Layout.bottomMargin: Theme.sp.sm
-            spacing: Theme.sp.sm
-            Segmented {
-                value: lib.viewMode
-                model: [{ value: "categories", text: qsTr("Categories") }, { value: "folders", text: qsTr("Folders") }]
-                onPicked: (v) => { lib.viewMode = v; lib.saveStore() }
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: Theme.sp.sm
-            Layout.rightMargin: Theme.sp.sm
-            Layout.bottomMargin: Theme.sp.sm
-            visible: lib.viewMode === "folders"
-            spacing: Theme.sp.sm
-            Btn {
-                Layout.fillWidth: true
-                text: qsTr("Add folder…")
-                tip: qsTr("Show a folder from disk as a tree and take files from it")
-                onClicked: folderPicker.open()
-            }
-            Btn {
-                kind: "ghost"; icon: "↻"; width: 26; height: 26
-                tip: qsTr("Refresh folders")
-                onClicked: lib.refresh()
-            }
-        }
+
         SearchField {
             Layout.fillWidth: true
             Layout.leftMargin: Theme.sp.sm
             Layout.rightMargin: Theme.sp.sm
             Layout.bottomMargin: Theme.sp.sm
-            placeholderText: qsTr("Search")
+            placeholderText: qsTr("Search files…")
             onTextChanged: { Backend.setView("libraryFilter", text); lib.filterText = text }
         }
+
         ListView {
             id: tree
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: lib.viewMode === "folders"
             clip: true
             model: lib.flat
             boundsBehavior: Flickable.StopAtBounds
             C.ScrollBar.vertical: C.ScrollBar { }
+
             delegate: Rectangle {
                 id: node
                 required property var modelData
                 readonly property bool isFile: !modelData.dir && !modelData.msg
                 width: ListView.view.width
                 height: 26
-                color: tma.containsMouse && !modelData.msg ? Theme.c.hover : "transparent"
+                color: (tma.containsMouse || (folderDrop.containsDrag && node.modelData.dir)) && !modelData.msg ? Theme.c.hover : "transparent"
+
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: Theme.sp.sm + node.modelData.depth * 14
                     anchors.rightMargin: Theme.sp.sm
                     spacing: Theme.sp.xs
+
                     Label {
                         Layout.preferredWidth: 12
                         visible: !!node.modelData.dir
@@ -251,15 +284,15 @@ Rectangle {
                     Label {
                         Layout.preferredWidth: 14
                         visible: !node.modelData.msg
-                        text: node.modelData.dir ? (node.modelData.root ? "▣" : "▤") : lib.kindIcon(node.modelData.kind)
-                        color: node.modelData.dir ? Theme.c.accent : Theme.c.textDim
+                        text: node.modelData.dir ? (node.modelData.isProject ? "▣" : "📁") : lib.kindIcon(node.modelData.kind)
+                        color: node.modelData.dir ? (node.modelData.isProject ? Theme.c.accent : Theme.c.textDim) : Theme.c.textDim
                     }
                     Label {
                         Layout.fillWidth: true
                         text: node.modelData.name
                         faint: !!node.modelData.msg
                         font.weight: node.modelData.root ? Font.DemiBold : Font.Normal
-                        color: node.modelData.msg ? Theme.c.error : Theme.c.text
+                        color: node.modelData.msg ? Theme.c.error : (node.modelData.isProject ? Theme.c.accent : Theme.c.text)
                     }
                     Btn {
                         visible: !!node.modelData.root && tma.containsMouse
@@ -268,12 +301,37 @@ Rectangle {
                         onClicked: lib.refresh(node.modelData.path)
                     }
                     Btn {
-                        visible: !!node.modelData.root && tma.containsMouse
+                        visible: !!node.modelData.root && !node.modelData.isProject && tma.containsMouse
                         kind: "ghost"; icon: "✕"; width: 22; height: 22
-                        tip: qsTr("Remove folder from the panel (files stay on disk)")
+                        tip: qsTr("Remove folder from panel (files stay on disk)")
                         onClicked: lib.removeFolder(node.modelData.path)
                     }
                 }
+
+                DropArea {
+                    id: folderDrop
+                    anchors.fill: parent
+                    enabled: !!node.modelData.dir && lib.editable
+                    keys: ["text/uri-list"]
+                    onDropped: (drop) => {
+                        if (!drop.hasUrls) return
+                        for (let i = 0; i < drop.urls.length; i++) {
+                            const p = FsBrowser.toPath(drop.urls[i].toString())
+                            if (p === "") continue
+                            if (FsBrowser.isDir(p)) {
+                                FsBrowser.copyDirTo(p, node.modelData.path)
+                            } else {
+                                const dest = FsBrowser.copyFileTo(p, node.modelData.path)
+                                if (dest !== "") Backend.importFileNow(dest)
+                            }
+                        }
+                        lib.refresh(node.modelData.path)
+                        lib.expanded[node.modelData.path] = true
+                        lib.build()
+                        drop.accept()
+                    }
+                }
+
                 MouseArea {
                     id: tma
                     anchors.fill: parent
@@ -284,6 +342,7 @@ Rectangle {
                     property string dragId: ""
                     property real px: 0
                     property real py: 0
+
                     onPressed: (e) => { started = false; dragId = ""; px = e.x; py = e.y }
                     onClicked: if (node.modelData.dir && !node.modelData.loop) lib.toggle(node.modelData.path)
                     onPositionChanged: (e) => {
@@ -305,115 +364,43 @@ Rectangle {
                     ToolTipLite { text: node.modelData.path; shown: tma.containsMouse && !tma.pressed }
                 }
             }
-            Column {
-                anchors.centerIn: parent
-                width: parent.width - 2 * Theme.sp.xl
-                visible: lib.folders.length === 0
-                spacing: Theme.sp.md
-                Label {
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
-                    elide: Text.ElideNone
-                    text: qsTr("Add a folder to browse it here as a tree and drag files from it")
-                    faint: true
-                }
-                Btn {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    kind: "primary"
-                    text: qsTr("Add folder…")
-                    onClicked: folderPicker.open()
-                }
-            }
-        }
-        ListView {
-            id: list
-            visible: lib.viewMode === "categories"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            clip: true
-            model: assets.model
-            boundsBehavior: Flickable.StopAtBounds
-            C.ScrollBar.vertical: C.ScrollBar { }
-            section.property: "group"
-            section.delegate: Item {
-                id: sec
-                required property string section
-                width: ListView.view.width
-                height: 30
-                Label {
-                    anchors.left: parent.left
-                    anchors.leftMargin: Theme.sp.md
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 4
-                    text: "▾  " + lib.groupTitle(sec.section)
-                    font.pixelSize: Theme.f.sm
-                    font.weight: Font.DemiBold
-                    dim: true
-                }
-            }
-            delegate: Rectangle {
-                id: row
-                required property string uid
-                required property string name
-                required property string kind
-                required property string info
-                required property string path
-                width: ListView.view.width
-                height: 30
-                color: ma.containsMouse ? Theme.c.hover : "transparent"
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: Theme.sp.lg
-                    anchors.rightMargin: Theme.sp.md
-                    spacing: Theme.sp.sm
-                    Label { text: lib.kindIcon(row.kind); dim: true; Layout.preferredWidth: 14 }
-                    Label { text: row.name; Layout.fillWidth: true }
-                    Label { text: row.info; faint: true; font.pixelSize: Theme.f.sm; font.family: Theme.f.mono }
-                }
-                MouseArea {
-                    id: ma
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    preventStealing: true
-                    property bool started: false
-                    property real px: 0
-                    property real py: 0
-                    onPressed: (e) => { started = false; px = e.x; py = e.y }
-                    onPositionChanged: (e) => {
-                        if (!pressed || !lib.ghost) return
-                        if (!started && Math.abs(e.x - px) + Math.abs(e.y - py) > 6) {
-                            started = true
-                            lib.ghost.start(row, e.x, e.y, "asset", row.uid, row.name)
-                        }
-                        if (started) {
-                            const p = row.mapToItem(lib.ghost.parent, e.x, e.y)
-                            lib.ghost.x = p.x - 10
-                            lib.ghost.y = p.y - 14
-                        }
-                    }
-                    onReleased: if (started && lib.ghost) lib.ghost.finish()
-                    ToolTipLite { text: row.path; shown: ma.containsMouse && !ma.pressed }
-                }
-            }
+
             Label {
                 anchors.centerIn: parent
                 width: parent.width - 2 * Theme.sp.xl
-                visible: list.count === 0
+                visible: lib.flat.length <= 1 && (lib.flat.length === 0 || (!lib.flat[0].open || tree.count <= 1))
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 elide: Text.ElideNone
-                text: qsTr("Drop audio, video, images, PDF or PPTX files here")
+                text: qsTr("Drag and drop files or folders here.\nFiles will be saved in the project;\nfolders can be browsed as trees.")
                 faint: true
             }
         }
     }
+
     DropArea {
         anchors.fill: parent
         keys: ["text/uri-list"]
         onDropped: (drop) => {
-            if (drop.hasUrls && lib.editable)
-                Backend.importUrls(JSON.stringify(drop.urls.map(u => u.toString())), "library")
+            if (!drop.hasUrls || !lib.editable) return
+            for (let i = 0; i < drop.urls.length; i++) {
+                const raw = drop.urls[i].toString()
+                const p = FsBrowser.toPath(raw)
+                if (p === "") continue
+                if (FsBrowser.isDir(p)) {
+                    lib.addFolder(p)
+                } else {
+                    if (lib.projectMediaDir !== "") {
+                        const dest = FsBrowser.copyFileTo(p, lib.projectMediaDir)
+                        if (dest !== "") Backend.importFileNow(dest)
+                    } else {
+                        Backend.importFileNow(p)
+                    }
+                }
+            }
+            if (lib.projectMediaDir !== "") lib.refresh(lib.projectMediaDir)
+            lib.build()
+            drop.accept()
         }
         Rectangle {
             anchors.fill: parent
@@ -424,5 +411,6 @@ Rectangle {
             radius: Theme.r.md
         }
     }
+
     Divider { vertical: true; anchors.right: parent.right; height: parent.height }
 }

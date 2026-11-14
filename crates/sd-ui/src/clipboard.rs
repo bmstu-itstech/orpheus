@@ -278,6 +278,26 @@ fn copy_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
         .unwrap_or(base)
 }
 
+use std::sync::Mutex;
+static CLIPBOARD_BUFFER: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn set_clipboard_text(text: &str) {
+    if let Ok(mut guard) = CLIPBOARD_BUFFER.lock() {
+        *guard = Some(text.to_owned());
+    }
+}
+
+pub fn get_clipboard_text() -> Option<String> {
+    CLIPBOARD_BUFFER.lock().ok().and_then(|g| g.clone())
+}
+
+pub fn has_clipboard_text() -> bool {
+    CLIPBOARD_BUFFER
+        .lock()
+        .map(|g| g.is_some())
+        .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
