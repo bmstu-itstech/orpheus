@@ -112,7 +112,7 @@ Rectangle {
                     id: colCountLabel
                     anchors.centerIn: parent
                     text: qsTr("%1 columns").arg(colDefs.length)
-                    font.pixelSize: Theme.f.small
+                    font.pixelSize: Theme.f.sm
                     color: Theme.c.textDim
                 }
             }
@@ -145,7 +145,7 @@ Rectangle {
             Label {
                 Layout.alignment: Qt.AlignHCenter
                 text: qsTr("No Board Sequence")
-                font.pixelSize: Theme.f.h2
+                font.pixelSize: Theme.f.xl
                 font.bold: true
                 color: Theme.c.text
             }
@@ -187,7 +187,7 @@ Rectangle {
             Label {
                 anchors.centerIn: parent
                 text: qsTr("Layers \\ Moments")
-                font.pixelSize: Theme.f.small
+                font.pixelSize: Theme.f.sm
                 font.bold: true
                 color: Theme.c.textDim
             }
@@ -245,7 +245,7 @@ Rectangle {
                                 Label {
                                     text: modelData.number ? modelData.number : ("#" + (index + 1))
                                     font.bold: true
-                                    font.pixelSize: Theme.f.small
+                                    font.pixelSize: Theme.f.sm
                                     color: modelData.is_standby ? Theme.c.accent : Theme.c.textDim
                                 }
 
@@ -354,7 +354,7 @@ Rectangle {
                             Label {
                                 text: modelData.layer_name
                                 font.bold: true
-                                font.pixelSize: Theme.f.small
+                                font.pixelSize: Theme.f.sm
                                 color: Theme.c.text
                                 elide: Text.ElideRight
                             }
@@ -422,7 +422,7 @@ Rectangle {
                                 width: view.colWidth
                                 height: view.cellHeight
                                 readonly property int rowIndex: index
-                                readonly property var cellData: columnData.cells && columnData.cells[rowIndex] ? columnData.cells[rowIndex] : null
+                                readonly property var cellData: columnData && columnData.cells && columnData.cells[rowIndex] ? columnData.cells[rowIndex] : null
 
                                 color: {
                                     if (!cellData) return Theme.c.panel
@@ -472,7 +472,7 @@ Rectangle {
                                                 Layout.fillWidth: true
                                                 text: cellBox.cellData ? cellBox.cellData.name : ""
                                                 font.bold: true
-                                                font.pixelSize: Theme.f.small
+                                                font.pixelSize: Theme.f.sm
                                                 elide: Text.ElideRight
                                                 color: cellBox.cellData && cellBox.cellData.is_inherited ? Theme.c.textDim : Theme.c.text
                                             }
@@ -484,7 +484,7 @@ Rectangle {
 
                                             // BRD-04 inheritance indicator
                                             Rectangle {
-                                                visible: cellBox.cellData && cellBox.cellData.is_inherited
+                                                visible: !!(cellBox.cellData && cellBox.cellData.is_inherited)
                                                 radius: 2
                                                 color: Qt.rgba(0.4, 0.5, 0.7, 0.2)
                                                 implicitWidth: inhLabel.implicitWidth + 6
@@ -502,8 +502,8 @@ Rectangle {
                                             Item { Layout.fillWidth: true }
 
                                             Label {
-                                                visible: cellBox.cellData && !!cellBox.cellData.duration
-                                                text: cellBox.cellData ? (cellBox.cellData.duration || "") : ""
+                                                visible: !!(cellBox.cellData && cellBox.cellData.duration)
+                                                text: cellBox.cellData && cellBox.cellData.duration ? cellBox.cellData.duration : ""
                                                 font.pixelSize: 9
                                                 color: Theme.c.textDim
                                             }
