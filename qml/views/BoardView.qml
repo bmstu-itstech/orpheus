@@ -396,8 +396,8 @@ Rectangle {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
 
-            ScrollBar.vertical: C.ScrollBar { policy: C.ScrollBar.AsNeeded }
-            ScrollBar.horizontal: C.ScrollBar { policy: C.ScrollBar.AsNeeded }
+            C.ScrollBar.vertical: C.ScrollBar { policy: C.ScrollBar.AsNeeded }
+            C.ScrollBar.horizontal: C.ScrollBar { policy: C.ScrollBar.AsNeeded }
 
             Row {
                 spacing: 0

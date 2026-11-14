@@ -28,20 +28,38 @@ impl CpalBackend {
     }
 }
 
+use std::fmt::Write as _;
+
 fn dev_err(e: impl std::fmt::Display) -> AudioError {
     AudioError::Device(e.to_string())
 }
 
+fn safe_display(d: &Device) -> String {
+    let mut s = String::new();
+    if write!(&mut s, "{d}").is_ok() && !s.is_empty() {
+        return s;
+    }
+    s.clear();
+    if write!(&mut s, "{d:?}").is_ok() && !s.is_empty() {
+        return s;
+    }
+    "audio-device".to_string()
+}
+
 fn device_id(d: &Device) -> String {
-    d.id()
-        .map(|i| i.to_string())
-        .unwrap_or_else(|_| d.to_string())
+    if let Ok(id) = d.id() {
+        let mut s = String::new();
+        if write!(&mut s, "{id}").is_ok() && !s.is_empty() {
+            return s;
+        }
+    }
+    safe_display(d)
 }
 
 fn device_name(d: &Device) -> String {
     d.description()
         .map(|x| x.name().to_owned())
-        .unwrap_or_else(|_| d.to_string())
+        .unwrap_or_else(|_| safe_display(d))
 }
 
 fn describe(d: &Device, default_id: Option<&str>) -> Option<DeviceInfo> {
@@ -75,7 +93,7 @@ fn find_device(host: &cpal::Host, wanted: Option<&str>) -> Result<Device, AudioE
         Some(w) => host
             .output_devices()
             .map_err(dev_err)?
-            .find(|d| device_id(d) == w || device_name(d) == w || d.to_string() == w)
+            .find(|d| device_id(d) == w || device_name(d) == w || safe_display(d) == w)
             .ok_or_else(|| AudioError::Device(format!("device not found: {w}"))),
     }
 }
