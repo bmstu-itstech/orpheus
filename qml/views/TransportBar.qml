@@ -63,20 +63,50 @@ Rectangle {
             }
         }
 
-        ColumnLayout {
-            spacing: 0
-            Label {
-                Layout.alignment: Qt.AlignRight
-                text: bar.clock
-                font.pixelSize: Theme.f.xl
-                font.family: Theme.f.mono
+        Item {
+            Layout.alignment: Qt.AlignRight
+            implicitWidth: timeCol.implicitWidth
+            implicitHeight: timeCol.implicitHeight
+
+            ColumnLayout {
+                id: timeCol
+                anchors.right: parent.right
+                spacing: 0
+                Label {
+                    Layout.alignment: Qt.AlignRight
+                    text: bar.clock
+                    font.pixelSize: Theme.f.xl
+                    font.family: Theme.f.mono
+                }
+                RowLayout {
+                    Layout.alignment: Qt.AlignRight
+                    spacing: 4
+                    Label {
+                        text: qsTr("show %1").arg(bar.elapsed)
+                        font.pixelSize: Theme.f.xs
+                        font.family: Theme.f.mono
+                        color: win.showRunning ? Theme.c.running : Theme.c.textDim
+                        font.weight: win.showRunning ? Font.DemiBold : Font.Normal
+                    }
+                    Label {
+                        text: "⟲"
+                        font.pixelSize: Theme.f.xs
+                        color: Theme.c.accent
+                        visible: timeMa.containsMouse || (win.showDuration > 0 && !win.showRunning)
+                    }
+                }
             }
-            Label {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("show %1").arg(bar.elapsed)
-                font.pixelSize: Theme.f.xs
-                font.family: Theme.f.mono
-                faint: true
+
+            MouseArea {
+                id: timeMa
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: win.resetShowTimer()
+                ToolTipLite {
+                    text: qsTr("Show elapsed timer. Click to reset to 00:00:00.")
+                    shown: timeMa.containsMouse && !timeMa.pressed
+                }
             }
         }
 

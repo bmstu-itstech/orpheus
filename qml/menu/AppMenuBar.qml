@@ -223,6 +223,7 @@ Rectangle {
             }
         }
         AppMenuSeparator { }
+        AppMenuItem { text: qsTr("Reset show timer"); onTriggered: bar.run("show.timer.reset") }
         AppMenuItem { text: qsTr("Pre-show check…"); onTriggered: bar.run("preshow") }
         AppMenuItem { text: qsTr("Notifications…"); onTriggered: bar.run("notifications") }
     }

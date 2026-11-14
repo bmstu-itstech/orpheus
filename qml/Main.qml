@@ -22,7 +22,6 @@ C.ApplicationWindow {
     readonly property bool showMode: st.appMode === "show"
     readonly property bool editable: !showMode
     property string clock: ""
-    property real showStart: 0
     property string elapsed: "00:00:00"
     property bool identify: false
     property bool audioWarning: false
@@ -62,16 +61,49 @@ C.ApplicationWindow {
     function openFileUrl(url) { projectSwitch.openAt(url) }
     function pad(n) { return String(n).padStart(2, "0") }
 
+    property real showStart: 0
+    property real showDuration: 0
+    property bool showRunning: false
+    property string _lastProjectName: ""
+
+    function resetShowTimer() {
+        win.showStart = 0
+        win.showDuration = 0
+        win.showRunning = false
+        win.elapsed = "00:00:00"
+    }
+
+    onStChanged: {
+        if (win.st.projectName !== win._lastProjectName) {
+            win._lastProjectName = win.st.projectName || ""
+            win.resetShowTimer()
+        }
+    }
+
     Timer {
-        interval: 500
+        interval: 250
         running: true
         repeat: true
         triggeredOnStart: true
         onTriggered: {
             const now = new Date()
             win.clock = Qt.formatTime(now, "hh:mm:ss")
-            if (win.showStart === 0 && (win.st.active || []).length > 0) win.showStart = Date.now()
-            const s = win.showStart > 0 ? Math.floor((Date.now() - win.showStart) / 1000) : 0
+            const hasActive = (win.st.active || []).length > 0
+            if (hasActive) {
+                if (!win.showRunning) {
+                    if (win.showStart === 0) win.showStart = Date.now()
+                    else win.showStart = Date.now() - win.showDuration
+                    win.showRunning = true
+                }
+                win.showDuration = Date.now() - win.showStart
+            } else if (win.showMode) {
+                if (win.showRunning && win.showStart > 0) {
+                    win.showDuration = Date.now() - win.showStart
+                }
+            } else if (win.showRunning) {
+                win.showRunning = false
+            }
+            const s = Math.floor(win.showDuration / 1000)
             win.elapsed = win.pad(Math.floor(s / 3600)) + ":" + win.pad(Math.floor(s / 60) % 60) + ":" + win.pad(s % 60)
         }
     }
@@ -313,6 +345,7 @@ C.ApplicationWindow {
             { id: "demo", title: qsTr("Open demo project") },
             { id: "preshow", title: qsTr("Pre-show check…") },
             { id: "equalizer", title: qsTr("Graphic Equalizer (10 bands)") },
+            { id: "show.timer.reset", title: qsTr("Reset show timer to 00:00:00") },
             { id: "presenter", title: qsTr("Presenter View window") },
             { id: "monitors", title: qsTr("Show monitor numbers") },
             { id: "notifications", title: qsTr("Notifications…") },
@@ -359,6 +392,7 @@ C.ApplicationWindow {
         case "demo": projectSwitch.openDemo(); break
         case "preshow": preshow.open(); break
         case "equalizer": win.openEqualizer("Master", qsTr("Master")); break
+        case "show.timer.reset": win.resetShowTimer(); break
         case "presenter": presenterWin.visible = true; break
         case "monitors": win.identifyMonitors(); break
         case "notifications": notifications.open(); break
