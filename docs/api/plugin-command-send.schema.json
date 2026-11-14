@@ -1,0 +1,4491 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CommandPayload",
+  "description": "All commands. Field names are part of the public API (OSC, HTTP, plugins) — changes need a\nnew `api_version` major (PLG-20).",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "edit.undo"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "edit.redo"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "project.rename"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "project.settings"
+        },
+        "settings": {
+          "$ref": "#/$defs/ProjectSettings"
+        }
+      },
+      "required": [
+        "kind",
+        "settings"
+      ]
+    },
+    {
+      "description": "Several edits as one undo step (ARC-17).",
+      "type": "object",
+      "properties": {
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          }
+        },
+        "kind": {
+          "type": "string",
+          "const": "edit.batch"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "label",
+        "commands"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/Asset"
+        },
+        "kind": {
+          "type": "string",
+          "const": "asset.add"
+        }
+      },
+      "required": [
+        "kind",
+        "asset"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/Asset"
+        },
+        "kind": {
+          "type": "string",
+          "const": "asset.update"
+        }
+      },
+      "required": [
+        "kind",
+        "asset"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "asset.remove"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bus": {
+          "$ref": "#/$defs/Bus"
+        },
+        "kind": {
+          "type": "string",
+          "const": "bus.add"
+        }
+      },
+      "required": [
+        "kind",
+        "bus"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bus": {
+          "$ref": "#/$defs/Bus"
+        },
+        "kind": {
+          "type": "string",
+          "const": "bus.update"
+        }
+      },
+      "required": [
+        "kind",
+        "bus"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "bus.remove"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "player.add"
+        },
+        "player": {
+          "$ref": "#/$defs/Player"
+        }
+      },
+      "required": [
+        "kind",
+        "player"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "player.update"
+        },
+        "player": {
+          "$ref": "#/$defs/Player"
+        }
+      },
+      "required": [
+        "kind",
+        "player"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "player.remove"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "const": "playlist.add"
+        },
+        "player": {
+          "$ref": "#/$defs/Id"
+        },
+        "playlist": {
+          "$ref": "#/$defs/Playlist"
+        }
+      },
+      "required": [
+        "kind",
+        "player",
+        "playlist"
+      ]
+    },
+    {
+      "description": "Replaces playlist metadata (name, mode, crossfade, …); `items` are ignored.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "playlist.update"
+        },
+        "player": {
+          "$ref": "#/$defs/Id"
+        },
+        "playlist": {
+          "$ref": "#/$defs/Playlist"
+        }
+      },
+      "required": [
+        "kind",
+        "player",
+        "playlist"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "playlist.remove"
+        },
+        "player": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "kind",
+        "player",
+        "id"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlaylistItem"
+          }
+        },
+        "kind": {
+          "type": "string",
+          "const": "playlist.items.insert"
+        },
+        "player": {
+          "$ref": "#/$defs/Id"
+        },
+        "playlist": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "kind",
+        "player",
+        "playlist",
+        "items"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "kind": {
+          "type": "string",
+          "const": "playlist.items.remove"
+        },
+        "player": {
+          "$ref": "#/$defs/Id"
+        },
+        "playlist": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "kind",
+        "player",
+        "playlist",
+        "ids"
+      ]
+    },
+    {
+      "description": "Move items (possibly to another playlist of the same player).",
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "index": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "const": "playlist.items.move"
+        },
+        "player": {
+          "$ref": "#/$defs/Id"
+        },
+        "to_playlist": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "kind",
+        "player",
+        "ids",
+        "to_playlist"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/PlaylistItem"
+        },
+        "kind": {
+          "type": "string",
+          "const": "playlist.item.update"
+        },
+        "player": {
+          "$ref": "#/$defs/Id"
+        },
+        "playlist": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "kind",
+        "player",
+        "playlist",
+        "item"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "output.add"
+        },
+        "output": {
+          "$ref": "#/$defs/Output"
+        }
+      },
+      "required": [
+        "kind",
+        "output"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "output.update"
+        },
+        "output": {
+          "$ref": "#/$defs/Output"
+        }
+      },
+      "required": [
+        "kind",
+        "output"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "output.remove"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "screen.add"
+        },
+        "screen": {
+          "$ref": "#/$defs/Screen"
+        }
+      },
+      "required": [
+        "kind",
+        "screen"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "screen.update"
+        },
+        "screen": {
+          "$ref": "#/$defs/Screen"
+        }
+      },
+      "required": [
+        "kind",
+        "screen"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "screen.remove"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "sequence.add"
+        },
+        "sequence": {
+          "$ref": "#/$defs/Sequence"
+        }
+      },
+      "required": [
+        "kind",
+        "sequence"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "sequence.rename"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "name"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "sequence.remove"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    {
+      "description": "Reorder: move the sequence to `index` among all sequences (UI tab order).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "const": "sequence.move"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "index"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "cue": {
+          "$ref": "#/$defs/Cue"
+        },
+        "index": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "const": "cue.insert"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sequence": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "kind",
+        "sequence",
+        "cue"
+      ]
+    },
+    {
+      "description": "Replaces a cue's fields; its existing `children` are kept.",
+      "type": "object",
+      "properties": {
+        "cue": {
+          "$ref": "#/$defs/Cue"
+        },
+        "kind": {
+          "type": "string",
+          "const": "cue.update"
+        },
+        "sequence": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "kind",
+        "sequence",
+        "cue"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "cue.remove"
+        },
+        "sequence": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "kind",
+        "sequence",
+        "id"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "const": "cue.move"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sequence": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "kind",
+        "sequence",
+        "id",
+        "index"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "mapping.add"
+        },
+        "mapping": {
+          "$ref": "#/$defs/Mapping"
+        }
+      },
+      "required": [
+        "kind",
+        "mapping"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "mapping.remove"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "plugin.set"
+        },
+        "plugin": {
+          "$ref": "#/$defs/PluginRef"
+        }
+      },
+      "required": [
+        "kind",
+        "plugin"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "plugin.remove"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "plugin.settings"
+        },
+        "value": true
+      },
+      "required": [
+        "kind",
+        "id",
+        "value"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "transport.go"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "transport.pause"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "transport.resume"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "fade_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "const": "transport.stop"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "hard": {
+          "type": "boolean",
+          "default": false
+        },
+        "kind": {
+          "type": "string",
+          "const": "transport.panic"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "transport.next"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "transport.prev"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "cue": {
+          "$ref": "#/$defs/CueRef"
+        },
+        "kind": {
+          "type": "string",
+          "const": "transport.standby"
+        },
+        "sequence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "cue"
+      ]
+    },
+    {
+      "description": "Make a Cue List the active one: GO / next / prev act on it (runtime, not saved).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "transport.list"
+        },
+        "sequence": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "kind",
+        "sequence"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "show.mode"
+        },
+        "mode": {
+          "$ref": "#/$defs/RunMode"
+        }
+      },
+      "required": [
+        "kind",
+        "mode"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "app.mode"
+        },
+        "mode": {
+          "$ref": "#/$defs/AppMode"
+        }
+      },
+      "required": [
+        "kind",
+        "mode"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "cue": {
+          "$ref": "#/$defs/CueRef"
+        },
+        "kind": {
+          "type": "string",
+          "const": "cue.start"
+        }
+      },
+      "required": [
+        "kind",
+        "cue"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "cue": {
+          "$ref": "#/$defs/CueRef"
+        },
+        "fade_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hard": {
+          "type": "boolean",
+          "default": false
+        },
+        "kind": {
+          "type": "string",
+          "const": "cue.stop"
+        }
+      },
+      "required": [
+        "kind",
+        "cue"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "cue": {
+          "$ref": "#/$defs/CueRef"
+        },
+        "kind": {
+          "type": "string",
+          "const": "cue.pause"
+        }
+      },
+      "required": [
+        "kind",
+        "cue"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "cue": {
+          "$ref": "#/$defs/CueRef"
+        },
+        "kind": {
+          "type": "string",
+          "const": "cue.resume"
+        }
+      },
+      "required": [
+        "kind",
+        "cue"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "cue": {
+          "$ref": "#/$defs/CueRef"
+        },
+        "kind": {
+          "type": "string",
+          "const": "cue.arm"
+        }
+      },
+      "required": [
+        "kind",
+        "cue"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "cue": {
+          "$ref": "#/$defs/CueRef"
+        },
+        "kind": {
+          "type": "string",
+          "const": "cue.disarm"
+        }
+      },
+      "required": [
+        "kind",
+        "cue"
+      ]
+    },
+    {
+      "description": "Jump with chase (RUN-06).",
+      "type": "object",
+      "properties": {
+        "cue": {
+          "$ref": "#/$defs/CueRef"
+        },
+        "kind": {
+          "type": "string",
+          "const": "cue.goto"
+        }
+      },
+      "required": [
+        "kind",
+        "cue"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "item": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "const": "player.play"
+        },
+        "playlist": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "fade_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "const": "player.pause"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "player.resume"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "fade_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hard": {
+          "type": "boolean",
+          "default": false
+        },
+        "kind": {
+          "type": "string",
+          "const": "player.stop"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "player.next"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SwitchMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "player.prev"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SwitchMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "player.seek"
+        },
+        "position_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "position_us"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "player.mode"
+        },
+        "mode": {
+          "$ref": "#/$defs/PlaylistMode"
+        },
+        "playlist": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "mode"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "player.queue.add"
+        },
+        "next": {
+          "description": "`true` = play next (front), `false` = append.",
+          "type": "boolean",
+          "default": false
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "item"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "const": "player.queue.remove"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "index"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "const": "player.queue.move"
+        },
+        "target": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "from",
+        "to"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "player.queue.clear"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string",
+          "const": "player.stop_after_current"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "enabled"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "db": {
+          "type": "number",
+          "format": "float"
+        },
+        "kind": {
+          "type": "string",
+          "const": "bus.gain"
+        },
+        "ramp_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "db"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "bus.mute"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "on"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "bus.solo"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "on"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "bus.test_signal"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "signal": {
+          "$ref": "#/$defs/TestSignal",
+          "default": "sine"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "on"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "fade_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "const": "screen.blackout"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "on"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "screen.freeze"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "on"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "screen.test_pattern"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "on"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "fade_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "const": "layer.opacity"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "screen": {
+          "type": "string"
+        },
+        "value": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "required": [
+        "kind",
+        "screen",
+        "layer",
+        "value"
+      ]
+    },
+    {
+      "description": "Show an asset on a layer now (same engine path as a `media` cue).",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/Id"
+        },
+        "fade_us": {
+          "description": "Dissolve duration; `None`/0 = cut.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "const": "layer.play"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "loop": {
+          "type": "boolean",
+          "default": false
+        },
+        "screen": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "screen",
+        "layer",
+        "asset"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "layer.pause"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "screen": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "screen",
+        "layer"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "layer.resume"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "screen": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "screen",
+        "layer"
+      ]
+    },
+    {
+      "description": "Clear the layer (fade out when `fade_us` > 0).",
+      "type": "object",
+      "properties": {
+        "fade_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "const": "layer.clear"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "screen": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "screen",
+        "layer"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "layer.seek"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "position_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "screen": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "screen",
+        "layer",
+        "position_us"
+      ]
+    },
+    {
+      "description": "Loop the video on the layer (on) or let it end (off).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "layer.loop"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "screen": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "screen",
+        "layer",
+        "on"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "doc.next"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "doc.prev"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "doc.first"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "doc.last"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "doc.goto"
+        },
+        "page": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "page"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "doc.black"
+        },
+        "on": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "doc.white"
+        },
+        "on": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "args": {
+          "default": null
+        },
+        "kind": {
+          "type": "string",
+          "const": "action"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ]
+    },
+    {
+      "$ref": "#/$defs/TimelineEdit"
+    },
+    {
+      "$ref": "#/$defs/TimelineRuntime"
+    }
+  ],
+  "$defs": {
+    "AppMode": {
+      "description": "App-level mode (SAFE-01).",
+      "type": "string",
+      "enum": [
+        "edit",
+        "show"
+      ]
+    },
+    "Asset": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/AssetKind"
+        },
+        "media_ref": {
+          "$ref": "#/$defs/MediaRef"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "probe": {
+          "$ref": "#/$defs/Probe",
+          "default": {}
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "kind",
+        "media_ref"
+      ]
+    },
+    "AssetKind": {
+      "type": "string",
+      "enum": [
+        "audio",
+        "video",
+        "image",
+        "pdf",
+        "pptx",
+        "other"
+      ]
+    },
+    "AudioRoute": {
+      "type": "object",
+      "properties": {
+        "first_channel": {
+          "description": "First channel (0-based) of the stereo pair on that device (AUD-64).",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "output": {
+          "description": "Audio output id (see `outputs.json`).",
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "output"
+      ]
+    },
+    "AutomationTarget": {
+      "description": "Parameter driven by an automation track.",
+      "oneOf": [
+        {
+          "description": "Bus gain in dB.",
+          "type": "object",
+          "properties": {
+            "bus": {
+              "type": "string"
+            },
+            "param": {
+              "type": "string",
+              "const": "bus_gain"
+            }
+          },
+          "required": [
+            "param",
+            "bus"
+          ]
+        },
+        {
+          "description": "Layer opacity 0..1.",
+          "type": "object",
+          "properties": {
+            "layer": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "param": {
+              "type": "string",
+              "const": "layer_opacity"
+            },
+            "screen": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "param",
+            "layer"
+          ]
+        },
+        {
+          "description": "Volume of the video on a layer, dB.",
+          "type": "object",
+          "properties": {
+            "layer": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "param": {
+              "type": "string",
+              "const": "layer_volume"
+            },
+            "screen": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "param",
+            "layer"
+          ]
+        }
+      ]
+    },
+    "BlendMode": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "add",
+        "multiply",
+        "screen"
+      ]
+    },
+    "Bus": {
+      "type": "object",
+      "properties": {
+        "eq": {
+          "description": "AUD-44: 10 band gains (dB), 31 Hz … 16 kHz. Empty = flat.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          }
+        },
+        "gain_db": {
+          "type": "number",
+          "format": "float"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "limiter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LimiterSettings"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mute": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pan": {
+          "type": "number",
+          "format": "float"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "route": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AudioRoute"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "solo": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "Clip": {
+      "description": "One clip. Which fields matter depends on the track kind; the rest stay at defaults and are\nnot written.",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "description": "Audio / media / document (open).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "curve": {
+          "$ref": "#/$defs/Curve"
+        },
+        "duration_us": {
+          "description": "Length on the timeline (cosmetic for event clips).",
+          "$ref": "#/$defs/TimeUs",
+          "default": 0
+        },
+        "envelope": {
+          "description": "Audio volume envelope: dB offsets, times relative to the clip start (TL-01).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Keyframe"
+          }
+        },
+        "fade_in_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "fade_out_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "gain_db": {
+          "description": "Audio gain / video volume, dB.",
+          "type": "number",
+          "format": "float"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "messages": {
+          "description": "Control: outgoing messages (same shape as the `control` cue's `messages`).",
+          "type": "array",
+          "items": true
+        },
+        "name": {
+          "type": "string"
+        },
+        "offset_us": {
+          "description": "Audio / media: in-point inside the file.",
+          "$ref": "#/$defs/TimeUs"
+        },
+        "page": {
+          "description": "Document: page to show (1-based). With `asset` = open the document at that page.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "transition_us": {
+          "description": "Media: dissolve-in duration (0 = cut).",
+          "$ref": "#/$defs/TimeUs"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "start_us"
+      ]
+    },
+    "ClipMove": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "$ref": "#/$defs/Id"
+        },
+        "start_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "track": {
+          "description": "Destination track (same kind as the source track).",
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "clip",
+        "track",
+        "start_us"
+      ]
+    },
+    "ClipPlacement": {
+      "type": "object",
+      "properties": {
+        "clip": {
+          "$ref": "#/$defs/Clip"
+        },
+        "track": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "track",
+        "clip"
+      ]
+    },
+    "ContinueMode": {
+      "oneOf": [
+        {
+          "description": "Wait for the next GO.",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "Start the next cue `post_wait` after this one starts.",
+          "type": "string",
+          "const": "auto_continue"
+        },
+        {
+          "description": "Start the next cue when this one finishes (+ `post_wait`).",
+          "type": "string",
+          "const": "auto_follow"
+        }
+      ]
+    },
+    "ControlSource": {
+      "description": "Where an input comes from (TRG-01, CTL-20, CTL-40).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "key"
+            },
+            "modifiers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "channel": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "controller": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "device": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "midi"
+            },
+            "note": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "program": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "type": {
+              "$ref": "#/$defs/MidiMessageKind"
+            }
+          },
+          "required": [
+            "kind",
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "osc"
+            }
+          },
+          "required": [
+            "kind",
+            "address"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "http"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ]
+        }
+      ]
+    },
+    "Cue": {
+      "type": "object",
+      "properties": {
+        "children": {
+          "description": "Children of a `group` cue.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Cue"
+          }
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "continue_mode": {
+          "$ref": "#/$defs/ContinueMode",
+          "default": "none"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "hold": {
+          "description": "CUE-03: semi-auto stops before this cue.",
+          "type": "boolean"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "notes": {
+          "type": "string"
+        },
+        "number": {
+          "description": "User-visible number, e.g. `\"1\"`, `\"1.5\"` (CUE-04). May be empty.",
+          "type": "string",
+          "default": ""
+        },
+        "params": {
+          "default": {}
+        },
+        "timing": {
+          "$ref": "#/$defs/Timing"
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Trigger"
+          }
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "kind"
+      ]
+    },
+    "CueRef": {
+      "description": "Reference to a cue by id or by number (CTL-11).",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "number"
+          ]
+        }
+      ]
+    },
+    "Curve": {
+      "description": "Fade / crossfade curve (AUD-32). Shared by audio engine, fade cues and transitions.",
+      "type": "string",
+      "enum": [
+        "linear",
+        "equal_power",
+        "s_curve",
+        "log"
+      ]
+    },
+    "Edge": {
+      "description": "Which edge of a clip `timeline.clip.trim` moves.",
+      "type": "string",
+      "enum": [
+        "start",
+        "end"
+      ]
+    },
+    "EndAction": {
+      "description": "AUD-22: what happens when the end of a playlist is reached.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stop"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "next_playlist"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "repeat"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cue": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "cue"
+            }
+          },
+          "required": [
+            "kind",
+            "cue"
+          ]
+        }
+      ]
+    },
+    "FitMode": {
+      "type": "string",
+      "enum": [
+        "fit",
+        "fill",
+        "stretch",
+        "original"
+      ]
+    },
+    "Id": {
+      "type": "string"
+    },
+    "Interp": {
+      "description": "Interpolation from a keyframe to the next one (TL-02).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "linear"
+          ]
+        },
+        {
+          "description": "Hold the value until the next keyframe.",
+          "type": "string",
+          "const": "step"
+        },
+        {
+          "description": "Smooth ease-in-out (cubic smoothstep).",
+          "type": "string",
+          "const": "ease"
+        },
+        {
+          "description": "CSS-style cubic Bézier through (0,0), (x1,y1), (x2,y2), (1,1) in segment space;\n`x1`, `x2` ∈ [0, 1].",
+          "type": "object",
+          "properties": {
+            "bezier": {
+              "type": "object",
+              "properties": {
+                "x1": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "x2": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "y1": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "y2": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "x1",
+                "y1",
+                "x2",
+                "y2"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "bezier"
+          ]
+        }
+      ]
+    },
+    "Keyframe": {
+      "type": "object",
+      "properties": {
+        "interp": {
+          "$ref": "#/$defs/Interp"
+        },
+        "t_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "value": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "t_us",
+        "value"
+      ]
+    },
+    "Layer": {
+      "type": "object",
+      "properties": {
+        "blend": {
+          "$ref": "#/$defs/BlendMode",
+          "default": "normal"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "independent": {
+          "description": "VID-16: does not follow Board columns.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "opacity": {
+          "type": "number",
+          "format": "float",
+          "default": 1.0
+        },
+        "transform": {
+          "$ref": "#/$defs/Transform",
+          "default": {
+            "anchor_x": 0.5,
+            "anchor_y": 0.5,
+            "fit": "fit",
+            "rotation_deg": 0.0,
+            "scale_x": 1.0,
+            "scale_y": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          }
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "LimiterSettings": {
+      "type": "object",
+      "properties": {
+        "ceiling_db": {
+          "type": "number",
+          "format": "float",
+          "default": -1.0
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "lookahead_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 5000
+        },
+        "release_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 100000
+        }
+      }
+    },
+    "Mapping": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "$ref": "#"
+        },
+        "context": {
+          "$ref": "#/$defs/MappingContext",
+          "default": "global"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source": {
+          "$ref": "#/$defs/ControlSource"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "source",
+        "command"
+      ]
+    },
+    "MappingContext": {
+      "description": "CTL-40 contexts.",
+      "type": "string",
+      "enum": [
+        "global",
+        "cue_list",
+        "presenter",
+        "player"
+      ]
+    },
+    "Marker": {
+      "type": "object",
+      "properties": {
+        "at_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "at_us"
+      ]
+    },
+    "Marker2": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/MarkerAction"
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "t_us": {
+          "$ref": "#/$defs/TimeUs"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "t_us"
+      ]
+    },
+    "MarkerAction": {
+      "description": "What happens when the playhead reaches a marker (TL-03).",
+      "oneOf": [
+        {
+          "description": "A named position only (snap target, trigger source).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Pause here and wait for GO (semi-automatic shows).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "hold"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Continue playing from another marker.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "jump"
+            },
+            "to": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "to"
+          ]
+        },
+        {
+          "description": "Region `[marker, end_us)` repeats `times` times (`None` = until GO releases it).",
+          "type": "object",
+          "properties": {
+            "end_us": {
+              "$ref": "#/$defs/TimeUs"
+            },
+            "kind": {
+              "type": "string",
+              "const": "loop"
+            },
+            "times": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "default": null,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "end_us"
+          ]
+        },
+        {
+          "description": "Stop the timeline here.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stop"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "MediaRef": {
+      "description": "Reference to a media file (DAT-05/06). `path_rel` always uses forward slashes and is either\nrelative to the project folder or starts with `{MEDIA}/`.",
+      "type": "object",
+      "properties": {
+        "mtime": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path_abs_hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path_rel": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "path_rel"
+      ]
+    },
+    "MidiMessageKind": {
+      "type": "string",
+      "enum": [
+        "note_on",
+        "note_off",
+        "control_change",
+        "program_change"
+      ]
+    },
+    "Output": {
+      "type": "object",
+      "properties": {
+        "device_id": {
+          "description": "Platform device identifier (monitor name+position / audio device name). Empty = default.",
+          "type": "string",
+          "default": ""
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "fallback_to_default": {
+          "description": "AUD-62: fall back to the system default device if this one disappears.",
+          "type": "boolean"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/OutputKind"
+        },
+        "latency_ms": {
+          "description": "CLK-04 latency compensation.",
+          "type": "number",
+          "format": "float"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "kind",
+        "name"
+      ]
+    },
+    "OutputKind": {
+      "type": "string",
+      "enum": [
+        "display",
+        "audio"
+      ]
+    },
+    "Player": {
+      "type": "object",
+      "properties": {
+        "active_playlist": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bus": {
+          "description": "Bus id (or name for hand-written projects).",
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "playlists": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Playlist"
+          }
+        },
+        "queue": {
+          "description": "AUD-14: persisted queue (items referenced by playlist item id).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "settings": {
+          "$ref": "#/$defs/PlayerSettings",
+          "default": {
+            "fade_in_us": 0,
+            "fade_out_us": 0,
+            "fade_us": 1500000,
+            "switch_mode": "crossfade"
+          }
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "name",
+        "bus"
+      ]
+    },
+    "PlayerSettings": {
+      "type": "object",
+      "properties": {
+        "fade_in_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 0
+        },
+        "fade_out_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 0
+        },
+        "fade_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 1500000
+        },
+        "switch_mode": {
+          "$ref": "#/$defs/SwitchMode",
+          "default": "crossfade"
+        }
+      },
+      "additionalProperties": true
+    },
+    "Playlist": {
+      "type": "object",
+      "properties": {
+        "crossfade_curve": {
+          "$ref": "#/$defs/Curve",
+          "default": "equal_power"
+        },
+        "crossfade_us": {
+          "description": "AUD-31: crossfade length; 0 = gapless.",
+          "$ref": "#/$defs/TimeUs",
+          "default": 0
+        },
+        "end_action": {
+          "$ref": "#/$defs/EndAction",
+          "default": {
+            "kind": "stop"
+          }
+        },
+        "fade_in_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fade_out_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gap_us": {
+          "description": "AUD-34: silence between tracks.",
+          "$ref": "#/$defs/TimeUs"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "items": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PlaylistItem"
+          }
+        },
+        "locked": {
+          "description": "AUD-16",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/PlaylistMode",
+          "default": "sequential"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "PlaylistItem": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/Id"
+        },
+        "end_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fade_in_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fade_out_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gain_db": {
+          "type": "number",
+          "format": "float"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "markers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Marker"
+          }
+        },
+        "start_us": {
+          "$ref": "#/$defs/TimeUs"
+        },
+        "stop_after": {
+          "description": "AUD-19: stop after this track.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "asset"
+      ]
+    },
+    "PlaylistMode": {
+      "type": "string",
+      "enum": [
+        "sequential",
+        "repeat_one",
+        "repeat_all",
+        "shuffle"
+      ]
+    },
+    "PluginRef": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "default": null
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "granted": {
+          "description": "PLG-01: capabilities the user approved for this project.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "version_req": {
+          "type": "string",
+          "default": "*"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id"
+      ]
+    },
+    "Probe": {
+      "description": "Result of probing a media file. All fields optional; unknown ones kept in `extra`.",
+      "type": "object",
+      "properties": {
+        "artist": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "channels": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "codec": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "duration_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fps": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "height": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "lufs": {
+          "description": "AUD-42: integrated loudness, if analysed.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "pages": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "replay_gain_db": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "sample_rate": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": true
+    },
+    "ProjectSettings": {
+      "type": "object",
+      "properties": {
+        "arm_lookahead": {
+          "description": "CUE-05 / VID-30: how many upcoming cues are armed automatically.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "clicker_debounce_us": {
+          "description": "DOC-32: clicker debounce window.",
+          "$ref": "#/$defs/TimeUs",
+          "default": 150000
+        },
+        "default_fade_us": {
+          "description": "AUD-23: default fade for Pause/Stop/Next.",
+          "$ref": "#/$defs/TimeUs",
+          "default": 1500000
+        },
+        "panic_hold_us": {
+          "description": "SAFE-02: panic hold duration.",
+          "$ref": "#/$defs/TimeUs",
+          "default": 500000
+        },
+        "run_mode": {
+          "$ref": "#/$defs/RunMode",
+          "default": "semi_auto"
+        }
+      },
+      "additionalProperties": true
+    },
+    "Rect": {
+      "type": "object",
+      "properties": {
+        "h": {
+          "type": "number",
+          "format": "float"
+        },
+        "w": {
+          "type": "number",
+          "format": "float"
+        },
+        "x": {
+          "type": "number",
+          "format": "float"
+        },
+        "y": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    "RunMode": {
+      "oneOf": [
+        {
+          "description": "RUN-01: only manual triggers fire.",
+          "type": "string",
+          "const": "manual"
+        },
+        {
+          "description": "RUN-02: auto-continue/follow active, stops at holds.",
+          "type": "string",
+          "const": "semi_auto"
+        },
+        {
+          "description": "RUN-03: runs to the end without intervention.",
+          "type": "string",
+          "const": "auto"
+        }
+      ]
+    },
+    "Screen": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "description": "`#rrggbb`",
+          "type": "string",
+          "default": "#000000"
+        },
+        "fps": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "layers": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Layer"
+          }
+        },
+        "mappings": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ScreenMapping"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "name",
+        "width",
+        "height",
+        "fps"
+      ]
+    },
+    "ScreenMapping": {
+      "description": "VID-04: Screen → Output with source/destination rectangles (normalised 0..1).",
+      "type": "object",
+      "properties": {
+        "dst": {
+          "$ref": "#/$defs/Rect",
+          "default": {
+            "h": 1.0,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          }
+        },
+        "fit": {
+          "$ref": "#/$defs/FitMode",
+          "default": "fit"
+        },
+        "output": {
+          "$ref": "#/$defs/Id"
+        },
+        "src": {
+          "$ref": "#/$defs/Rect",
+          "default": {
+            "h": 1.0,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0
+          }
+        },
+        "warp": {
+          "description": "VID-08 (P2): corner-pin / mesh warp data, opaque for now."
+        }
+      },
+      "required": [
+        "output"
+      ]
+    },
+    "Sequence": {
+      "type": "object",
+      "properties": {
+        "children": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Cue"
+          }
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/SequenceKind",
+          "default": "cue_list"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "SequenceKind": {
+      "type": "string",
+      "enum": [
+        "cue_list",
+        "board",
+        "timeline"
+      ]
+    },
+    "SwitchMode": {
+      "description": "AUD-33: how manual track switches sound.",
+      "type": "string",
+      "enum": [
+        "cut",
+        "fade_then_next",
+        "crossfade"
+      ]
+    },
+    "TestSignal": {
+      "description": "Test signal for \"check output\" (AUD-65).",
+      "type": "string",
+      "enum": [
+        "sine",
+        "pink_noise"
+      ]
+    },
+    "TimeUs": {
+      "description": "Signed duration or timestamp in microseconds.",
+      "type": "integer",
+      "format": "int64"
+    },
+    "Timeline": {
+      "description": "A multitrack timeline (TL-01). Stored as `timelines/<stem>.json`.",
+      "type": "object",
+      "properties": {
+        "duration_us": {
+          "description": "Explicit length; `None` = end of the last clip / marker / keyframe.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fps": {
+          "description": "Frame rate of the ruler and of the frame grid (TL-04).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 30,
+          "minimum": 0
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "looping": {
+          "description": "Jump back to 0 at the end instead of stopping (TL-05 loop).",
+          "type": "boolean"
+        },
+        "markers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Marker2"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "tracks": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Track"
+          }
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "TimelineEdit": {
+      "description": "Edit commands on timelines (undoable, ARC-11). Part of [`crate::CommandPayload`].",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.add"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Timeline"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.remove"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.update"
+            },
+            "settings": {
+              "$ref": "#/$defs/TimelineSettings"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "settings"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "index": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "default": null,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.track.add"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            },
+            "track": {
+              "$ref": "#/$defs/Track"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "track"
+          ]
+        },
+        {
+          "description": "Replaces the track's settings; its clips and keyframes are kept.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.track.update"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            },
+            "track": {
+              "$ref": "#/$defs/Track"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "track"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.track.remove"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "index": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.track.move"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "id",
+            "index"
+          ]
+        },
+        {
+          "description": "Add clips (paste, drop from the library). Fails if any clip would overlap.",
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ClipPlacement"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.clips.add"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "items"
+          ]
+        },
+        {
+          "description": "Replace a clip's fields (inspector). Position changes must not overlap.",
+          "type": "object",
+          "properties": {
+            "clip": {
+              "$ref": "#/$defs/Clip"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.clip.update"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "clip"
+          ]
+        },
+        {
+          "description": "Move several clips at once (multi-selection drag = one undo step).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.clips.move"
+            },
+            "moves": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ClipMove"
+              }
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "moves"
+          ]
+        },
+        {
+          "description": "Move one edge; trimming the start also moves the in-point (`offset_us`).",
+          "type": "object",
+          "properties": {
+            "clip": {
+              "$ref": "#/$defs/Id"
+            },
+            "edge": {
+              "$ref": "#/$defs/Edge"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.clip.trim"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            },
+            "to_us": {
+              "$ref": "#/$defs/TimeUs"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "clip",
+            "edge",
+            "to_us"
+          ]
+        },
+        {
+          "description": "Split at `at_us`; the right part gets `new_id` (chosen by the caller so that journal\nreplay is deterministic).",
+          "type": "object",
+          "properties": {
+            "at_us": {
+              "$ref": "#/$defs/TimeUs"
+            },
+            "clip": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.clip.split"
+            },
+            "new_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "clip",
+            "at_us",
+            "new_id"
+          ]
+        },
+        {
+          "description": "Delete clips; `ripple` closes the gaps on their tracks.",
+          "type": "object",
+          "properties": {
+            "ids": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Id"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.clips.remove"
+            },
+            "ripple": {
+              "type": "boolean",
+              "default": false
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "ids"
+          ]
+        },
+        {
+          "description": "Ripple insert: shift everything at/after `at_us` (all tracks, markers, keyframes).",
+          "type": "object",
+          "properties": {
+            "at_us": {
+              "$ref": "#/$defs/TimeUs"
+            },
+            "duration_us": {
+              "$ref": "#/$defs/TimeUs"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.time.insert"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "at_us",
+            "duration_us"
+          ]
+        },
+        {
+          "description": "Replace the keyframes of an automation track.",
+          "type": "object",
+          "properties": {
+            "keyframes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Keyframe"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.keyframes.set"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            },
+            "track": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "track",
+            "keyframes"
+          ]
+        },
+        {
+          "description": "Add or replace a marker (by id).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.marker.set"
+            },
+            "marker": {
+              "$ref": "#/$defs/Marker2"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "marker"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.marker.remove"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "id"
+          ]
+        }
+      ]
+    },
+    "TimelineRuntime": {
+      "description": "Runtime commands driving timeline playback (TL-05). `timeline` = id or name.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "from_us": {
+              "description": "Start position; `None` = resume where paused / from 0.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TimeUs"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline.play"
+            },
+            "timeline": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.pause"
+            },
+            "timeline": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.stop"
+            },
+            "timeline": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.seek"
+            },
+            "position_us": {
+              "$ref": "#/$defs/TimeUs"
+            },
+            "timeline": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "position_us"
+          ]
+        },
+        {
+          "description": "Release a `hold` marker (or an open-ended loop region) — what GO does in semi-auto.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline.continue"
+            },
+            "timeline": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "TimelineSettings": {
+      "description": "Settings replaced by `timeline.update`.",
+      "type": "object",
+      "properties": {
+        "duration_us": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "fps": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 30,
+          "minimum": 0
+        },
+        "looping": {
+          "type": "boolean",
+          "default": false
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "Timing": {
+      "type": "object",
+      "properties": {
+        "duration_us": {
+          "description": "Fixed duration; `None` = derived from media / params.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimeUs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "post_wait_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 0
+        },
+        "pre_wait_us": {
+          "$ref": "#/$defs/TimeUs",
+          "default": 0
+        }
+      }
+    },
+    "Track": {
+      "type": "object",
+      "properties": {
+        "bus": {
+          "description": "Audio: bus id or name (default `Music`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Clip"
+          }
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "keyframes": {
+          "description": "Automation keyframes (sorted by time).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Keyframe"
+          }
+        },
+        "kind": {
+          "$ref": "#/$defs/TrackKind"
+        },
+        "layer": {
+          "description": "Media / document: 1-based layer number (default 1).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "locked": {
+          "description": "Edits of the track's content are rejected.",
+          "type": "boolean"
+        },
+        "mute": {
+          "description": "Skipped during playback.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "screen": {
+          "description": "Media / document: screen id or name (default: first screen).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "description": "Automation: the driven parameter.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AutomationTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "kind"
+      ]
+    },
+    "TrackKind": {
+      "oneOf": [
+        {
+          "description": "Audio clips on a bus (waveform, fade handles, volume envelope).",
+          "type": "string",
+          "const": "audio"
+        },
+        {
+          "description": "Video / image clips on a screen layer.",
+          "type": "string",
+          "const": "media"
+        },
+        {
+          "description": "Instant events \"open document / go to slide N\" on a screen layer.",
+          "type": "string",
+          "const": "document"
+        },
+        {
+          "description": "Instant events sending OSC / MIDI / HTTP.",
+          "type": "string",
+          "const": "control"
+        },
+        {
+          "description": "Keyframes of one parameter.",
+          "type": "string",
+          "const": "automation"
+        }
+      ]
+    },
+    "Transform": {
+      "type": "object",
+      "properties": {
+        "anchor_x": {
+          "type": "number",
+          "format": "float",
+          "default": 0.5
+        },
+        "anchor_y": {
+          "type": "number",
+          "format": "float",
+          "default": 0.5
+        },
+        "fit": {
+          "$ref": "#/$defs/FitMode",
+          "default": "fit"
+        },
+        "rotation_deg": {
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "scale_x": {
+          "type": "number",
+          "format": "float",
+          "default": 1.0
+        },
+        "scale_y": {
+          "type": "number",
+          "format": "float",
+          "default": 1.0
+        },
+        "x": {
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "y": {
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      }
+    },
+    "Trigger": {
+      "description": "Trigger that starts a cue or runs a command (TRG-01/02).",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "manual"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "hotkey"
+            }
+          },
+          "required": [
+            "kind",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "channel": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "controller": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "midi"
+            },
+            "note": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "osc"
+            }
+          },
+          "required": [
+            "kind",
+            "address"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "http"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ]
+        },
+        {
+          "description": "Time of day `HH:MM[:SS]`, optional ISO date `YYYY-MM-DD`.",
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "time_of_day"
+            },
+            "time": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "time"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cue": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "type": "string",
+              "const": "cue_finished"
+            }
+          },
+          "required": [
+            "kind",
+            "cue"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "show_start"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "TRG-01 (P1): the playhead of a timeline passes a marker.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timeline_marker"
+            },
+            "marker": {
+              "$ref": "#/$defs/Id"
+            },
+            "timeline": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "timeline",
+            "marker"
+          ]
+        },
+        true
+      ]
+    }
+  }
+}

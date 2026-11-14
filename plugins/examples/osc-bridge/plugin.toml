@@ -1,0 +1,22 @@
+# Example process plugin: an OSC bridge that sends OSC packets over UDP (PLG-24).
+#
+# WARNING (PLG-03): process plugins are not OS-sandboxed in v1 and run with your user rights.
+[plugin]
+id          = "org.orpheus.examples.osc-bridge"
+name        = "OSC Bridge"
+version     = "0.1.0"
+api_version = "1.0"
+kind        = "process"
+license     = "GPL-3.0-or-later"
+authors     = ["Orpheus contributors"]
+description = "Sends OSC messages to external devices/software over UDP."
+
+[plugin.entry]
+windows-x86_64 = ["python", "plugin.py"]
+any            = ["python3", "plugin.py"]
+
+[capabilities]
+"net.udp" = true
+
+[contributes]
+cue_kinds = [{ id = "osc.send", title = "OSC: Send message", schema = "schemas/send.json" }]

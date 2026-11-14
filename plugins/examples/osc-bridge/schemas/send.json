@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "OSC Send Parameters",
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "string",
+      "default": "127.0.0.1",
+      "description": "Destination IP address or hostname"
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "default": 8000,
+      "description": "Destination UDP port"
+    },
+    "address": {
+      "type": "string",
+      "default": "/test",
+      "description": "OSC address pattern starting with /"
+    },
+    "value": {
+      "type": "string",
+      "default": "hello",
+      "description": "String argument to send"
+    }
+  },
+  "required": ["address"]
+}

@@ -190,29 +190,61 @@ pub fn check(args: &[String]) -> Result<()> {
     }
 }
 
-/// `cargo xtask gen-schemas` — ARC-16. Runs `cargo run -p sd-model --example gen-schemas --
-/// <out-dir>` when that example exists; the example receives the output directory
-/// (`docs/api`) as its first argument.
+/// `cargo xtask gen-schemas` — ARC-16, PLG-24. Runs `gen-schemas` in sd-model and
+/// `gen-plugin-schemas` in sd-plugin-api to populate `docs/api` and `sdk/schemas`.
 pub fn gen_schemas(args: &[String]) -> Result<()> {
     let meta = metadata()?;
-    let has_example = package(&meta, "sd-model").is_some_and(|p| {
+    let out = workspace_root().join("docs").join("api");
+    std::fs::create_dir_all(&out).with_context(|| format!("creating {}", out.display()))?;
+
+    let has_model = package(&meta, "sd-model").is_some_and(|p| {
         target_names(p, "example")
             .iter()
             .any(|n| n == "gen-schemas")
     });
-    if !has_example {
-        println!(
-            "gen-schemas: the `gen-schemas` example of sd-model does not exist yet \
-             (crates/sd-model/examples/gen-schemas.rs). Nothing to do."
-        );
-        return Ok(());
+    if has_model {
+        run(cargo()
+            .args(["run", "-p", "sd-model", "--example", "gen-schemas", "--"])
+            .arg(&out)
+            .args(args))?;
     }
-    let out = workspace_root().join("docs").join("api");
-    std::fs::create_dir_all(&out).with_context(|| format!("creating {}", out.display()))?;
-    run(cargo()
-        .args(["run", "-p", "sd-model", "--example", "gen-schemas", "--"])
-        .arg(&out)
-        .args(args))
+
+    let has_plugin_api = package(&meta, "sd-plugin-api").is_some_and(|p| {
+        target_names(p, "example")
+            .iter()
+            .any(|n| n == "gen-plugin-schemas")
+    });
+    if has_plugin_api {
+        let sdk_schemas = workspace_root().join("sdk").join("schemas");
+        std::fs::create_dir_all(&sdk_schemas)
+            .with_context(|| format!("creating {}", sdk_schemas.display()))?;
+
+        run(cargo()
+            .args([
+                "run",
+                "-p",
+                "sd-plugin-api",
+                "--example",
+                "gen-plugin-schemas",
+                "--",
+            ])
+            .arg(&out)
+            .args(args))?;
+
+        run(cargo()
+            .args([
+                "run",
+                "-p",
+                "sd-plugin-api",
+                "--example",
+                "gen-plugin-schemas",
+                "--",
+            ])
+            .arg(&sdk_schemas)
+            .args(args))?;
+    }
+
+    Ok(())
 }
 
 /// `cargo xtask package` — release build + staging directory `dist/orpheus-<ver>-<platform>/`.

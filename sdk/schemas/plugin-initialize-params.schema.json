@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InitializeParams",
+  "description": "`initialize` params (Appendix B.2).",
+  "type": "object",
+  "properties": {
+    "api_version": {
+      "type": "string"
+    },
+    "data_dir": {
+      "description": "Private writable data folder of the plugin, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "granted": {
+      "description": "Effective capability names (requested ∩ granted).",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "host_version": {
+      "type": "string"
+    },
+    "plugin_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "settings": {
+      "description": "Current plugin settings from the project (PLG-15).",
+      "default": null
+    }
+  },
+  "required": [
+    "host_version",
+    "api_version",
+    "granted"
+  ]
+}

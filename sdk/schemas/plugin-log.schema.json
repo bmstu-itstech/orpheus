@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LogParams",
+  "description": "`log` params.",
+  "type": "object",
+  "properties": {
+    "level": {
+      "$ref": "#/$defs/LogLevel"
+    },
+    "message": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "level",
+    "message"
+  ],
+  "$defs": {
+    "LogLevel": {
+      "description": "Log level for `log`.",
+      "type": "string",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "error"
+      ]
+    }
+  }
+}

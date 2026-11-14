@@ -1,0 +1,13 @@
+{
+  "name": "@orpheus/plugin",
+  "version": "0.1.0",
+  "description": "TypeScript/JavaScript SDK for Orpheus process plugins (PLG-24)",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc"
+  },
+  "keywords": ["orpheus", "plugins", "show-control", "audio", "video"],
+  "author": "Orpheus contributors",
+  "license": "GPL-3.0-or-later"
+}

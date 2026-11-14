@@ -6,7 +6,7 @@
   "properties": {
     "id": {
       "$ref": "#/$defs/Id",
-      "default": "01a1c47f-a496-756b-be27-240fca1e176b"
+      "default": "01a1db7e-33b2-73b7-ba80-91fb3334b707"
     },
     "payload": {
       "$ref": "#/$defs/CommandPayload"
@@ -938,6 +938,29 @@
           ]
         },
         {
+          "description": "Reorder: move the sequence to `index` among all sequences (UI tab order).",
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "index": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "sequence.move"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "index"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "cue": {
@@ -1256,6 +1279,23 @@
           "required": [
             "kind",
             "cue"
+          ]
+        },
+        {
+          "description": "Make a Cue List the active one: GO / next / prev act on it (runtime, not saved).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "transport.list"
+            },
+            "sequence": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "sequence"
           ]
         },
         {

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InitializeResult",
+  "description": "`initialize` result.",
+  "type": "object",
+  "properties": {
+    "plugin_version": {
+      "type": "string"
+    },
+    "registered": {
+      "description": "Ids of manifest contributions the plugin activates (resolved from `[contributes]`).",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "plugin_version"
+  ]
+}

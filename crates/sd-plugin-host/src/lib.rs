@@ -34,6 +34,7 @@ mod host;
 mod instance;
 mod process;
 pub mod ratelimit;
+pub mod registry;
 mod script;
 pub mod state;
 mod timer;

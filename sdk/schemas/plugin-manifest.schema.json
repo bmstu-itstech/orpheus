@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Manifest",
+  "description": "A parsed and validated `plugin.toml`.",
+  "type": "object",
+  "properties": {
+    "capabilities": {
+      "description": "Requested capabilities (`false` values are dropped).",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Scope"
+      }
+    },
+    "contributes": {
+      "$ref": "#/$defs/Contributes",
+      "default": {}
+    },
+    "dependencies": {
+      "description": "Plugin id → SemVer requirement.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "plugin": {
+      "$ref": "#/$defs/PluginInfo"
+    },
+    "settings": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SettingsDecl"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "plugin",
+    "capabilities"
+  ],
+  "$defs": {
+    "CommandLine": {
+      "description": "A command line for a process plugin: a path relative to the plugin folder, or\n`[program, args…]`.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "Contributes": {
+      "description": "`[contributes]`. If a list is non-empty, runtime registrations of that type must use one of\nthe declared ids (the host never trusts undeclared registrations, PLG-21).",
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SchemaContribution"
+          }
+        },
+        "cue_kinds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CueKindContribution"
+          }
+        },
+        "importers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImporterContribution"
+          }
+        },
+        "panels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PanelContribution"
+          }
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SchemaContribution"
+          }
+        }
+      }
+    },
+    "CueKindContribution": {
+      "description": "A contributed cue kind (PLG-23).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "schema": {
+          "description": "Path (relative to the plugin folder) of the JSON Schema of the cue's `params`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "Entry": {
+      "description": "`entry`: a single script path or a per-platform table.",
+      "anyOf": [
+        {
+          "description": "`entry = \"main.luau\"`.",
+          "type": "string"
+        },
+        {
+          "description": "`[plugin.entry]` table: platform key → command line.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/CommandLine"
+          }
+        }
+      ]
+    },
+    "ImporterContribution": {
+      "description": "A contributed importer.",
+      "type": "object",
+      "properties": {
+        "extensions": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "PanelContribution": {
+      "description": "A contributed declarative panel (PLG-22).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "ui": {
+          "description": "Path of the panel layout JSON ([`crate::ui::UiPanel`]).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "PluginInfo": {
+      "description": "`[plugin]` table.",
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "type": "string"
+        },
+        "authors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "type": "string"
+        },
+        "entry": {
+          "description": "Required for `script` and `process`; ignored for `data`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Entry"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "homepage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/PluginKind"
+        },
+        "license": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "platforms": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "version",
+        "api_version",
+        "kind",
+        "license"
+      ]
+    },
+    "PluginKind": {
+      "description": "§15.2 plugin types (`native` is not supported in v1).",
+      "oneOf": [
+        {
+          "description": "Luau script inside the app process, sandboxed (PLG-02).",
+          "type": "string",
+          "const": "script"
+        },
+        {
+          "description": "External executable speaking JSON-RPC over stdio.",
+          "type": "string",
+          "const": "process"
+        },
+        {
+          "description": "Data only: theme, translation, presets (P1).",
+          "type": "string",
+          "const": "data"
+        }
+      ]
+    },
+    "SchemaContribution": {
+      "description": "A contributed trigger kind or action.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "schema": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "Scope": {
+      "description": "Scope of a capability: unrestricted, or a whitelist of targets.",
+      "anyOf": [
+        {
+          "description": "`true` in the manifest. (`false` entries are dropped while parsing.)",
+          "type": "boolean"
+        },
+        {
+          "description": "A whitelist: `host:port`, directory prefixes or program names.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "SettingsDecl": {
+      "description": "`[settings]`.",
+      "type": "object",
+      "properties": {
+        "schema": {
+          "description": "Path of the JSON Schema used to generate the settings form (PLG-15).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

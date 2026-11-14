@@ -218,7 +218,7 @@ impl PluginHost {
                 };
                 (missing_status(r, state), None)
             }
-            Ok(Some(d)) => self.prepare(d, r, doc),
+            Ok(Some(d)) => self.prepare(d, r, doc, &report),
         };
         drop(report);
         let state = match &ctx {
@@ -245,6 +245,7 @@ impl PluginHost {
         d: &DiscoveredPlugin,
         r: &PluginRef,
         doc: &Document,
+        report: &DiscoveryReport,
     ) -> (PluginStatus, Option<Arc<PluginContext>>) {
         let none = CapabilitySet::none();
         if self.shared.config.safe_mode || !r.enabled {
@@ -253,6 +254,63 @@ impl PluginHost {
         if let ApiCompat::Incompatible(why) = d.manifest.compatibility() {
             return (status_from(d, PluginState::Incompatible(why), &none), None);
         }
+
+        // PLG-31: Inter-plugin dependency verification.
+        for (dep_id, req_str) in &d.manifest.dependencies {
+            let req = match semver::VersionReq::parse(req_str) {
+                Ok(req) => req,
+                Err(e) => {
+                    return (
+                        status_from(
+                            d,
+                            PluginState::Incompatible(format!(
+                                "invalid dependency requirement `{dep_id}`: {e}"
+                            )),
+                            &none,
+                        ),
+                        None,
+                    );
+                }
+            };
+            let dep_ref = doc
+                .project
+                .plugins
+                .iter()
+                .find(|p| &p.id == dep_id && p.enabled);
+            let dep_cand = match dep_ref {
+                Some(r) => report.select(dep_id, &r.version_req).ok().flatten(),
+                None => None,
+            };
+            match dep_cand {
+                Some(cand) if req.matches(&cand.manifest.version()) => {}
+                Some(cand) => {
+                    return (
+                        status_from(
+                            d,
+                            PluginState::Incompatible(format!(
+                                "dependency `{dep_id}` version {} does not satisfy `{req_str}`",
+                                cand.manifest.version()
+                            )),
+                            &none,
+                        ),
+                        None,
+                    );
+                }
+                None => {
+                    return (
+                        status_from(
+                            d,
+                            PluginState::Incompatible(format!(
+                                "missing required dependency `{dep_id}` ({req_str})"
+                            )),
+                            &none,
+                        ),
+                        None,
+                    );
+                }
+            }
+        }
+
         let (eff, missing) = d
             .manifest
             .requested_capabilities()
@@ -352,6 +410,56 @@ impl PluginHost {
         for id in ids {
             self.unload(&id);
         }
+    }
+
+    /// PLG-14: Reloads a running script plugin (for development hot-reload).
+    ///
+    /// Stops the plugin instance, unregisters its contributions, rescans disk files,
+    /// and restarts the script.
+    pub fn reload_script(&self, plugin_id: &str, doc: &Document) -> Result<PluginState, String> {
+        let r = doc
+            .project
+            .plugins
+            .iter()
+            .find(|p| p.id == plugin_id)
+            .ok_or_else(|| format!("plugin `{plugin_id}` not found in project"))?;
+
+        let is_script = {
+            let slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+            slots.get(plugin_id).and_then(|s| s.status.kind) == Some(PluginKind::Script)
+        };
+        if !is_script {
+            return Err(format!("plugin `{plugin_id}` is not a script plugin"));
+        }
+
+        self.unload(plugin_id);
+        Ok(self.apply_plugin_ref(r, doc))
+    }
+
+    /// PLG-14: Checks if any active script plugin has entry files on disk and reloads them.
+    /// Returns the list of reloaded plugin IDs.
+    pub fn hot_reload_all_scripts(&self, doc: &Document) -> Vec<String> {
+        let script_ids: Vec<String> = {
+            let slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+            slots
+                .iter()
+                .filter_map(|(id, slot)| {
+                    if slot.status.kind == Some(PluginKind::Script) {
+                        Some(id.clone())
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        };
+
+        let mut reloaded = Vec::new();
+        for id in script_ids {
+            if self.reload_script(&id, doc).is_ok() {
+                reloaded.push(id);
+            }
+        }
+        reloaded
     }
 
     /// Rows for the Plugins window (PLG-30).

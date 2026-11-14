@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Capability",
+  "description": "One permission from the §15.4 table.",
+  "oneOf": [
+    {
+      "description": "UDP sockets to the listed `host:port` entries.",
+      "type": "string",
+      "const": "net.udp"
+    },
+    {
+      "description": "TCP sockets to the listed `host:port` entries.",
+      "type": "string",
+      "const": "net.tcp"
+    },
+    {
+      "description": "HTTP requests to the listed hosts.",
+      "type": "string",
+      "const": "net.http"
+    },
+    {
+      "description": "Read access to the listed directories.",
+      "type": "string",
+      "const": "fs.read"
+    },
+    {
+      "description": "Write access to the listed directories.",
+      "type": "string",
+      "const": "fs.write"
+    },
+    {
+      "description": "Starting the listed programs.",
+      "type": "string",
+      "const": "process.spawn"
+    },
+    {
+      "description": "MIDI ports.",
+      "type": "string",
+      "const": "midi"
+    },
+    {
+      "description": "Reading the project document and runtime state (`query`, most `subscribe` topics).",
+      "type": "string",
+      "const": "project.read"
+    },
+    {
+      "description": "Sending **Edit** commands (ARC-11).",
+      "type": "string",
+      "const": "project.write"
+    },
+    {
+      "description": "Sending **Runtime** commands: GO, Stop, Next slide… (ARC-11).",
+      "type": "string",
+      "const": "runtime.control"
+    },
+    {
+      "description": "Audio levels / spectrum telemetry.",
+      "type": "string",
+      "const": "audio.tap"
+    },
+    {
+      "description": "Showing declarative panels in the UI (PLG-22).",
+      "type": "string",
+      "const": "ui.panel"
+    },
+    {
+      "description": "Timers (`sd.timer.after`, `timer`).",
+      "type": "string",
+      "const": "timer"
+    }
+  ]
+}

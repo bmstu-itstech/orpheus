@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "QueryParams",
+  "description": "`query` params.",
+  "type": "object",
+  "properties": {
+    "args": {
+      "default": null
+    },
+    "what": {
+      "description": "One of [`QUERY_TARGETS`].",
+      "type": "string"
+    }
+  },
+  "required": [
+    "what"
+  ]
+}

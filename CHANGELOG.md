@@ -9,6 +9,16 @@
 
 ### Added
 
+- **Этап M7 — Плагины и SDK (PLG-14, PLG-24, PLG-31, PLG-32)**:
+  - **Python SDK** (`sdk/python/orpheus_plugin`): фрейминг `Content-Length`, JSON-RPC 2.0 клиент, обработка сигналов жизненного цикла, логирование, команды и регистрация cue.
+  - **TypeScript SDK** (`sdk/typescript/orpheus-plugin`): модули Node.js/TypeScript для разработки внешних process-плагинов.
+  - **Генерация схем API плагинов** (`cargo xtask gen-schemas`): 12 официальных JSON-схем манифеста, протокола, параметров cue и декларативного UI в `docs/api/` и `sdk/schemas/`.
+  - **Горячая перезагрузка script-плагинов (PLG-14)**: методы `reload_script` и `hot_reload_all_scripts` для мгновенного применения правок `.luau` без перезапуска приложения.
+  - **Проверка зависимостей плагинов (PLG-31)**: валидация SemVer `dependencies` при активации плагинов в хосте.
+  - **Реестр плагинов (PLG-32)**: модуль `sd_plugin_host::registry` для разбора `index.json`, проверки контрольных сумм SHA-256 и безопасной распаковки `.sdplugin`.
+  - **Пример `osc-bridge`**: полнофункциональный пример process-плагина на Python для отправки OSC-сообщений через UDP (`plugins/examples/osc-bridge`).
+  - **Набор conformance-тестов**: автоматизированные тесты протокола и жизненного цикла (`crates/sd-plugin-host/tests/conformance.rs`).
+
 - **Единое файловое дерево проекта в левой панели Library**: вместо сегментированных
   категорий (Audio/Video/Images/Docs) левая панель представляет собой единое дерево файлов
   проекта (`<project>/media/`), аналогично структуре в IDE. Перетаскивание файлов копирует

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CueStartParams",
+  "description": "`cue.start` / `cue.arm` params.",
+  "type": "object",
+  "properties": {
+    "at_us": {
+      "description": "Planned start on the core clock, µs (CLK-03).",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "cue_id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "params": {
+      "default": null
+    }
+  },
+  "required": [
+    "cue_id",
+    "kind"
+  ]
+}

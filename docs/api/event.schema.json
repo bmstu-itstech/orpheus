@@ -447,6 +447,29 @@
           ]
         },
         {
+          "description": "The Cue List GO acts on (`transport.list`); `None` when the project has none.",
+          "type": "object",
+          "properties": {
+            "sequence": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "active_cue_list"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "mode": {

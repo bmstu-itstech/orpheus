@@ -51,7 +51,7 @@ cargo test -p sd-app --test scenario_s1 --test scenario_s4 --test scenario_s5   
 | M4 Документы | 🟡 | PDFium не проверен; рендер через poppler CLI (ADR 0010) и Presenter View с реальным PDF проверены (скриншот) |
 | M5 Cue List/Show Runner/управление | 🟡 | аудит P0 сделан (`docs/release-0.1-audit.md`), S1/S4/S5 автоматизированы headless; **блокеры 0.1:** ручной прогон S1/S4/S5 на 3 ОС + первый запуск CI (VID-40 закрыт) |
 | M6 Timeline | ✅ P1 | волна в клипах, редактирование огибающей мышью, выбор цели автоматизации |
-| M7 Плагины | 🟡 | окно менеджера есть; SDK Python/TS, hot-reload |
+| M7 Плагины | ✅ | SDK Python/TS, JSON-схемы, hot-reload (PLG-14), проверка зависимостей (PLG-31), реестр и sha256 (PLG-32), пример osc-bridge, conformance-тесты (PLG-24) |
 | M8 Board и P1 | ⏳ | не начат |
 | M9 Стабилизация 1.0 | ⏳ | не начат |
 

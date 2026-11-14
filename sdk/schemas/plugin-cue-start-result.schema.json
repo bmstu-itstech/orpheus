@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CueStartResult",
+  "description": "`cue.start` result.",
+  "type": "object",
+  "properties": {
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "state": {
+      "$ref": "#/$defs/CueRunState"
+    }
+  },
+  "required": [
+    "state"
+  ],
+  "$defs": {
+    "CueRunState": {
+      "description": "Cue state reported by a plugin executor (PLG-23).",
+      "type": "string",
+      "enum": [
+        "running",
+        "finished",
+        "failed"
+      ]
+    }
+  }
+}
