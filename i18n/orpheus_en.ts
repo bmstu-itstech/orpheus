@@ -1077,6 +1077,66 @@
 <context>
     <name>PlayerView</name>
     <message>
+        <source>New playlist name:</source>
+        <translation>New playlist name:</translation>
+    </message>
+    <message>
+        <source>Rename playlist…</source>
+        <translation>Rename playlist…</translation>
+    </message>
+    <message>
+        <source>Duplicate playlist</source>
+        <translation>Duplicate playlist</translation>
+    </message>
+    <message>
+        <source>Clear playlist</source>
+        <translation>Clear playlist</translation>
+    </message>
+    <message>
+        <source>Delete playlist</source>
+        <translation>Delete playlist</translation>
+    </message>
+    <message>
+        <source>Move up</source>
+        <translation>Move up</translation>
+    </message>
+    <message>
+        <source>Move to top</source>
+        <translation>Move to top</translation>
+    </message>
+    <message>
+        <source>Move to bottom</source>
+        <translation>Move to bottom</translation>
+    </message>
+    <message>
+        <source>Duplicate layer</source>
+        <translation>Duplicate layer</translation>
+    </message>
+    <message>
+        <source>Remove layer</source>
+        <translation>Remove layer</translation>
+    </message>
+    <message>
+        <source>Move down</source>
+        <translation>Move down</translation>
+    </message>
+    <message>
+        <source>Move to top</source>
+        <translation>Move to top</translation>
+    </message>
+    <message>
+        <source>Move to bottom</source>
+        <translation>Move to bottom</translation>
+    </message>
+    <message>
+        <source>Close playlist</source>
+        <translation>Close playlist</translation>
+    </message>
+    <message>
+        <source>New playlist</source>
+        <translation>New playlist</translation>
+    </message>
+    <message>
         <source>Play</source>
         <translation>Play</translation>
     </message>
@@ -1467,6 +1527,22 @@
     <message>
         <source>Move up</source>
         <translation>Move up</translation>
+    </message>
+    <message>
+        <source>Move to top</source>
+        <translation>Move to top</translation>
+    </message>
+    <message>
+        <source>Move to bottom</source>
+        <translation>Move to bottom</translation>
+    </message>
+    <message>
+        <source>Duplicate layer</source>
+        <translation>Duplicate layer</translation>
+    </message>
+    <message>
+        <source>Remove layer</source>
+        <translation>Remove layer</translation>
     </message>
     <message>
         <source>Multiply</source>

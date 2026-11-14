@@ -59,6 +59,10 @@ C.MenuItem {
     }
     background: Rectangle {
         radius: Theme.r.sm
+        anchors.fill: parent
+        anchors.margins: 2
         color: it.highlighted && it.enabled ? Theme.c.accentDim : "transparent"
+        border.color: it.highlighted && it.enabled ? Qt.rgba(Theme.c.accent.r, Theme.c.accent.g, Theme.c.accent.b, 0.35) : "transparent"
+        border.width: 1
     }
 }

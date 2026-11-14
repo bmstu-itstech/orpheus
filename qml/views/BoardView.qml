@@ -31,52 +31,13 @@ Rectangle {
     }
 
     function createBoard() {
-        send({
-            kind: "sequence.add",
-            sequence: {
-                id: "board-main",
-                kind: "board",
-                name: qsTr("Main Board"),
-                children: [
-                    {
-                        id: "col-1",
-                        kind: "board_column",
-                        name: qsTr("Intro"),
-                        number: "1",
-                        enabled: true,
-                        continue_mode: "none",
-                        children: []
-                    },
-                    {
-                        id: "col-2",
-                        kind: "board_column",
-                        name: qsTr("Scene 1"),
-                        number: "2",
-                        enabled: true,
-                        continue_mode: "none",
-                        children: []
-                    }
-                ]
-            }
-        })
+        Backend.createBoard(qsTr("Main Board"))
     }
 
     function addColumn() {
         if (!boardData) return
-        const nextNum = (colDefs.length + 1).toString()
-        send({
-            kind: "cue.insert",
-            sequence: boardData.uid,
-            cue: {
-                id: "col-" + Date.now(),
-                kind: "board_column",
-                name: qsTr("Column %1").arg(nextNum),
-                number: nextNum,
-                enabled: true,
-                continue_mode: "none",
-                children: []
-            }
-        })
+        const nextNum = ((colDefs || []).length + 1).toString()
+        Backend.addBoardColumn(qsTr("Column %1").arg(nextNum))
     }
 
     // Top action bar
@@ -444,6 +405,18 @@ Rectangle {
                                     onClicked: {
                                         if (cellBox.cellData) {
                                             view.send({ kind: "cue.start", cue: { id: cellBox.cellData.id } })
+                                        }
+                                    }
+                                }
+
+                                DropArea {
+                                    anchors.fill: parent
+                                    keys: ["asset"]
+                                    onDropped: (d) => {
+                                        if (d.keys.indexOf("asset") >= 0 && rowDefs && rowDefs[rowIndex]) {
+                                            const layerNum = String((rowDefs[rowIndex].layer_index || 0) + 1)
+                                            Backend.setBoardCell(colIndex, layerNum, d.source.payload)
+                                            d.accept()
                                         }
                                     }
                                 }

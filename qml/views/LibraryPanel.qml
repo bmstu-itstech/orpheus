@@ -4,6 +4,7 @@ import QtQuick.Dialogs
 import QtCore
 import QtQuick.Layouts
 import org.orpheus.ui
+import "../menu"
 
 // Files panel (§17.2, UI-11): unified file and folder tree without artificial category splits.
 // The project's own media folder is the root of the project file tree. Files dragged into the
@@ -208,13 +209,13 @@ Rectangle {
         }
     }
 
-    C.Menu {
+    AppMenu {
         id: addMenu
-        C.MenuItem {
+        AppMenuItem {
             text: qsTr("Import files…")
             onTriggered: picker.open()
         }
-        C.MenuItem {
+        AppMenuItem {
             text: qsTr("Add folder…")
             onTriggered: folderPicker.open()
         }

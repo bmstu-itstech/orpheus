@@ -238,6 +238,10 @@ fn aud_21_global_stop_after_current() {
         r.runner.player(&pid).unwrap().state(),
         sd_engine::player::PlayState::Stopped
     );
+    assert_eq!(
+        r.runner.player(&pid).unwrap().standby_item(),
+        Some(&r.doc.players[0].playlists[0].items[1].id)
+    );
     // Switched off again: playback continues normally.
     r.cmd(C::StopAfterCurrent {
         target: "Main".into(),

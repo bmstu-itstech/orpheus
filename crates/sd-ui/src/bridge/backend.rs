@@ -97,6 +97,17 @@ pub mod qobject {
         #[qinvokable]
         fn launch_board_column(self: &Backend, col_index: i32);
         #[qinvokable]
+        fn create_board(self: &Backend, name: &QString);
+        #[qinvokable]
+        fn add_board_column(self: &Backend, name: &QString);
+        #[qinvokable]
+        fn set_board_cell(
+            self: &Backend,
+            col_index: i32,
+            layer_num: &QString,
+            asset_id: &QString,
+        );
+        #[qinvokable]
         fn set_bus_gain(self: &Backend, bus: &QString, pos: f64);
         #[qinvokable]
         fn commit_bus_gain(self: &Backend, bus: &QString, pos: f64);
@@ -669,6 +680,74 @@ impl qobject::Backend {
                 column: col_index as usize,
             })));
         }
+    }
+
+    pub fn create_board(&self, name: &QString) {
+        let name = s(name);
+        self.job(CmdJob::Build(Box::new(move |_doc: &Document| {
+            let mut board = sd_model::cue::Sequence::new(&name, sd_model::cue::SequenceKind::Board);
+            board.children.push(
+                sd_model::cue::Cue::new(sd_model::cue::kinds::BOARD_COLUMN, "Intro")
+                    .with_number("1"),
+            );
+            board.children.push(
+                sd_model::cue::Cue::new(sd_model::cue::kinds::BOARD_COLUMN, "Scene 1")
+                    .with_number("2"),
+            );
+            Ok(vec![CommandPayload::SequenceAdd { sequence: board }])
+        })));
+    }
+
+    pub fn add_board_column(&self, name: &QString) {
+        let name = s(name);
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            let board = doc
+                .sequences
+                .iter()
+                .find(|s| s.kind == sd_model::cue::SequenceKind::Board)
+                .ok_or_else(|| "no board sequence found".to_owned())?;
+            let next_num = (board.children.len() + 1).to_string();
+            let col_name = if name.is_empty() { format!("Column {next_num}") } else { name.clone() };
+            let cue = sd_model::cue::Cue::new(sd_model::cue::kinds::BOARD_COLUMN, &col_name)
+                .with_number(&next_num);
+            Ok(vec![CommandPayload::CueInsert {
+                sequence: board.id.clone(),
+                parent: None,
+                index: Some(board.children.len()),
+                cue,
+            }])
+        })));
+    }
+
+    pub fn set_board_cell(&self, col_index: i32, layer_num: &QString, asset_id: &QString) {
+        let (layer_num, asset_id) = (s(layer_num), s(asset_id));
+        let col_idx = if col_index < 0 { 0 } else { col_index as usize };
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            let board = doc
+                .sequences
+                .iter()
+                .find(|s| s.kind == sd_model::cue::SequenceKind::Board)
+                .ok_or_else(|| "no board sequence found".to_owned())?;
+            let col = board.children.get(col_idx)
+                .ok_or_else(|| format!("column index {col_idx} not found"))?;
+            let asset = doc.asset(&sd_model::ids::AssetId::from_raw(&asset_id))
+                .ok_or_else(|| format!("asset {asset_id} not found"))?;
+            let is_audio = asset.kind == sd_model::entities::AssetKind::Audio;
+            let kind = if is_audio { sd_model::cue::kinds::AUDIO } else { sd_model::cue::kinds::MEDIA };
+            let cue = sd_model::cue::Cue::new(kind, asset.display_name())
+                .with_number(&format!("{}.{}", col.number, layer_num))
+                .with_params(serde_json::json!({
+                    "asset": asset_id,
+                    "layer": layer_num,
+                    "loop": "forever",
+                }));
+            Ok(vec![CommandPayload::CueInsert {
+                sequence: board.id.clone(),
+                parent: Some(col.id.clone()),
+                index: Some(col.children.len()),
+                cue,
+            }])
+        })));
     }
 
     pub fn set_bus_gain(&self, bus: &QString, pos: f64) {

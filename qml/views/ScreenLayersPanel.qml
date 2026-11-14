@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import org.orpheus.ui
+import "../menu"
 
 // Layers of the selected screen, top layer first (as in Millumin) — VID-10/15/16.
 // Rows: drop an asset → play on that layer; drag a row by its handle → reorder. Below: the
@@ -77,7 +78,16 @@ ColumnLayout {
                 id: lma
                 anchors.fill: parent
                 hoverEnabled: true
-                onClicked: lp.select(l.uid)
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onClicked: (mouse) => {
+                    lp.select(l.uid)
+                    if (mouse.button === Qt.RightButton) {
+                        layerMenu.layerId = l.uid
+                        layerMenu.layerName = l.name
+                        layerMenu.layerIndex = l.index
+                        layerMenu.popup()
+                    }
+                }
             }
             RowLayout {
                 anchors.fill: parent
@@ -131,6 +141,28 @@ ColumnLayout {
                         }
                     }
                 }
+                RowLayout {
+                    spacing: 2
+                    visible: lma.containsMouse || l.sel
+                    Btn {
+                        kind: "ghost"
+                        icon: "▲"
+                        implicitWidth: 20
+                        implicitHeight: 20
+                        tip: qsTr("Move up")
+                        enabled: l.index < (lp.layers ? lp.layers.count - 1 : 0)
+                        onClicked: if (lp.screen) lp.edit("layer.move", { screen: lp.screen.uid, layer: l.uid, index: l.index + 1 })
+                    }
+                    Btn {
+                        kind: "ghost"
+                        icon: "▼"
+                        implicitWidth: 20
+                        implicitHeight: 20
+                        tip: qsTr("Move down")
+                        enabled: l.index > 0
+                        onClicked: if (lp.screen) lp.edit("layer.move", { screen: lp.screen.uid, layer: l.uid, index: l.index - 1 })
+                    }
+                }
             }
             DropArea {
                 id: drop
@@ -149,6 +181,44 @@ ColumnLayout {
             visible: list.count === 0
             text: lp.screen ? qsTr("No layers — press +") : ""
             faint: true
+        }
+    }
+
+    AppMenu {
+        id: layerMenu
+        property string layerId: ""
+        property string layerName: ""
+        property int layerIndex: 0
+
+        AppMenuItem {
+            text: qsTr("Move up")
+            enabled: layerMenu.layerIndex < (lp.layers ? lp.layers.count - 1 : 0)
+            onTriggered: if (lp.screen) lp.edit("layer.move", { screen: lp.screen.uid, layer: layerMenu.layerId, index: layerMenu.layerIndex + 1 })
+        }
+        AppMenuItem {
+            text: qsTr("Move down")
+            enabled: layerMenu.layerIndex > 0
+            onTriggered: if (lp.screen) lp.edit("layer.move", { screen: lp.screen.uid, layer: layerMenu.layerId, index: layerMenu.layerIndex - 1 })
+        }
+        AppMenuItem {
+            text: qsTr("Move to top")
+            enabled: layerMenu.layerIndex < (lp.layers ? lp.layers.count - 1 : 0)
+            onTriggered: if (lp.screen && lp.layers) lp.edit("layer.move", { screen: lp.screen.uid, layer: layerMenu.layerId, index: lp.layers.count - 1 })
+        }
+        AppMenuItem {
+            text: qsTr("Move to bottom")
+            enabled: layerMenu.layerIndex > 0
+            onTriggered: if (lp.screen) lp.edit("layer.move", { screen: lp.screen.uid, layer: layerMenu.layerId, index: 0 })
+        }
+        AppMenuSeparator { }
+        AppMenuItem {
+            text: qsTr("Duplicate layer")
+            onTriggered: if (lp.screen) lp.edit("layer.duplicate", { screen: lp.screen.uid, layer: layerMenu.layerId })
+        }
+        AppMenuItem {
+            text: qsTr("Remove layer")
+            enabled: lp.layers && lp.layers.count > 1
+            onTriggered: if (lp.screen) lp.edit("layer.remove", { screen: lp.screen.uid, layer: layerMenu.layerId })
         }
     }
     Divider { Layout.fillWidth: true }

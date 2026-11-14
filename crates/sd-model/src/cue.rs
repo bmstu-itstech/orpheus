@@ -36,6 +36,7 @@ pub mod kinds {
     pub const SCRIPT: &str = "script";
     pub const TIMELINE: &str = "timeline";
     pub const BOARD_COLUMN: &str = "board_column";
+    pub const QUIZ_TIMER: &str = "quiz.timer";
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]

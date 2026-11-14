@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic as C
 import QtQuick.Layouts
 import org.orpheus.ui
+import "../menu"
 
 // Cue List (CUE-11..15): columns, standby pointer, selection; click = select + standby,
 // double-click = start; drag rows to reorder (cue.move); drop assets/files to add cues (CUE-12).
@@ -44,20 +45,20 @@ Rectangle {
         }
     }
 
-    C.Menu {
+    AppMenu {
         id: ctx
         property string uid: ""
-        C.MenuItem { text: qsTr("Start"); onTriggered: view.send({ kind: "cue.start", cue: { id: ctx.uid } }) }
-        C.MenuItem { text: qsTr("Stop"); onTriggered: view.send({ kind: "cue.stop", cue: { id: ctx.uid }, fade_us: null }) }
-        C.MenuItem { text: qsTr("Set as next"); onTriggered: view.send({ kind: "transport.standby", sequence: null, cue: { id: ctx.uid } }) }
-        C.MenuSeparator { }
-        C.MenuItem { text: qsTr("Duplicate"); enabled: view.editable; onTriggered: Backend.duplicateCue(ctx.uid) }
-        C.MenuItem { text: qsTr("Copy"); onTriggered: Backend.copyCue(ctx.uid) }
-        C.MenuItem { text: qsTr("Paste"); enabled: view.editable && Backend.hasCueClipboard(); onTriggered: Backend.pasteCue(ctx.uid) }
-        C.MenuSeparator { }
-        C.MenuItem { text: qsTr("Delete"); enabled: view.editable; onTriggered: Backend.removeCue(ctx.uid) }
+        AppMenuItem { text: qsTr("Start"); onTriggered: view.send({ kind: "cue.start", cue: { id: ctx.uid } }) }
+        AppMenuItem { text: qsTr("Stop"); onTriggered: view.send({ kind: "cue.stop", cue: { id: ctx.uid }, fade_us: null }) }
+        AppMenuItem { text: qsTr("Set as next"); onTriggered: view.send({ kind: "transport.standby", sequence: null, cue: { id: ctx.uid } }) }
+        AppMenuSeparator { }
+        AppMenuItem { text: qsTr("Duplicate"); enabled: view.editable; onTriggered: Backend.duplicateCue(ctx.uid) }
+        AppMenuItem { text: qsTr("Copy"); onTriggered: Backend.copyCue(ctx.uid) }
+        AppMenuItem { text: qsTr("Paste"); enabled: view.editable && Backend.hasCueClipboard(); onTriggered: Backend.pasteCue(ctx.uid) }
+        AppMenuSeparator { }
+        AppMenuItem { text: qsTr("Delete"); enabled: view.editable; onTriggered: Backend.removeCue(ctx.uid) }
     }
-    C.Menu {
+    AppMenu {
         id: addMenu
         Repeater {
             model: [
@@ -69,7 +70,7 @@ Rectangle {
                 { kind: "screen", text: qsTr("Screen") },
                 { kind: "transport", text: qsTr("Transport") }
             ]
-            delegate: C.MenuItem {
+            delegate: AppMenuItem {
                 required property var modelData
                 text: modelData.text
                 onTriggered: Backend.addCue(modelData.kind, modelData.text, "")

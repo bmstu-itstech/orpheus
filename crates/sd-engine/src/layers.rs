@@ -340,6 +340,20 @@ impl ShowRunner {
             return;
         }
         let remap = |s: &LayerSlot| map.get(s).cloned().unwrap_or_else(|| Some(s.clone()));
+        // Stop audio and clear video for any layer slots being removed
+        for (slot, lm) in &self.layer_media {
+            if remap(slot).is_none() {
+                if let Some(voice) = lm.audio {
+                    self.e.audio.stop(voice, Ramp::INSTANT);
+                }
+                self.e.video.clear(slot, Transition::Cut);
+            }
+        }
+        for (slot, _doc) in &self.docs {
+            if remap(slot).is_none() {
+                self.e.video.clear(slot, Transition::Cut);
+            }
+        }
         fn rekey<V>(
             m: &mut HashMap<LayerSlot, V>,
             remap: &impl Fn(&LayerSlot) -> Option<LayerSlot>,

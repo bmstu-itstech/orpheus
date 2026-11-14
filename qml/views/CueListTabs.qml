@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic as C
 import QtQuick.Layouts
 import org.orpheus.ui
+import "../menu"
 
 // Cue List tabs (several cue lists per project). Click = make the list active: the Cue List
 // shows it and GO / ↑↓ act on it (`transport.list`, allowed in Show mode); every list keeps its
@@ -144,24 +145,24 @@ Rectangle {
     }
     Divider { anchors.bottom: parent.bottom; width: parent.width }
 
-    C.Menu {
+    AppMenu {
         id: ctx
         property string uid: ""
         property string name: ""
         property int cues: 0
         property bool first: false
         property bool last: false
-        C.MenuItem { text: qsTr("Rename"); enabled: tabs.editable; onTriggered: tabs.renaming = ctx.uid }
-        C.MenuItem {
+        AppMenuItem { text: qsTr("Rename"); enabled: tabs.editable; onTriggered: tabs.renaming = ctx.uid }
+        AppMenuItem {
             text: qsTr("Duplicate")
             enabled: tabs.editable
             onTriggered: tabs.edit("duplicate", { id: ctx.uid, name: qsTr("%1 (copy)").arg(ctx.name) })
         }
-        C.MenuItem { text: qsTr("Move left"); enabled: tabs.editable && !ctx.first; onTriggered: tabs.edit("move", { id: ctx.uid, delta: -1 }) }
-        C.MenuItem { text: qsTr("Move right"); enabled: tabs.editable && !ctx.last; onTriggered: tabs.edit("move", { id: ctx.uid, delta: 1 }) }
-        C.MenuSeparator { }
-        C.MenuItem { text: qsTr("New cue list"); enabled: tabs.editable; onTriggered: tabs.newList() }
-        C.MenuItem {
+        AppMenuItem { text: qsTr("Move left"); enabled: tabs.editable && !ctx.first; onTriggered: tabs.edit("move", { id: ctx.uid, delta: -1 }) }
+        AppMenuItem { text: qsTr("Move right"); enabled: tabs.editable && !ctx.last; onTriggered: tabs.edit("move", { id: ctx.uid, delta: 1 }) }
+        AppMenuSeparator { }
+        AppMenuItem { text: qsTr("New cue list"); enabled: tabs.editable; onTriggered: tabs.newList() }
+        AppMenuItem {
             text: qsTr("Delete…")
             enabled: tabs.editable && lists.count > 1
             onTriggered: { confirm.uid = ctx.uid; confirm.name = ctx.name; confirm.cues = ctx.cues; confirm.open() }

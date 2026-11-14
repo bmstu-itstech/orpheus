@@ -1,0 +1,21 @@
+# Orpheus Quiz Timer plugin (§15)
+# Renders a customizable vector countdown overlay layer on the screen for quizzes,
+# games, and stage presentations.
+[plugin]
+id          = "org.orpheus.plugins.quiz-timer"
+name        = "Quiz Timer"
+version     = "1.0.0"
+api_version = "1.0"
+kind        = "script"
+license     = "GPL-3.0-or-later"
+authors     = ["Orpheus contributors"]
+description = "Векторный таймер для квизов. Накладывается отдельным слоем на экран, настраивается по длительности, цвету текста, фону и шрифту, запускается по событиям или слайдам."
+entry       = "main.luau"
+
+[capabilities]
+permissions = ["runtime.control", "project.read", "timer"]
+
+[contributes]
+cue_kinds = [
+    { id = "quiz.timer", title = "Quiz Timer", schema = "schemas/quiz-timer.json" }
+]

@@ -1,0 +1,54 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "QuizTimerParams",
+  "type": "object",
+  "properties": {
+    "screen": {
+      "type": "string",
+      "title": "Screen",
+      "description": "Screen name or ID (defaults to Main)"
+    },
+    "layer": {
+      "type": "string",
+      "title": "Layer",
+      "default": "2",
+      "description": "Target screen layer (e.g. 2 or Layer 2)"
+    },
+    "duration_sec": {
+      "type": "integer",
+      "title": "Duration (seconds)",
+      "default": 30,
+      "minimum": 1
+    },
+    "text_color": {
+      "type": "string",
+      "title": "Text Color",
+      "default": "#ffcc00",
+      "description": "Hex color code (#RRGGBB)"
+    },
+    "bg_color": {
+      "type": "string",
+      "title": "Background Color",
+      "default": "#181824ee",
+      "description": "Hex color code with alpha (#RRGGBBAA) or 'transparent'"
+    },
+    "show_bg": {
+      "type": "boolean",
+      "title": "Show Background Card",
+      "default": true
+    },
+    "font_style": {
+      "type": "string",
+      "title": "Font Style",
+      "enum": ["digital", "bold", "mono"],
+      "default": "digital"
+    },
+    "action": {
+      "type": "string",
+      "title": "Action",
+      "enum": ["start", "stop"],
+      "default": "start"
+    }
+  },
+  "required": ["duration_sec"]
+}

@@ -16,6 +16,7 @@ pub mod layers;
 pub mod params;
 pub mod player;
 pub mod preshow;
+pub mod quiz_timer;
 pub mod runner;
 pub mod shuffle;
 pub mod testing;

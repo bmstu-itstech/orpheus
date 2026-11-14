@@ -46,6 +46,12 @@ pub(crate) enum Timer {
     Next { seq: SequenceId, after: CueId },
     /// After a fade with `stop_when_done`.
     StopTarget { cue: CueId },
+    /// Recurring tick for an active quiz timer countdown.
+    QuizTick {
+        cue: CueId,
+        slot: LayerSlot,
+        end_time: TimeUs,
+    },
 }
 
 #[derive(Debug, Clone, Default)]
@@ -259,7 +265,7 @@ impl ShowRunner {
             hub.slot(&format!("player.{}", id.as_str()))
                 .set(serde_json::json!({
                     "state": state,
-                    "item": p.current_item().map(|i| i.as_str().to_owned()),
+                    "item": p.current_item().or(p.standby_item()).map(|i| i.as_str().to_owned()),
                     "position_us": pos.map(TimeUs::as_micros),
                     "duration_us": dur.map(TimeUs::as_micros),
                     "stop_after_current": p.stop_after_current(),
@@ -1067,6 +1073,20 @@ impl ShowRunner {
                 Timer::Finish { cue } => self.finish_cue(&cue, CueState::Finished),
                 Timer::Next { seq, after } => self.continue_after(&seq, &after),
                 Timer::StopTarget { cue } => self.fade_stop_target(&cue),
+                Timer::QuizTick { cue, slot, end_time } => {
+                    if self.runs.get(&cue).is_some_and(|r| r.state == CueState::Running) {
+                        let now = self.now();
+                        if now >= end_time {
+                            self.render_quiz_timer(&cue, &slot, 0);
+                            self.finish_cue(&cue, CueState::Finished);
+                        } else {
+                            let remaining = ((end_time.0 - now.0).max(0) / 1_000_000) as u32 + 1;
+                            self.render_quiz_timer(&cue, &slot, remaining);
+                            let next_tick = now + TimeUs::from_millis(1000);
+                            self.schedule(next_tick, Timer::QuizTick { cue, slot, end_time });
+                        }
+                    }
+                }
             }
         }
     }
@@ -1198,6 +1218,18 @@ impl ShowRunner {
                 DocEvent::Progress { .. } | DocEvent::PageReady { .. } => {}
             }
         }
+    }
+
+    pub(crate) fn render_quiz_timer(&mut self, cue_id: &CueId, slot: &LayerSlot, remaining_secs: u32) {
+        let Some((_, cue)) = self.find_cue(cue_id) else { return; };
+        let p: crate::quiz_timer::QuizTimerParams = serde_json::from_value(cue.params.clone()).unwrap_or_default();
+        let text_c = crate::quiz_timer::parse_color(&p.text_color);
+        let bg_c = crate::quiz_timer::parse_color(&p.bg_color);
+        let img = crate::quiz_timer::render_timer_frame(remaining_secs, text_c, bg_c, p.show_bg, &p.font_style);
+        let _ = self.e.video.show(slot, sd_core::engines::LayerContent::Raster {
+            image: img,
+            key: format!("quiz_timer#{remaining_secs}"),
+        }, sd_core::engines::Transition::Cut);
     }
 
     fn voice_finished(&mut self, v: VoiceId) {

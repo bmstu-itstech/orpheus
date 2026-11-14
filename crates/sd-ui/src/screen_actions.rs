@@ -180,6 +180,17 @@ pub fn screen_op(doc: &Document, op: &str, a: &Value) -> Result<Vec<CommandPaylo
             s.layers.remove(i);
             vec![update(s)]
         }
+        "layer.duplicate" => {
+            let mut s = screen(doc, a)?.clone();
+            let i = layer_index(&s, a)?;
+            let src = &s.layers[i];
+            let mut clone = src.clone();
+            clone.id = sd_model::ids::LayerId::new();
+            let taken: Vec<&str> = s.layers.iter().map(|l| l.name.as_str()).collect();
+            clone.name = unique_name(&format!("{} (Copy)", src.name), &taken);
+            s.layers.insert(i + 1, clone);
+            vec![update(s)]
+        }
         "layer.set" => {
             let mut s = screen(doc, a)?.clone();
             let i = layer_index(&s, a)?;

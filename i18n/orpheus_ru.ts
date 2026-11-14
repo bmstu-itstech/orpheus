@@ -1077,6 +1077,50 @@
 <context>
     <name>PlayerView</name>
     <message>
+        <source>New playlist name:</source>
+        <translation>Новое имя плейлиста:</translation>
+    </message>
+    <message>
+        <source>Rename playlist…</source>
+        <translation>Переименовать плейлист…</translation>
+    </message>
+    <message>
+        <source>Duplicate playlist</source>
+        <translation>Дублировать плейлист</translation>
+    </message>
+    <message>
+        <source>Clear playlist</source>
+        <translation>Очистить плейлист</translation>
+    </message>
+    <message>
+        <source>Delete playlist</source>
+        <translation>Удалить плейлист</translation>
+    </message>
+    <message>
+        <source>Move up</source>
+        <translation>Переместить вверх</translation>
+    </message>
+    <message>
+        <source>Move down</source>
+        <translation>Переместить вниз</translation>
+    </message>
+    <message>
+        <source>Move to top</source>
+        <translation>В самое начало</translation>
+    </message>
+    <message>
+        <source>Move to bottom</source>
+        <translation>В самый конец</translation>
+    </message>
+    <message>
+        <source>Close playlist</source>
+        <translation>Закрыть плейлист</translation>
+    </message>
+    <message>
+        <source>New playlist</source>
+        <translation>Новый плейлист</translation>
+    </message>
+    <message>
         <source>Play</source>
         <translation>Играть</translation>
     </message>
@@ -1467,6 +1511,22 @@
     <message>
         <source>Move up</source>
         <translation>Выше</translation>
+    </message>
+    <message>
+        <source>Move to top</source>
+        <translation>На передний план</translation>
+    </message>
+    <message>
+        <source>Move to bottom</source>
+        <translation>На задний план</translation>
+    </message>
+    <message>
+        <source>Duplicate layer</source>
+        <translation>Дублировать слой</translation>
+    </message>
+    <message>
+        <source>Remove layer</source>
+        <translation>Удалить слой</translation>
     </message>
     <message>
         <source>Multiply</source>

@@ -64,6 +64,7 @@ pub struct PlayerController {
     mode_override: HashMap<PlaylistId, PlaylistMode>,
     stop_after_current: bool,
     active_playlist: Option<PlaylistId>,
+    standby: Option<(PlaylistId, PlaylistItemId)>,
 }
 
 impl PlayerController {
@@ -83,6 +84,7 @@ impl PlayerController {
                 .active_playlist
                 .clone()
                 .or_else(|| player.playlists.first().map(|p| p.id.clone())),
+            standby: None,
         }
     }
 
@@ -91,6 +93,9 @@ impl PlayerController {
     }
     pub fn current_item(&self) -> Option<&PlaylistItemId> {
         self.current.as_ref().map(|t| &t.item)
+    }
+    pub fn standby_item(&self) -> Option<&PlaylistItemId> {
+        self.standby.as_ref().map(|(_, i)| i)
     }
     pub fn current_voice(&self) -> Option<VoiceId> {
         self.current.as_ref().map(|t| t.voice)
@@ -164,11 +169,18 @@ impl PlayerController {
     }
 
     fn emit_track(&self, ctx: &mut PlayerCtx<'_>) {
+        let (pl, item) = if let Some(t) = &self.current {
+            (Some(t.playlist.clone()), Some(t.item.clone()))
+        } else if let Some((p, i)) = &self.standby {
+            (Some(p.clone()), Some(i.clone()))
+        } else {
+            (None, None)
+        };
         ctx.events
             .push(Event::RuntimeChanged(RuntimeEvent::PlayerTrack {
                 player: self.id.clone(),
-                playlist: self.current.as_ref().map(|t| t.playlist.clone()),
-                item: self.current.as_ref().map(|t| t.item.clone()),
+                playlist: pl,
+                item,
                 playing: self.state == PlayState::Playing,
             }));
     }
@@ -379,10 +391,16 @@ impl PlayerController {
                     .ok_or_else(|| CommandError::not_found("playlist item", i.as_str()))?;
                 Some((pl.id.clone(), i.clone()))
             }
-            None => match self.choose_next(ctx.doc, None) {
-                Choice::Play(p, i) => Some((p, i)),
-                Choice::End(_) => None,
-            },
+            None => {
+                if let Some((pl, it)) = self.standby.take() {
+                    Some((pl, it))
+                } else {
+                    match self.choose_next(ctx.doc, None) {
+                        Choice::Play(p, i) => Some((p, i)),
+                        Choice::End(_) => None,
+                    }
+                }
+            }
         };
         let Some((pl, it)) = target else {
             return Err(CommandError::invalid("the playlist is empty"));
@@ -426,6 +444,7 @@ impl PlayerController {
             ),
         };
         self.retire_all(ctx, stop_ramp);
+        self.standby = None;
         if let Some(prev) = &self.current {
             self.history
                 .push((prev.playlist.clone(), prev.item.clone()));
@@ -770,14 +789,6 @@ impl PlayerController {
             self.emit_track(ctx);
             return Vec::new();
         }
-        if self.wants_stop_after(ctx.doc, &cur) {
-            self.stop_after_current = false;
-            self.current = None;
-            self.state = PlayState::Stopped;
-            self.emit_track(ctx);
-            return Vec::new();
-        }
-        // Successor not scheduled (unknown duration): pick it now.
         let mut out = Vec::new();
         let next = match self.choose_next(ctx.doc, Some(&cur)) {
             Choice::Play(p, i) => Some((p, i)),
@@ -787,6 +798,14 @@ impl PlayerController {
                 t
             }
         };
+        if self.wants_stop_after(ctx.doc, &cur) {
+            self.current = None;
+            self.state = PlayState::Stopped;
+            self.standby = next;
+            self.emit_track(ctx);
+            return Vec::new();
+        }
+        // Successor not scheduled (unknown duration): pick it now.
         self.current = None;
         match next {
             Some((p, i)) => match self.start_track(ctx, &p, &i, None, None) {

@@ -195,6 +195,7 @@ impl ShowRunner {
             kinds::TRANSPORT => self.exec_transport(cue).map(|()| true),
             kinds::GROUP => self.exec_group(cue),
             kinds::BOARD_COLUMN => self.exec_board_column(cue),
+            kinds::QUIZ_TIMER => self.exec_quiz_timer(cue),
             kinds::WAIT => {
                 let d = cue
                     .timing
@@ -865,6 +866,30 @@ impl ShowRunner {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    pub(crate) fn exec_quiz_timer(&mut self, cue: &Cue) -> Result<bool, CommandError> {
+        let p: crate::quiz_timer::QuizTimerParams = parse(&cue.params).map_err(CommandError::invalid)?;
+        let slot = self.resolve_slot(p.screen.as_deref(), &p.layer)?;
+        match p.action.as_str() {
+            "stop" | "clear" => {
+                self.e.video.clear(&slot, sd_core::engines::Transition::Cut);
+                Ok(true)
+            }
+            _ => {
+                let dur = TimeUs::from_secs(p.duration_sec as i64);
+                let end_time = self.now() + dur;
+                self.take_slot(&slot, &cue.id);
+                self.render_quiz_timer(&cue.id, &slot, p.duration_sec);
+                let next_tick = self.now() + TimeUs::from_millis(1000);
+                self.schedule(next_tick, crate::runner::Timer::QuizTick {
+                    cue: cue.id.clone(),
+                    slot,
+                    end_time,
+                });
+                Ok(false)
             }
         }
     }

@@ -214,6 +214,80 @@ pub fn create_demo(root: &Path, name: &str) -> Result<bool> {
     }
     v["sequences"][0]["children"] = Value::Array(cues);
 
+    let board_cols = vec![
+        json!({
+            "id": "b-col1",
+            "number": "1",
+            "name": "Интро",
+            "kind": "board_column",
+            "enabled": true,
+            "continue_mode": "none",
+            "children": [
+                {
+                    "id": "b-cell-1-1",
+                    "number": "1.1",
+                    "name": "Фоновая музыка",
+                    "kind": "audio",
+                    "params": { "asset": "music1", "bus": "Music" },
+                    "enabled": true,
+                    "continue_mode": "none",
+                    "children": []
+                }
+            ]
+        }),
+        json!({
+            "id": "b-col2",
+            "number": "2",
+            "name": "Сцена 1",
+            "kind": "board_column",
+            "enabled": true,
+            "continue_mode": "none",
+            "children": if has_video {
+                vec![json!({
+                    "id": "b-cell-2-1",
+                    "number": "2.1",
+                    "name": "Тестовое видео",
+                    "kind": "media",
+                    "params": { "asset": "video", "screen": "Main", "layer": "1", "loop": "forever" },
+                    "enabled": true,
+                    "continue_mode": "none",
+                    "children": []
+                })]
+            } else {
+                vec![]
+            }
+        }),
+        json!({
+            "id": "b-col3",
+            "number": "3",
+            "name": "Сцена 2",
+            "kind": "board_column",
+            "enabled": true,
+            "continue_mode": "none",
+            "children": [
+                {
+                    "id": "b-cell-3-1",
+                    "number": "3.1",
+                    "name": "Джингл",
+                    "kind": "audio",
+                    "params": { "asset": "jingle", "bus": "SFX" },
+                    "enabled": true,
+                    "continue_mode": "none",
+                    "children": []
+                }
+            ]
+        })
+    ];
+    let board_seq = json!({
+        "id": "seq-board",
+        "kind": "board",
+        "name": "Сетка сцен (Board)",
+        "children": board_cols,
+    });
+    if let Some(arr) = v["sequences"].as_array_mut() {
+        arr.push(board_seq);
+    }
+
     let doc = value_to_document(v, root)?;
     let mut files = FileMap::default();
     save_project(root, &doc, &mut files, &SaveOptions::default())?;

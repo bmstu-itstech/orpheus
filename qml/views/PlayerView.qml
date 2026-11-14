@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic as C
 import QtQuick.Layouts
 import org.orpheus.ui
+import "../menu"
 
 // AIMP-like player (§11.3–11.4, §17.3): now playing + seek bar, transport, playlist mode
 // (AUD-20), stop after current (AUD-21), playlist tabs, item table (AUD-12), live filter
@@ -56,11 +57,11 @@ Rectangle {
         }
     }
 
-    C.Menu {
+    AppMenu {
         id: tabMenu
         property string playlistId: ""
         property string playlistName: ""
-        C.MenuItem {
+        AppMenuItem {
             text: qsTr("Rename playlist…")
             enabled: pv.editable
             onTriggered: {
@@ -70,12 +71,12 @@ Rectangle {
                 renameField.forceActiveFocus()
             }
         }
-        C.MenuItem {
+        AppMenuItem {
             text: qsTr("Duplicate playlist")
             enabled: pv.editable
             onTriggered: Backend.duplicatePlaylist(pv.pid, tabMenu.playlistId)
         }
-        C.MenuItem {
+        AppMenuItem {
             text: qsTr("Clear playlist")
             enabled: pv.editable
             onTriggered: {
@@ -86,44 +87,44 @@ Rectangle {
                 }
             }
         }
-        C.MenuSeparator { }
-        C.MenuItem {
+        AppMenuSeparator { }
+        AppMenuItem {
             text: qsTr("Delete playlist")
             enabled: pv.editable && playlists.model.length > 1
             onTriggered: Backend.removePlaylist(pv.pid, tabMenu.playlistId)
         }
     }
 
-    C.Menu {
+    AppMenu {
         id: itemMenu
         property string uid: ""
         property int itemIndex: 0
-        C.MenuItem { text: qsTr("Play"); onTriggered: pv.send({ kind: "player.play", target: pv.pid, playlist: null, item: itemMenu.uid }) }
-        C.MenuItem { text: qsTr("Play next"); onTriggered: pv.send({ kind: "player.queue.add", target: pv.pid, item: itemMenu.uid, next: true }) }
-        C.MenuItem { text: qsTr("Add to queue"); onTriggered: pv.send({ kind: "player.queue.add", target: pv.pid, item: itemMenu.uid, next: false }) }
-        C.MenuSeparator { }
-        C.MenuItem {
+        AppMenuItem { text: qsTr("Play"); onTriggered: pv.send({ kind: "player.play", target: pv.pid, playlist: null, item: itemMenu.uid }) }
+        AppMenuItem { text: qsTr("Play next"); onTriggered: pv.send({ kind: "player.queue.add", target: pv.pid, item: itemMenu.uid, next: true }) }
+        AppMenuItem { text: qsTr("Add to queue"); onTriggered: pv.send({ kind: "player.queue.add", target: pv.pid, item: itemMenu.uid, next: false }) }
+        AppMenuSeparator { }
+        AppMenuItem {
             text: qsTr("Move up")
             enabled: pv.editable && itemMenu.itemIndex > 0
             onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, itemMenu.itemIndex - 1)
         }
-        C.MenuItem {
+        AppMenuItem {
             text: qsTr("Move down")
             enabled: pv.editable && itemMenu.itemIndex < itemList.count - 1
             onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, itemMenu.itemIndex + 2)
         }
-        C.MenuItem {
+        AppMenuItem {
             text: qsTr("Move to top")
             enabled: pv.editable && itemMenu.itemIndex > 0
             onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, 0)
         }
-        C.MenuItem {
+        AppMenuItem {
             text: qsTr("Move to bottom")
             enabled: pv.editable && itemMenu.itemIndex < itemList.count - 1
             onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, itemList.count)
         }
-        C.MenuSeparator { }
-        C.MenuItem {
+        AppMenuSeparator { }
+        AppMenuItem {
             text: qsTr("Remove from playlist")
             enabled: pv.editable
             onTriggered: pv.send({ kind: "playlist.items.remove", player: pv.pid, playlist: pv.player.playlist, ids: [itemMenu.uid] })
