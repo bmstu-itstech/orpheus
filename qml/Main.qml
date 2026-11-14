@@ -281,6 +281,7 @@ C.ApplicationWindow {
     ShortcutsDialog { id: shortcuts }
     AboutDialog { id: about }
     RecoveryDialog { id: recovery }
+    EqualizerDialog { id: eqDialog }
     NotificationCenter { id: notifications }
     ProjectSwitch { id: projectSwitch; dirty: !!win.st.dirty }
     CommandPalette {
@@ -288,6 +289,10 @@ C.ApplicationWindow {
         commands: win.paletteCommands()
         onTriggered: (id) => win.runCommand(id)
         onClosed: keyRoot.forceActiveFocus()
+    }
+
+    function openEqualizer(busId, busName) {
+        eqDialog.openBus(busId, busName)
     }
 
     // ── command palette / File menu (§17.3) ──
@@ -307,6 +312,7 @@ C.ApplicationWindow {
             { id: "open", title: qsTr("Open project…") },
             { id: "demo", title: qsTr("Open demo project") },
             { id: "preshow", title: qsTr("Pre-show check…") },
+            { id: "equalizer", title: qsTr("Graphic Equalizer (10 bands)") },
             { id: "presenter", title: qsTr("Presenter View window") },
             { id: "monitors", title: qsTr("Show monitor numbers") },
             { id: "notifications", title: qsTr("Notifications…") },
@@ -352,6 +358,7 @@ C.ApplicationWindow {
         case "open": projectSwitch.openProject(); break
         case "demo": projectSwitch.openDemo(); break
         case "preshow": preshow.open(); break
+        case "equalizer": win.openEqualizer("Master", qsTr("Master")); break
         case "presenter": presenterWin.visible = true; break
         case "monitors": win.identifyMonitors(); break
         case "notifications": notifications.open(); break

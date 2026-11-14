@@ -33,12 +33,95 @@ Rectangle {
         onTriggered: pv.status = JSON.parse(Backend.playerStatus(pv.pid))
     }
 
+    C.Dialog {
+        id: renameDialog
+        title: qsTr("Rename Playlist")
+        property string playlistId: ""
+        anchors.centerIn: parent
+        modal: true
+        standardButtons: C.Dialog.Ok | C.Dialog.Cancel
+        contentItem: ColumnLayout {
+            spacing: Theme.sp.sm
+            Label { text: qsTr("New playlist name:") }
+            Field {
+                id: renameField
+                Layout.preferredWidth: 260
+                onAccepted: renameDialog.accept()
+            }
+        }
+        onAccepted: {
+            if (renameField.text.trim() !== "") {
+                Backend.renamePlaylist(pv.pid, playlistId, renameField.text.trim())
+            }
+        }
+    }
+
+    C.Menu {
+        id: tabMenu
+        property string playlistId: ""
+        property string playlistName: ""
+        C.MenuItem {
+            text: qsTr("Rename playlist…")
+            enabled: pv.editable
+            onTriggered: {
+                renameDialog.playlistId = tabMenu.playlistId
+                renameField.text = tabMenu.playlistName
+                renameDialog.open()
+                renameField.forceActiveFocus()
+            }
+        }
+        C.MenuItem {
+            text: qsTr("Duplicate playlist")
+            enabled: pv.editable
+            onTriggered: Backend.duplicatePlaylist(pv.pid, tabMenu.playlistId)
+        }
+        C.MenuItem {
+            text: qsTr("Clear playlist")
+            enabled: pv.editable
+            onTriggered: {
+                const ids = []
+                for (let i = 0; i < items.model.length; ++i) ids.push(items.model[i].id)
+                if (ids.length > 0) {
+                    pv.send({ kind: "playlist.items.remove", player: pv.pid, playlist: tabMenu.playlistId, ids: ids })
+                }
+            }
+        }
+        C.MenuSeparator { }
+        C.MenuItem {
+            text: qsTr("Delete playlist")
+            enabled: pv.editable && playlists.model.length > 1
+            onTriggered: Backend.removePlaylist(pv.pid, tabMenu.playlistId)
+        }
+    }
+
     C.Menu {
         id: itemMenu
         property string uid: ""
+        property int itemIndex: 0
         C.MenuItem { text: qsTr("Play"); onTriggered: pv.send({ kind: "player.play", target: pv.pid, playlist: null, item: itemMenu.uid }) }
         C.MenuItem { text: qsTr("Play next"); onTriggered: pv.send({ kind: "player.queue.add", target: pv.pid, item: itemMenu.uid, next: true }) }
         C.MenuItem { text: qsTr("Add to queue"); onTriggered: pv.send({ kind: "player.queue.add", target: pv.pid, item: itemMenu.uid, next: false }) }
+        C.MenuSeparator { }
+        C.MenuItem {
+            text: qsTr("Move up")
+            enabled: pv.editable && itemMenu.itemIndex > 0
+            onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, itemMenu.itemIndex - 1)
+        }
+        C.MenuItem {
+            text: qsTr("Move down")
+            enabled: pv.editable && itemMenu.itemIndex < itemList.count - 1
+            onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, itemMenu.itemIndex + 2)
+        }
+        C.MenuItem {
+            text: qsTr("Move to top")
+            enabled: pv.editable && itemMenu.itemIndex > 0
+            onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, 0)
+        }
+        C.MenuItem {
+            text: qsTr("Move to bottom")
+            enabled: pv.editable && itemMenu.itemIndex < itemList.count - 1
+            onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, itemList.count)
+        }
         C.MenuSeparator { }
         C.MenuItem {
             text: qsTr("Remove from playlist")
@@ -111,6 +194,13 @@ Rectangle {
                         checked: !!pv.status.stop_after_current
                         onToggled: (v) => pv.send({ kind: "player.stop_after_current", target: pv.pid, enabled: v })
                     }
+                    Btn {
+                        implicitHeight: 32
+                        text: "EQ"
+                        fontSize: Theme.f.sm
+                        tip: qsTr("Equalizer (10 bands)")
+                        onClicked: win.openEqualizer("Music", qsTr("Music"))
+                    }
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -147,20 +237,75 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: Theme.sp.sm
             Layout.rightMargin: Theme.sp.md
-            spacing: Theme.sp.sm
+            spacing: Theme.sp.xs
+
             Repeater {
                 model: playlists.model
-                delegate: Btn {
+                delegate: RowLayout {
+                    id: tabDelegate
                     required property string uid
                     required property string name
                     required property int count
                     required property bool current
-                    kind: "ghost"
-                    checked: current
-                    text: name + "  " + count
-                    onClicked: Backend.setView("playlist", uid)
+                    spacing: 0
+                    Rectangle {
+                        height: 28
+                        radius: Theme.r.sm
+                        color: tabDelegate.current ? Theme.c.accentDim : (tma.containsMouse ? Theme.c.hover : "transparent")
+                        border.color: tabDelegate.current ? Theme.c.borderStrong : "transparent"
+                        implicitWidth: tabLabel.implicitWidth + (playlists.model.length > 1 && (tabDelegate.current || tma.containsMouse) ? 36 : 22)
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 6
+                            spacing: 4
+                            Label {
+                                id: tabLabel
+                                text: tabDelegate.name + " (" + tabDelegate.count + ")"
+                                font.pixelSize: Theme.f.sm
+                                font.weight: tabDelegate.current ? Font.DemiBold : Font.Normal
+                                color: tabDelegate.current ? Theme.c.text : Theme.c.textDim
+                            }
+                            Btn {
+                                implicitWidth: 16; implicitHeight: 16
+                                visible: playlists.model.length > 1 && (tabDelegate.current || tma.containsMouse)
+                                text: "×"
+                                fontSize: Theme.f.xs
+                                kind: "ghost"
+                                tip: qsTr("Close playlist")
+                                onClicked: Backend.removePlaylist(pv.pid, tabDelegate.uid)
+                            }
+                        }
+
+                        MouseArea {
+                            id: tma
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: (e) => {
+                                if (e.button === Qt.RightButton) {
+                                    tabMenu.playlistId = tabDelegate.uid
+                                    tabMenu.playlistName = tabDelegate.name
+                                    tabMenu.popup()
+                                } else {
+                                    Backend.setView("playlist", tabDelegate.uid)
+                                }
+                            }
+                        }
+                    }
                 }
             }
+
+            Btn {
+                implicitWidth: 26; implicitHeight: 26
+                text: "+"
+                fontSize: Theme.f.md
+                kind: "ghost"
+                tip: qsTr("New playlist")
+                onClicked: Backend.createPlaylist(pv.pid, qsTr("Playlist %1").arg(playlists.model.length + 1))
+            }
+
             Item { Layout.fillWidth: true }
             SearchField {
                 Layout.preferredWidth: 220
@@ -206,7 +351,7 @@ Rectangle {
                     model: items.model
                     boundsBehavior: Flickable.StopAtBounds
                     C.ScrollBar.vertical: C.ScrollBar { }
-                    delegate: Rectangle {
+                    delegate: ColumnLayout {
                         id: it
                         required property int index
                         required property string uid
@@ -219,34 +364,128 @@ Rectangle {
                         required property bool playing
                         required property int queuePos
                         required property int num
+                        required property string folder
+                        required property bool showFolderHeader
+                        required property int folderTrackCount
+                        required property string folderDuration
+
                         width: ListView.view.width
-                        height: Theme.s.row
-                        color: current ? Theme.c.standby : (ima.containsMouse ? Theme.c.hover : (index % 2 ? Theme.c.panelAlt : "transparent"))
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: Theme.sp.md
-                            anchors.rightMargin: Theme.sp.md
-                            spacing: Theme.sp.sm
-                            Label { Layout.preferredWidth: 34; text: it.playing ? "▶" : String(it.num); color: it.playing ? Theme.c.running : Theme.c.textDim; font.family: Theme.f.mono; font.pixelSize: Theme.f.sm }
-                            Label { Layout.fillWidth: true; text: it.title; font.weight: it.current ? Font.DemiBold : Font.Normal }
-                            Label { Layout.preferredWidth: 160; text: it.artist; dim: true }
-                            Label { Layout.preferredWidth: 64; text: it.duration; font.family: Theme.f.mono; font.pixelSize: Theme.f.sm; horizontalAlignment: Text.AlignRight }
-                            Label { Layout.preferredWidth: 52; text: it.gain; dim: true; font.family: Theme.f.mono; font.pixelSize: Theme.f.sm; horizontalAlignment: Text.AlignRight }
-                            Label {
-                                Layout.preferredWidth: 70
-                                text: it.status === "ok" ? "✓ OK" : "⚠ " + qsTr("Missing")
-                                color: it.status === "ok" ? Theme.c.ok : Theme.c.error
-                                font.pixelSize: Theme.f.sm
+                        spacing: 0
+
+                        // AIMP-style folder divider ribbon
+                        Rectangle {
+                            visible: !!it.showFolderHeader
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 30
+                            color: Theme.c.bg
+                            border.color: Theme.c.border
+                            border.width: 1
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.sp.md
+                                anchors.rightMargin: Theme.sp.md
+                                spacing: Theme.sp.sm
+
+                                Label {
+                                    text: "📁 " + it.folder
+                                    font.weight: Font.DemiBold
+                                    font.pixelSize: Theme.f.sm
+                                    color: Theme.c.accent
+                                }
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: 1
+                                    color: Theme.c.borderStrong
+                                    opacity: 0.5
+                                }
+                                Label {
+                                    text: it.folderTrackCount + " " + qsTr("tracks") + " · " + it.folderDuration
+                                    font.pixelSize: Theme.f.xs
+                                    font.family: Theme.f.mono
+                                    dim: true
+                                }
                             }
-                            Label { Layout.preferredWidth: 30; text: it.queuePos > 0 ? String(it.queuePos) : ""; color: Theme.c.accent; font.weight: Font.DemiBold }
                         }
-                        MouseArea {
-                            id: ima
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onClicked: (e) => { if (e.button === Qt.RightButton) { itemMenu.uid = it.uid; itemMenu.popup() } }
-                            onDoubleClicked: pv.send({ kind: "player.play", target: pv.pid, playlist: null, item: it.uid })
+
+                        // Track row
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Theme.s.row
+                            color: it.current ? Theme.c.standby : (ima.containsMouse ? Theme.c.hover : (it.index % 2 ? Theme.c.panelAlt : "transparent"))
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.sp.md
+                                anchors.rightMargin: Theme.sp.md
+                                spacing: Theme.sp.sm
+
+                                // Hover reorder buttons or track number
+                                Item {
+                                    Layout.preferredWidth: 34
+                                    Layout.preferredHeight: 20
+
+                                    Row {
+                                        anchors.centerIn: parent
+                                        spacing: 2
+                                        visible: ima.containsMouse && pv.editable
+                                        Btn {
+                                            implicitWidth: 16; implicitHeight: 18
+                                            text: "▲"
+                                            fontSize: Theme.f.xs - 2
+                                            kind: "ghost"
+                                            enabled: it.index > 0
+                                            tip: qsTr("Move up")
+                                            onClicked: Backend.movePlaylistItem(pv.pid, pv.player.playlist, it.uid, it.index - 1)
+                                        }
+                                        Btn {
+                                            implicitWidth: 16; implicitHeight: 18
+                                            text: "▼"
+                                            fontSize: Theme.f.xs - 2
+                                            kind: "ghost"
+                                            enabled: it.index < itemList.count - 1
+                                            tip: qsTr("Move down")
+                                            onClicked: Backend.movePlaylistItem(pv.pid, pv.player.playlist, it.uid, it.index + 2)
+                                        }
+                                    }
+
+                                    Label {
+                                        anchors.centerIn: parent
+                                        visible: !ima.containsMouse || !pv.editable
+                                        text: it.playing ? "▶" : String(it.num)
+                                        color: it.playing ? Theme.c.running : Theme.c.textDim
+                                        font.family: Theme.f.mono
+                                        font.pixelSize: Theme.f.sm
+                                    }
+                                }
+
+                                Label { Layout.fillWidth: true; text: it.title; font.weight: it.current ? Font.DemiBold : Font.Normal }
+                                Label { Layout.preferredWidth: 160; text: it.artist; dim: true }
+                                Label { Layout.preferredWidth: 64; text: it.duration; font.family: Theme.f.mono; font.pixelSize: Theme.f.sm; horizontalAlignment: Text.AlignRight }
+                                Label { Layout.preferredWidth: 52; text: it.gain; dim: true; font.family: Theme.f.mono; font.pixelSize: Theme.f.sm; horizontalAlignment: Text.AlignRight }
+                                Label {
+                                    Layout.preferredWidth: 70
+                                    text: it.status === "ok" ? "✓ OK" : "⚠ " + qsTr("Missing")
+                                    color: it.status === "ok" ? Theme.c.ok : Theme.c.error
+                                    font.pixelSize: Theme.f.sm
+                                }
+                                Label { Layout.preferredWidth: 30; text: it.queuePos > 0 ? String(it.queuePos) : ""; color: Theme.c.accent; font.weight: Font.DemiBold }
+                            }
+
+                            MouseArea {
+                                id: ima
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                onClicked: (e) => {
+                                    if (e.button === Qt.RightButton) {
+                                        itemMenu.uid = it.uid
+                                        itemMenu.itemIndex = it.index
+                                        itemMenu.popup()
+                                    }
+                                }
+                                onDoubleClicked: pv.send({ kind: "player.play", target: pv.pid, playlist: null, item: it.uid })
+                            }
                         }
                     }
                     Label {
@@ -313,11 +552,12 @@ Rectangle {
     DropArea {
         anchors.fill: parent
         anchors.topMargin: 150
-        keys: ["asset", "text/uri-list"]
+        keys: ["asset", "folder", "text/uri-list"]
         onDropped: (d) => {
             const pl = pv.player ? pv.player.playlist : ""
             if (d.hasUrls) Backend.importUrls(JSON.stringify(d.urls.map(u => u.toString())), "playlist:" + pv.pid + ":" + pl)
             else if (d.keys.indexOf("asset") >= 0) Backend.addAssetsToPlaylist(JSON.stringify([d.source.payload]), pv.pid, pl)
+            else if (d.keys.indexOf("folder") >= 0) Backend.importUrls(JSON.stringify(["file://" + d.source.payload]), "playlist:" + pv.pid + ":" + pl)
             d.accept()
         }
     }

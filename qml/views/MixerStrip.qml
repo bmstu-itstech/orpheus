@@ -13,6 +13,8 @@ Rectangle {
     required property bool mute
     required property bool solo
     required property bool master
+    required property var eq
+    required property bool eqActive
     property var meter: null
     property real userPos: -1
     property bool userMute: mute
@@ -91,7 +93,7 @@ Rectangle {
         }
         RowLayout {
             Layout.fillWidth: true
-            spacing: 4
+            spacing: 2
             Btn {
                 Layout.fillWidth: true
                 implicitHeight: 22
@@ -110,6 +112,15 @@ Rectangle {
                 tint: strip.userSolo ? Theme.c.warning : Theme.c.raised
                 tip: qsTr("Solo")
                 onClicked: { strip.userSolo = !strip.userSolo; Backend.setBusFlag(strip.uid, "solo", strip.userSolo) }
+            }
+            Btn {
+                Layout.fillWidth: true
+                implicitHeight: 22
+                text: "EQ"
+                fontSize: Theme.f.xs
+                tint: strip.eqActive ? Theme.c.accent : Theme.c.raised
+                tip: qsTr("Equalizer")
+                onClicked: win.openEqualizer(strip.uid, strip.name)
             }
         }
     }

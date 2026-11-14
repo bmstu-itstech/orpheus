@@ -17,20 +17,31 @@ Rectangle {
     RowLayout {
         anchors.fill: parent
         spacing: 0
-        Item {
-            Layout.preferredWidth: 30
+        ColumnLayout {
+            Layout.preferredWidth: 34
             Layout.fillHeight: true
+            spacing: Theme.sp.xs
+            Btn {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: Theme.sp.xs
+                implicitWidth: 28
+                implicitHeight: 22
+                text: "EQ"
+                fontSize: Theme.f.xs
+                tip: qsTr("Open Equalizer")
+                onClicked: win.openEqualizer("Master", qsTr("Master"))
+            }
+            Item { Layout.fillHeight: true }
             Label {
-                anchors.centerIn: parent
-                width: parent.height
+                Layout.alignment: Qt.AlignHCenter
                 rotation: -90
                 text: qsTr("MIXER")
                 font.pixelSize: Theme.f.xs
                 font.weight: Font.DemiBold
                 font.letterSpacing: 1
-                horizontalAlignment: Text.AlignHCenter
                 dim: true
             }
+            Item { Layout.fillHeight: true }
         }
         ListView {
             Layout.fillWidth: true

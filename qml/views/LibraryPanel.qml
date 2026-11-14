@@ -346,13 +346,18 @@ Rectangle {
                     onPressed: (e) => { started = false; dragId = ""; px = e.x; py = e.y }
                     onClicked: if (node.modelData.dir && !node.modelData.loop) lib.toggle(node.modelData.path)
                     onPositionChanged: (e) => {
-                        if (!pressed || !lib.ghost || !node.isFile) return
+                        if (!pressed || !lib.ghost) return
                         if (!started && Math.abs(e.x - px) + Math.abs(e.y - py) > 6) {
                             if (!lib.editable) return
-                            dragId = lib.assetFor(node.modelData.path)
-                            if (dragId === "") return
-                            started = true
-                            lib.ghost.start(node, e.x, e.y, "asset", dragId, node.modelData.name)
+                            if (node.isFile) {
+                                dragId = lib.assetFor(node.modelData.path)
+                                if (dragId === "") return
+                                started = true
+                                lib.ghost.start(node, e.x, e.y, "asset", dragId, node.modelData.name)
+                            } else if (node.modelData.dir && !node.modelData.loop) {
+                                started = true
+                                lib.ghost.start(node, e.x, e.y, "folder", node.modelData.path, node.modelData.name)
+                            }
                         }
                         if (started) {
                             const p = node.mapToItem(lib.ghost.parent, e.x, e.y)

@@ -3,8 +3,8 @@
 use serde_json::{Value, json};
 
 use sd_model::cue::{ContinueMode, Cue, kinds};
-use sd_model::entities::{Asset, PlaylistItem, PluginRef};
-use sd_model::ids::{AssetId, CueId, PlayerId, PlaylistId, SequenceId};
+use sd_model::entities::{Asset, Playlist, PlaylistItem, PluginRef};
+use sd_model::ids::{AssetId, CueId, PlayerId, PlaylistId, PlaylistItemId, SequenceId};
 use sd_model::{CommandPayload, Document, Sequence, TimeUs};
 
 use crate::rows;
@@ -280,6 +280,106 @@ pub fn playlist_add(
     })
 }
 
+/// Create a new playlist for player.
+pub fn playlist_create(doc: &Document, player: &str, name: &str) -> Result<CommandPayload, String> {
+    let p = doc
+        .player_by_id(&PlayerId::from_raw(player))
+        .or_else(|| doc.players.iter().find(|p| p.name == player))
+        .or_else(|| doc.players.first())
+        .ok_or("no player")?;
+    let mut playlist_name = name.trim().to_owned();
+    if playlist_name.is_empty() {
+        let count = p.playlists.len() + 1;
+        playlist_name = format!("Playlist {count}");
+    }
+    let pl = Playlist::new(&playlist_name);
+    Ok(CommandPayload::PlaylistAdd {
+        player: p.id.clone(),
+        playlist: pl,
+        index: None,
+    })
+}
+
+/// Rename an existing playlist.
+pub fn playlist_rename(
+    doc: &Document,
+    player: &str,
+    playlist: &str,
+    name: &str,
+) -> Result<CommandPayload, String> {
+    let p = doc
+        .player_by_id(&PlayerId::from_raw(player))
+        .or_else(|| doc.players.iter().find(|p| p.name == player))
+        .or_else(|| doc.players.first())
+        .ok_or("no player")?;
+    let pl = p
+        .playlists
+        .iter()
+        .find(|x| x.id.as_str() == playlist || x.name == playlist)
+        .ok_or("playlist not found")?;
+    let mut updated = pl.clone();
+    let trimmed = name.trim();
+    if !trimmed.is_empty() {
+        updated.name = trimmed.to_owned();
+    }
+    Ok(CommandPayload::PlaylistUpdate {
+        player: p.id.clone(),
+        playlist: updated,
+    })
+}
+
+/// Remove a playlist from player.
+pub fn playlist_remove(
+    doc: &Document,
+    player: &str,
+    playlist: &str,
+) -> Result<CommandPayload, String> {
+    let p = doc
+        .player_by_id(&PlayerId::from_raw(player))
+        .or_else(|| doc.players.iter().find(|p| p.name == player))
+        .or_else(|| doc.players.first())
+        .ok_or("no player")?;
+    let pl = p
+        .playlists
+        .iter()
+        .find(|x| x.id.as_str() == playlist || x.name == playlist)
+        .ok_or("playlist not found")?;
+    Ok(CommandPayload::PlaylistRemove {
+        player: p.id.clone(),
+        id: pl.id.clone(),
+    })
+}
+
+/// Move a playlist item to a new index within the playlist.
+pub fn playlist_item_move(
+    doc: &Document,
+    player: &str,
+    playlist: &str,
+    item_id: &str,
+    new_index: usize,
+) -> Result<CommandPayload, String> {
+    let p = doc
+        .player_by_id(&PlayerId::from_raw(player))
+        .or_else(|| doc.players.iter().find(|p| p.name == player))
+        .or_else(|| doc.players.first())
+        .ok_or("no player")?;
+    let pl = p
+        .playlists
+        .iter()
+        .find(|x| x.id.as_str() == playlist || x.name == playlist)
+        .ok_or("playlist not found")?;
+    let item_uuid = PlaylistItemId::from_raw(item_id);
+    if !pl.items.iter().any(|i| i.id == item_uuid) {
+        return Err("item not found in playlist".to_owned());
+    }
+    Ok(CommandPayload::PlaylistItemsMove {
+        player: p.id.clone(),
+        ids: vec![item_uuid],
+        to_playlist: pl.id.clone(),
+        index: Some(new_index),
+    })
+}
+
 /// Enable/disable a plugin for this project (PLG-30).
 pub fn plugin_set(doc: &Document, id: &str, enabled: bool) -> CommandPayload {
     let plugin = doc
@@ -304,12 +404,13 @@ pub fn plugin_set(doc: &Document, id: &str, enabled: bool) -> CommandPayload {
 }
 
 /// What a mixer gesture changes on a bus (AUD-52, persisted in the project).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum BusChange {
     /// Fader position `0..=1` (fader law in [`crate::fader`]).
     Fader(f64),
     Mute(bool),
     Solo(bool),
+    Eq(Vec<f32>),
 }
 
 /// Mixer gesture → `bus.update` (an Edit command: one undo step, marks the project dirty).
@@ -333,6 +434,7 @@ pub fn bus_update(
         }
         BusChange::Mute(on) => b.mute = on,
         BusChange::Solo(on) => b.solo = on,
+        BusChange::Eq(eq) => b.eq = eq,
     }
     Ok((b != before).then_some(CommandPayload::BusUpdate { bus: b }))
 }
@@ -519,6 +621,15 @@ mod tests {
             panic!()
         };
         assert!(bus.solo);
+        // EQ change
+        let eq = vec![1.0, 2.0, 3.0, 0.0, 0.0, -1.0, -2.0, 0.0, 1.0, 2.0];
+        let Some(CommandPayload::BusUpdate { bus }) =
+            bus_update(&d, "Music", BusChange::Eq(eq.clone())).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(bus.eq, eq);
+
         // No change → no command (no empty undo steps).
         assert_eq!(
             bus_update(&d, "Music", BusChange::Mute(false)).unwrap(),
@@ -529,6 +640,47 @@ mod tests {
             None
         );
         assert!(bus_update(&d, "nope", BusChange::Mute(true)).is_err());
+    }
+
+    #[test]
+    fn playlist_actions_test() {
+        let mut d = doc();
+        let p = Arc::make_mut(&mut d.players[0]);
+        let pl_id = p.playlists[0].id.as_str().to_owned();
+        let item1 = PlaylistItem::new(AssetId::from_raw("track1"));
+        let item2 = PlaylistItem::new(AssetId::from_raw("track2"));
+        let it1_id = item1.id.as_str().to_owned();
+        p.playlists[0].items.push(item1);
+        p.playlists[0].items.push(item2);
+
+        // Create
+        let cmd = playlist_create(&d, "Main", "Ambient").unwrap();
+        let CommandPayload::PlaylistAdd { playlist, .. } = cmd else {
+            panic!()
+        };
+        assert_eq!(playlist.name, "Ambient");
+
+        // Rename
+        let cmd = playlist_rename(&d, "Main", &pl_id, "Heavy Metal").unwrap();
+        let CommandPayload::PlaylistUpdate { playlist, .. } = cmd else {
+            panic!()
+        };
+        assert_eq!(playlist.name, "Heavy Metal");
+
+        // Move item
+        let cmd = playlist_item_move(&d, "Main", &pl_id, &it1_id, 1).unwrap();
+        let CommandPayload::PlaylistItemsMove { ids, index, .. } = cmd else {
+            panic!()
+        };
+        assert_eq!(ids[0].as_str(), it1_id);
+        assert_eq!(index, Some(1));
+
+        // Remove
+        let cmd = playlist_remove(&d, "Main", &pl_id).unwrap();
+        let CommandPayload::PlaylistRemove { id, .. } = cmd else {
+            panic!()
+        };
+        assert_eq!(id.as_str(), pl_id);
     }
 
     #[test]

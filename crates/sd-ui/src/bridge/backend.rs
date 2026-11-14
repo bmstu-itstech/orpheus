@@ -76,6 +76,25 @@ pub mod qobject {
         #[qinvokable]
         fn duplicate_playlist(self: &Backend, player_id: &QString, playlist_id: &QString);
         #[qinvokable]
+        fn create_playlist(self: &Backend, player_id: &QString, name: &QString);
+        #[qinvokable]
+        fn rename_playlist(
+            self: &Backend,
+            player_id: &QString,
+            playlist_id: &QString,
+            name: &QString,
+        );
+        #[qinvokable]
+        fn remove_playlist(self: &Backend, player_id: &QString, playlist_id: &QString);
+        #[qinvokable]
+        fn move_playlist_item(
+            self: &Backend,
+            player_id: &QString,
+            playlist_id: &QString,
+            item_id: &QString,
+            new_index: i32,
+        );
+        #[qinvokable]
         fn launch_board_column(self: &Backend, col_index: i32);
         #[qinvokable]
         fn set_bus_gain(self: &Backend, bus: &QString, pos: f64);
@@ -83,6 +102,8 @@ pub mod qobject {
         fn commit_bus_gain(self: &Backend, bus: &QString, pos: f64);
         #[qinvokable]
         fn set_bus_flag(self: &Backend, bus: &QString, flag: &QString, on: bool);
+        #[qinvokable]
+        fn set_bus_eq(self: &Backend, bus: &QString, eq_json: &QString);
         #[qinvokable]
         fn fader_label(self: &Backend, pos: f64) -> QString;
         #[qinvokable]
@@ -602,6 +623,45 @@ impl qobject::Backend {
         }
     }
 
+    pub fn create_playlist(&self, player_id: &QString, name: &QString) {
+        let (player, name) = (s(player_id), s(name));
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            Ok(vec![actions::playlist_create(doc, &player, &name)?])
+        })));
+    }
+
+    pub fn rename_playlist(&self, player_id: &QString, playlist_id: &QString, name: &QString) {
+        let (player, playlist, name) = (s(player_id), s(playlist_id), s(name));
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            Ok(vec![actions::playlist_rename(
+                doc, &player, &playlist, &name,
+            )?])
+        })));
+    }
+
+    pub fn remove_playlist(&self, player_id: &QString, playlist_id: &QString) {
+        let (player, playlist) = (s(player_id), s(playlist_id));
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            Ok(vec![actions::playlist_remove(doc, &player, &playlist)?])
+        })));
+    }
+
+    pub fn move_playlist_item(
+        &self,
+        player_id: &QString,
+        playlist_id: &QString,
+        item_id: &QString,
+        new_index: i32,
+    ) {
+        let (player, playlist, item) = (s(player_id), s(playlist_id), s(item_id));
+        let idx = if new_index < 0 { 0 } else { new_index as usize };
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            Ok(vec![actions::playlist_item_move(
+                doc, &player, &playlist, &item, idx,
+            )?])
+        })));
+    }
+
     pub fn launch_board_column(&self, col_index: i32) {
         if col_index >= 0 {
             self.job(CmdJob::Send(Box::new(CommandPayload::BoardColumnLaunch {
@@ -657,6 +717,23 @@ impl qobject::Backend {
             Ok(actions::bus_update(doc, &target, change)?
                 .into_iter()
                 .collect())
+        })));
+    }
+
+    pub fn set_bus_eq(&self, bus: &QString, eq_json: &QString) {
+        let bus = s(bus);
+        let raw = s(eq_json);
+        let gains: Vec<f32> = match serde_json::from_str(&raw) {
+            Ok(v) => v,
+            Err(_) => return,
+        };
+        let clamped: Vec<f32> = gains.into_iter().map(|g| g.clamp(-12.0, 12.0)).collect();
+        self.job(CmdJob::Persist(Box::new(move |doc: &Document| {
+            Ok(
+                actions::bus_update(doc, &bus, actions::BusChange::Eq(clamped))?
+                    .into_iter()
+                    .collect(),
+            )
         })));
     }
 

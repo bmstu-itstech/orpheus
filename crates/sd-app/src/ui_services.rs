@@ -163,10 +163,40 @@ fn plugin_state(s: &sd_plugin_host::PluginState) -> (&'static str, String) {
     }
 }
 
+fn collect_files_recursive(p: &std::path::Path, out: &mut Vec<PathBuf>) {
+    if p.is_dir() {
+        if let Ok(entries) = std::fs::read_dir(p) {
+            let mut sub_entries: Vec<PathBuf> =
+                entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+            sub_entries.sort();
+            for sub in sub_entries {
+                let name = sub.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+                if name.starts_with('.') {
+                    continue;
+                }
+                if sub.is_dir() {
+                    collect_files_recursive(&sub, out);
+                } else {
+                    let ext = sub.extension().and_then(|e| e.to_str()).unwrap_or_default();
+                    if AssetKind::from_extension(ext) != AssetKind::Other {
+                        out.push(sub);
+                    }
+                }
+            }
+        }
+    } else {
+        out.push(p.to_path_buf());
+    }
+}
+
 impl UiServices for AppServices {
     fn import_files(&self, paths: &[PathBuf]) -> Vec<Result<Asset, String>> {
         let roots = MediaRoots::new(Self::load_settings().media_roots);
-        paths
+        let mut expanded = Vec::new();
+        for p in paths {
+            collect_files_recursive(p, &mut expanded);
+        }
+        expanded
             .iter()
             .map(|p| {
                 let kind = AssetKind::from_extension(

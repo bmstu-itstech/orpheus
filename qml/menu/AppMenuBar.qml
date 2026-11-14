@@ -258,6 +258,7 @@ Rectangle {
         onAboutToHide: bar.menuClosed(4)
         AppMenuItem { text: qsTr("Command palette…"); shortcut: "Ctrl+K"; onTriggered: bar.run("palette") }
         AppMenuSeparator { }
+        AppMenuItem { text: qsTr("Equalizer…"); onTriggered: bar.run("equalizer") }
         AppMenuItem { text: qsTr("Plugins…"); enabled: bar.editable; onTriggered: bar.run("plugins") }
         AppMenuItem { text: qsTr("Settings…"); enabled: bar.editable; onTriggered: bar.run("settings") }
         AppMenuSeparator { }

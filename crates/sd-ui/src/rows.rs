@@ -293,6 +293,20 @@ pub fn playlist_rows(doc: &Document, view: &ViewParams) -> Vec<Value> {
         .collect()
 }
 
+/// Extract folder name from a relative media path (e.g. "Music/Rock/Queen/song.mp3" -> "Rock/Queen").
+pub fn folder_from_path(path_rel: &str) -> String {
+    let p = path_rel.replace('\\', "/");
+    let p = p.strip_prefix("{MEDIA}/").unwrap_or(&p);
+    let p = p.strip_prefix("media/").unwrap_or(p);
+    if let Some((dir, _file)) = p.rsplit_once('/') {
+        let dir = dir.trim_matches('/');
+        if !dir.is_empty() {
+            return dir.to_owned();
+        }
+    }
+    String::new()
+}
+
 /// AUD-12 rows of the current playlist, AUD-13 live filter, queue numbers (AUD-14).
 pub fn playlist_item_rows(doc: &Document, rt: &RuntimeView, view: &ViewParams) -> Vec<Value> {
     let Some(player) = current_player(doc, view) else {
@@ -308,45 +322,113 @@ pub fn playlist_item_rows(doc: &Document, rt: &RuntimeView, view: &ViewParams) -
         .get(&player.id)
         .cloned()
         .unwrap_or_else(|| player.queue.clone());
-    pl.items
-        .iter()
-        .enumerate()
-        .filter_map(|(i, it)| {
-            let asset = doc.asset(&it.asset);
-            let title = asset
-                .map(|a| {
-                    a.probe
-                        .title
-                        .clone()
-                        .unwrap_or_else(|| a.display_name().to_owned())
-                })
-                .unwrap_or_else(|| "?".to_owned());
-            let artist = asset.and_then(|a| a.probe.artist.clone()).unwrap_or_default();
-            if !f.is_empty()
-                && !title.to_lowercase().contains(&f)
-                && !artist.to_lowercase().contains(&f)
-            {
-                return None;
+
+    struct ItemData<'a> {
+        it: &'a sd_model::entities::PlaylistItem,
+        asset_present: bool,
+        num: usize,
+        title: String,
+        artist: String,
+        duration: Option<TimeUs>,
+        gain_db: f32,
+        current: bool,
+        playing: bool,
+        queue_pos: Option<usize>,
+        folder: String,
+    }
+
+    let mut filtered = Vec::new();
+    for (i, it) in pl.items.iter().enumerate() {
+        let asset = doc.asset(&it.asset);
+        let title = asset
+            .map(|a| {
+                a.probe
+                    .title
+                    .clone()
+                    .unwrap_or_else(|| a.display_name().to_owned())
+            })
+            .unwrap_or_else(|| "?".to_owned());
+        let artist = asset
+            .and_then(|a| a.probe.artist.clone())
+            .unwrap_or_default();
+        if !f.is_empty()
+            && !title.to_lowercase().contains(&f)
+            && !artist.to_lowercase().contains(&f)
+        {
+            continue;
+        }
+        let dur = asset.and_then(|a| a.probe.duration_us).map(|d| {
+            let end = it.end_us.unwrap_or(d);
+            end.saturating_sub(it.start_us)
+        });
+        let current = track.is_some_and(|t| t.item.as_ref() == Some(&it.id));
+        let qpos = queue.iter().position(|q| q == &it.id).map(|p| p + 1);
+        let folder = asset
+            .map(|a| folder_from_path(&a.media_ref.path_rel))
+            .unwrap_or_default();
+
+        filtered.push(ItemData {
+            it,
+            asset_present: asset.is_some(),
+            num: i + 1,
+            title,
+            artist,
+            duration: dur,
+            gain_db: it.gain_db,
+            current,
+            playing: current && track.is_some_and(|t| t.playing),
+            queue_pos: qpos,
+            folder,
+        });
+    }
+
+    let n = filtered.len();
+    let mut group_header = vec![false; n];
+    let mut group_count = vec![0usize; n];
+    let mut group_duration = vec![TimeUs::ZERO; n];
+
+    let mut idx = 0;
+    while idx < n {
+        let folder = &filtered[idx].folder;
+        if folder.is_empty() {
+            idx += 1;
+            continue;
+        }
+        let start = idx;
+        let mut total_dur = TimeUs::ZERO;
+        while idx < n && &filtered[idx].folder == folder {
+            if let Some(d) = filtered[idx].duration {
+                total_dur = total_dur.saturating_add(d);
             }
-            let dur = asset.and_then(|a| a.probe.duration_us).map(|d| {
-                let end = it.end_us.unwrap_or(d);
-                end.saturating_sub(it.start_us)
-            });
-            let current = track.is_some_and(|t| t.item.as_ref() == Some(&it.id));
-            let qpos = queue.iter().position(|q| q == &it.id).map(|p| p + 1);
-            Some(json!({
-                "id": it.id.as_str(),
-                "num": i + 1,
-                "title": title,
-                "artist": artist,
-                "duration": fmt_dur(dur),
-                "gain": if it.gain_db == 0.0 { String::new() } else { format!("{:+.1}", it.gain_db) },
-                "status": if asset.is_some() { "ok" } else { "missing" },
-                "current": current,
-                "playing": current && track.is_some_and(|t| t.playing),
-                "queuePos": qpos.unwrap_or(0),
-                "stopAfter": it.stop_after,
-            }))
+            idx += 1;
+        }
+        group_header[start] = true;
+        group_count[start] = idx - start;
+        group_duration[start] = total_dur;
+    }
+
+    filtered
+        .into_iter()
+        .enumerate()
+        .map(|(k, item)| {
+            let is_header = group_header[k];
+            json!({
+                "id": item.it.id.as_str(),
+                "num": item.num,
+                "title": item.title,
+                "artist": item.artist,
+                "duration": fmt_dur(item.duration),
+                "gain": if item.gain_db == 0.0 { String::new() } else { format!("{:+.1}", item.gain_db) },
+                "status": if item.asset_present { "ok" } else { "missing" },
+                "current": item.current,
+                "playing": item.playing,
+                "queuePos": item.queue_pos.unwrap_or(0),
+                "stopAfter": item.it.stop_after,
+                "folder": item.folder,
+                "showFolderHeader": is_header,
+                "folderTrackCount": group_count[k],
+                "folderDuration": if is_header { fmt_dur(Some(group_duration[k])) } else { String::new() },
+            })
         })
         .collect()
 }
@@ -390,6 +472,7 @@ pub fn bus_rows(doc: &Document) -> Vec<Value> {
     v.into_iter()
         .map(|b| {
             let db = f64::from(b.gain_db);
+            let eq_active = !b.eq.is_empty() && b.eq.iter().any(|&g| g.abs() > 0.01);
             json!({
                 "id": b.id.as_str(),
                 "name": b.name,
@@ -399,6 +482,8 @@ pub fn bus_rows(doc: &Document) -> Vec<Value> {
                 "mute": b.mute,
                 "solo": b.solo,
                 "master": b.parent.is_none(),
+                "eq": b.eq,
+                "eqActive": eq_active,
             })
         })
         .collect()
@@ -786,6 +871,70 @@ mod tests {
         view.playlist_filter = "INT".into();
         assert_eq!(playlist_item_rows(&d, &rt, &view).len(), 1);
         assert_eq!(playlist_rows(&d, &view)[0]["current"], true);
+    }
+
+    #[test]
+    fn folder_from_path_and_playlist_grouping() {
+        assert_eq!(folder_from_path("media/Rock/Queen/01.mp3"), "Rock/Queen");
+        assert_eq!(folder_from_path("{MEDIA}/Abbey Road/02.wav"), "Abbey Road");
+        assert_eq!(folder_from_path("media/loose.mp3"), "");
+        assert_eq!(folder_from_path("single.flac"), "");
+
+        let mut d = doc();
+        let a2 = Asset {
+            id: sd_model::ids::AssetId::from_raw("a2"),
+            kind: AssetKind::Audio,
+            name: None,
+            media_ref: MediaRef {
+                path_rel: "media/Queen/02.mp3".into(),
+                ..Default::default()
+            },
+            probe: Probe {
+                duration_us: Some(TimeUs::from_secs(120)),
+                title: Some("Song 2".into()),
+                ..Default::default()
+            },
+            tags: vec![],
+            extra: Default::default(),
+        };
+        let a3 = Asset {
+            id: sd_model::ids::AssetId::from_raw("a3"),
+            kind: AssetKind::Audio,
+            name: None,
+            media_ref: MediaRef {
+                path_rel: "media/Queen/03.mp3".into(),
+                ..Default::default()
+            },
+            probe: Probe {
+                duration_us: Some(TimeUs::from_secs(180)),
+                title: Some("Song 3".into()),
+                ..Default::default()
+            },
+            tags: vec![],
+            extra: Default::default(),
+        };
+        Arc::make_mut(&mut d.library).assets.push(a2);
+        Arc::make_mut(&mut d.library).assets.push(a3);
+
+        let player = Arc::make_mut(&mut d.players[0]);
+        player.playlists[0].items.clear();
+        player.playlists[0]
+            .items
+            .push(PlaylistItem::new(sd_model::ids::AssetId::from_raw("a2")));
+        player.playlists[0]
+            .items
+            .push(PlaylistItem::new(sd_model::ids::AssetId::from_raw("a3")));
+
+        let rt = RuntimeView::default();
+        let view = ViewParams::default();
+        let rows = playlist_item_rows(&d, &rt, &view);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["folder"], "Queen");
+        assert_eq!(rows[0]["showFolderHeader"], true);
+        assert_eq!(rows[0]["folderTrackCount"], 2);
+        assert_eq!(rows[0]["folderDuration"], "5:00.0");
+        assert_eq!(rows[1]["folder"], "Queen");
+        assert_eq!(rows[1]["showFolderHeader"], false);
     }
 
     #[test]
