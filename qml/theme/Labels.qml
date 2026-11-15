@@ -18,6 +18,8 @@ QtObject {
         case "memo": return qsTr("Memo")
         case "script": return qsTr("Script")
         case "timeline": return qsTr("Timeline")
+        case "quiz.timer":
+        case "quiz_timer": return qsTr("Quiz Timer")
         default: return k
         }
     }

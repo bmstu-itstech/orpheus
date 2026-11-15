@@ -200,7 +200,7 @@ impl ShowRunner {
             kinds::TRANSPORT => self.exec_transport(cue).map(|()| true),
             kinds::GROUP => self.exec_group(cue),
             kinds::BOARD_COLUMN => self.exec_board_column(cue),
-            kinds::QUIZ_TIMER => self.exec_quiz_timer(cue),
+            kinds::QUIZ_TIMER | "quiz_timer" => self.exec_quiz_timer(cue),
             kinds::WAIT => {
                 let d = cue
                     .timing
@@ -834,14 +834,21 @@ impl ShowRunner {
     }
 
     fn cue_target_layer(&self, cue: &Cue) -> Option<sd_model::entities::Layer> {
-        if cue.kind == kinds::MEDIA {
-            let p: MediaParams = parse(&cue.params).ok()?;
-            let slot = self.resolve_slot(p.screen.as_deref(), &p.layer).ok()?;
-            let screen = self.doc.screens.iter().find(|s| s.id == slot.screen)?;
-            screen.layers.get(slot.layer).cloned()
+        let layer_ref = if let Some(l) = cue.params.get("layer") {
+            if let Some(n) = l.as_u64() {
+                LayerRef::Number(n as usize)
+            } else if let Some(s) = l.as_str() {
+                LayerRef::Name(s.to_string())
+            } else {
+                return None;
+            }
         } else {
-            None
-        }
+            return None;
+        };
+        let screen_name = cue.params.get("screen").and_then(|v| v.as_str());
+        let slot = self.resolve_slot(screen_name, &layer_ref).ok()?;
+        let screen = self.doc.screens.iter().find(|s| s.id == slot.screen)?;
+        screen.layers.get(slot.layer).cloned()
     }
 
     fn apply_column_transition_to_cell(&self, col_cue: &Cue, cell: &mut Cue) {

@@ -110,6 +110,24 @@ pub mod qobject {
             asset_id: &QString,
         );
         #[qinvokable]
+        fn add_timer_to_board(
+            self: &Backend,
+            col_index: i32,
+            layer_num: &QString,
+            duration_sec: i32,
+        );
+        #[qinvokable]
+        fn clear_board_cell(self: &Backend, col_index: i32, layer_num: &QString);
+        #[qinvokable]
+        fn start_quick_timer(
+            self: &Backend,
+            screen: &QString,
+            layer: &QString,
+            duration_sec: i32,
+        );
+        #[qinvokable]
+        fn clear_layer(self: &Backend, screen: &QString, layer: &QString);
+        #[qinvokable]
         fn set_bus_gain(self: &Backend, bus: &QString, pos: f64);
         #[qinvokable]
         fn commit_bus_gain(self: &Backend, bus: &QString, pos: f64);
@@ -722,6 +740,13 @@ impl qobject::Backend {
                         .with_params(serde_json::json!({ "asset": a.id.as_str(), "layer": 1, "bus": "Music" })),
                 );
             }
+            if let Some(s) = doc.library.assets.iter().find(|a| matches!(a.kind, sd_model::entities::AssetKind::Pdf | sd_model::entities::AssetKind::Pptx)) {
+                col1.children.push(
+                    sd_model::cue::Cue::new(sd_model::cue::kinds::DOCUMENT, s.display_name())
+                        .with_number("1.2")
+                        .with_params(serde_json::json!({ "asset": s.id.as_str(), "layer": 2, "screen": "Main", "action": "open" })),
+                );
+            }
             if let Some(v) = doc.library.assets.iter().find(|a| a.kind == sd_model::entities::AssetKind::Video) {
                 col2.children.push(
                     sd_model::cue::Cue::new(sd_model::cue::kinds::MEDIA, v.display_name())
@@ -729,11 +754,25 @@ impl qobject::Backend {
                         .with_params(serde_json::json!({ "asset": v.id.as_str(), "layer": 1, "screen": "Main", "loop": "forever" })),
                 );
             }
+            col2.children.push(
+                sd_model::cue::Cue::new(sd_model::cue::kinds::QUIZ_TIMER, "Таймер 30с")
+                    .with_number("2.2")
+                    .with_params(serde_json::json!({
+                        "screen": "Main",
+                        "layer": 2,
+                        "duration_sec": 30,
+                        "text_color": "#ffcc00",
+                        "bg_color": "#181824ee",
+                        "show_bg": true,
+                        "font_style": "digital",
+                        "action": "start"
+                    })),
+            );
             if let Some(j) = doc.library.assets.iter().find(|a| a.id.as_str() == "jingle" || a.kind == sd_model::entities::AssetKind::Audio) {
                 col3.children.push(
                     sd_model::cue::Cue::new(sd_model::cue::kinds::AUDIO, j.display_name())
                         .with_number("3.1")
-                        .with_params(serde_json::json!({ "asset": j.id.as_str(), "layer": 2, "bus": "SFX" })),
+                        .with_params(serde_json::json!({ "asset": j.id.as_str(), "layer": 1, "bus": "SFX" })),
                 );
             }
 
@@ -811,12 +850,146 @@ impl qobject::Backend {
             let cue = sd_model::cue::Cue::new(kind, asset.display_name())
                 .with_number(&format!("{}.{}", col.number, layer_num))
                 .with_params(params);
-            Ok(vec![CommandPayload::CueInsert {
+            let mut cmds = Vec::new();
+            if let Some(existing) = col.children.iter().find(|c| {
+                c.params.get("layer").is_some_and(|l| {
+                    l.as_str() == Some(&layer_num.to_string())
+                        || l.as_u64() == Some(layer_num as u64)
+                        || (l.as_str().is_some() && l.as_str().unwrap().parse::<usize>().ok() == Some(layer_num))
+                })
+            }) {
+                cmds.push(CommandPayload::CueRemove {
+                    sequence: board.id.clone(),
+                    id: existing.id.clone(),
+                });
+            }
+            cmds.push(CommandPayload::CueInsert {
                 sequence: board.id.clone(),
                 parent: Some(col.id.clone()),
                 index: Some(col.children.len()),
                 cue,
-            }])
+            });
+            Ok(cmds)
+        })));
+    }
+
+    pub fn add_timer_to_board(&self, col_index: i32, layer_num: &QString, duration_sec: i32) {
+        let layer_num_str = s(layer_num);
+        let col_idx = if col_index < 0 { 0 } else { col_index as usize };
+        let dur = if duration_sec <= 0 { 30 } else { duration_sec as u32 };
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            let board = doc
+                .sequences
+                .iter()
+                .find(|s| s.kind == sd_model::cue::SequenceKind::Board)
+                .ok_or_else(|| "no board sequence found".to_owned())?;
+            let col = board.children.get(col_idx)
+                .ok_or_else(|| format!("column index {col_idx} not found"))?;
+            let layer_num = layer_num_str.parse::<usize>().unwrap_or(2);
+            let screen_name = doc.screens.first().map(|s| s.name.clone()).unwrap_or_else(|| "Main".into());
+            let cue_name = format!("Таймер {dur}с");
+            let cue = sd_model::cue::Cue::new(sd_model::cue::kinds::QUIZ_TIMER, &cue_name)
+                .with_number(&format!("{}.{}", col.number, layer_num))
+                .with_params(serde_json::json!({
+                    "screen": screen_name,
+                    "layer": layer_num,
+                    "duration_sec": dur,
+                    "text_color": "#ffcc00",
+                    "bg_color": "#181824ee",
+                    "show_bg": true,
+                    "font_style": "digital",
+                    "action": "start"
+                }));
+            let mut cmds = Vec::new();
+            if let Some(existing) = col.children.iter().find(|c| {
+                c.params.get("layer").is_some_and(|l| {
+                    l.as_str() == Some(&layer_num.to_string())
+                        || l.as_u64() == Some(layer_num as u64)
+                        || (l.as_str().is_some() && l.as_str().unwrap().parse::<usize>().ok() == Some(layer_num))
+                })
+            }) {
+                cmds.push(CommandPayload::CueRemove {
+                    sequence: board.id.clone(),
+                    id: existing.id.clone(),
+                });
+            }
+            cmds.push(CommandPayload::CueInsert {
+                sequence: board.id.clone(),
+                parent: Some(col.id.clone()),
+                index: Some(col.children.len()),
+                cue,
+            });
+            Ok(cmds)
+        })));
+    }
+
+    pub fn clear_board_cell(&self, col_index: i32, layer_num: &QString) {
+        let layer_num_str = s(layer_num);
+        let col_idx = if col_index < 0 { 0 } else { col_index as usize };
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            let board = doc
+                .sequences
+                .iter()
+                .find(|s| s.kind == sd_model::cue::SequenceKind::Board)
+                .ok_or_else(|| "no board sequence found".to_owned())?;
+            let col = board.children.get(col_idx)
+                .ok_or_else(|| format!("column index {col_idx} not found"))?;
+            let layer_num = layer_num_str.parse::<usize>().unwrap_or(1);
+            let mut cmds = Vec::new();
+            if let Some(existing) = col.children.iter().find(|c| {
+                c.params.get("layer").is_some_and(|l| {
+                    l.as_str() == Some(&layer_num.to_string())
+                        || l.as_u64() == Some(layer_num as u64)
+                        || (l.as_str().is_some() && l.as_str().unwrap().parse::<usize>().ok() == Some(layer_num))
+                })
+            }) {
+                cmds.push(CommandPayload::CueRemove {
+                    sequence: board.id.clone(),
+                    id: existing.id.clone(),
+                });
+            }
+            Ok(cmds)
+        })));
+    }
+
+    pub fn start_quick_timer(&self, screen: &QString, layer: &QString, duration_sec: i32) {
+        let (screen, layer) = (s(screen), s(layer));
+        let dur = if duration_sec <= 0 { 30 } else { duration_sec as u32 };
+        let cue_name = format!("Таймер {dur}с");
+        let mut cue = sd_model::cue::Cue::new(sd_model::cue::kinds::QUIZ_TIMER, &cue_name);
+        cue.params = serde_json::json!({
+            "screen": screen,
+            "layer": layer,
+            "duration_sec": dur,
+            "text_color": "#ffcc00",
+            "bg_color": "#181824ee",
+            "show_bg": true,
+            "font_style": "digital",
+            "action": "start"
+        });
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            let list = doc.cue_lists().next().map(|s| s.id.clone());
+            if let Some(list_id) = list {
+                Ok(vec![CommandPayload::CueInsert {
+                    sequence: list_id,
+                    parent: None,
+                    index: None,
+                    cue: cue.clone(),
+                }, CommandPayload::CueStart {
+                    cue: sd_model::command::CueRef::Id { id: cue.id.clone() },
+                }])
+            } else {
+                Ok(vec![])
+            }
+        })));
+    }
+
+    pub fn clear_layer(&self, screen: &QString, layer: &QString) {
+        let (screen, layer) = (s(screen), s(layer));
+        self.job(CmdJob::Send(Box::new(CommandPayload::LayerClear {
+            screen,
+            layer,
+            fade_us: None,
         })));
     }
 

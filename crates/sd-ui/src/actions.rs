@@ -213,11 +213,26 @@ pub fn new_cue(
 ) -> Result<CommandPayload, String> {
     let seq = insert_list(doc, list, before)?;
     let (parent, index) = insert_position(seq, before)?;
+    let mut cue = Cue::new(kind, name).with_number(&next_number_in(seq));
+    if kind == "quiz_timer" || kind == sd_model::cue::kinds::QUIZ_TIMER {
+        cue.kind = sd_model::cue::kinds::QUIZ_TIMER.to_owned();
+        cue.name = if name.is_empty() || name == "quiz_timer" { "Таймер квиза".to_owned() } else { name.to_owned() };
+        cue.params = serde_json::json!({
+            "screen": "Main",
+            "layer": "2",
+            "duration_sec": 30,
+            "text_color": "#ffcc00",
+            "bg_color": "#181824ee",
+            "show_bg": true,
+            "font_style": "digital",
+            "action": "start"
+        });
+    }
     Ok(CommandPayload::CueInsert {
         sequence: seq.id.clone(),
         parent,
         index,
-        cue: Cue::new(kind, name).with_number(&next_number_in(seq)),
+        cue,
     })
 }
 

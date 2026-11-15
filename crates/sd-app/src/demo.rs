@@ -214,6 +214,62 @@ pub fn create_demo(root: &Path, name: &str) -> Result<bool> {
     }
     v["sequences"][0]["children"] = Value::Array(cues);
 
+    let mut col1_children = vec![json!({
+        "id": "b-cell-1-1",
+        "number": "1.1",
+        "name": "Фоновая музыка",
+        "kind": "audio",
+        "params": { "asset": "music1", "bus": "Music", "layer": "1" },
+        "enabled": true,
+        "continue_mode": "none",
+        "children": []
+    })];
+    if has_slides {
+        col1_children.push(json!({
+            "id": "b-cell-1-2",
+            "number": "1.2",
+            "name": "Слайды интро",
+            "kind": "document",
+            "params": { "asset": "slides", "screen": "Main", "layer": "2", "action": "open" },
+            "enabled": true,
+            "continue_mode": "none",
+            "children": []
+        }));
+    }
+
+    let mut col2_children = Vec::new();
+    if has_video {
+        col2_children.push(json!({
+            "id": "b-cell-2-1",
+            "number": "2.1",
+            "name": "Тестовое видео",
+            "kind": "media",
+            "params": { "asset": "video", "screen": "Main", "layer": "1", "loop": "forever" },
+            "enabled": true,
+            "continue_mode": "none",
+            "children": []
+        }));
+    }
+    col2_children.push(json!({
+        "id": "b-cell-2-2",
+        "number": "2.2",
+        "name": "Таймер квиза 30с",
+        "kind": "quiz.timer",
+        "params": {
+            "screen": "Main",
+            "layer": "2",
+            "duration_sec": 30,
+            "text_color": "#ffcc00",
+            "bg_color": "#181824ee",
+            "show_bg": true,
+            "font_style": "digital",
+            "action": "start"
+        },
+        "enabled": true,
+        "continue_mode": "none",
+        "children": []
+    }));
+
     let board_cols = vec![
         json!({
             "id": "b-col1",
@@ -222,18 +278,7 @@ pub fn create_demo(root: &Path, name: &str) -> Result<bool> {
             "kind": "board_column",
             "enabled": true,
             "continue_mode": "none",
-            "children": [
-                {
-                    "id": "b-cell-1-1",
-                    "number": "1.1",
-                    "name": "Фоновая музыка",
-                    "kind": "audio",
-                    "params": { "asset": "music1", "bus": "Music" },
-                    "enabled": true,
-                    "continue_mode": "none",
-                    "children": []
-                }
-            ]
+            "children": col1_children,
         }),
         json!({
             "id": "b-col2",
@@ -242,20 +287,7 @@ pub fn create_demo(root: &Path, name: &str) -> Result<bool> {
             "kind": "board_column",
             "enabled": true,
             "continue_mode": "none",
-            "children": if has_video {
-                vec![json!({
-                    "id": "b-cell-2-1",
-                    "number": "2.1",
-                    "name": "Тестовое видео",
-                    "kind": "media",
-                    "params": { "asset": "video", "screen": "Main", "layer": "1", "loop": "forever" },
-                    "enabled": true,
-                    "continue_mode": "none",
-                    "children": []
-                })]
-            } else {
-                vec![]
-            }
+            "children": col2_children,
         }),
         json!({
             "id": "b-col3",
@@ -270,7 +302,7 @@ pub fn create_demo(root: &Path, name: &str) -> Result<bool> {
                     "number": "3.1",
                     "name": "Джингл",
                     "kind": "audio",
-                    "params": { "asset": "jingle", "bus": "SFX" },
+                    "params": { "asset": "jingle", "bus": "SFX", "layer": "1" },
                     "enabled": true,
                     "continue_mode": "none",
                     "children": []

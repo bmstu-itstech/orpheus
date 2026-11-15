@@ -40,6 +40,43 @@ Rectangle {
         Backend.addBoardColumn(qsTr("Column %1").arg(nextNum))
     }
 
+    AppMenu {
+        id: cellMenu
+        property int colIndex: 0
+        property int rowIndex: 0
+        property string layerNum: "1"
+        property string cellId: ""
+        property bool hasCell: false
+        property bool isRunning: false
+
+        AppMenuItem {
+            text: cellMenu.isRunning ? qsTr("Stop") : qsTr("Start")
+            visible: cellMenu.hasCell
+            onTriggered: {
+                if (cellMenu.isRunning) {
+                    view.send({ kind: "cue.stop", cue: { id: cellMenu.cellId }, hard: false })
+                } else {
+                    view.send({ kind: "cue.start", cue: { id: cellMenu.cellId } })
+                }
+            }
+        }
+        AppMenuSeparator { visible: cellMenu.hasCell }
+        AppMenuItem {
+            text: qsTr("⏱ Add Quiz Timer (30s)")
+            onTriggered: Backend.addTimerToBoard(cellMenu.colIndex, cellMenu.layerNum, 30)
+        }
+        AppMenuItem {
+            text: qsTr("⏱ Add Quiz Timer (60s)")
+            onTriggered: Backend.addTimerToBoard(cellMenu.colIndex, cellMenu.layerNum, 60)
+        }
+        AppMenuSeparator { }
+        AppMenuItem {
+            text: qsTr("Clear cell")
+            enabled: cellMenu.hasCell
+            onTriggered: Backend.clearBoardCell(cellMenu.colIndex, cellMenu.layerNum)
+        }
+    }
+
     // Top action bar
     Rectangle {
         id: topBar
@@ -402,23 +439,58 @@ Rectangle {
                                     id: cellMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: {
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    onClicked: (mouse) => {
+                                        const lNum = rowDefs && rowDefs[rowIndex] ? String((rowDefs[rowIndex].layer_index || 0) + 1) : "1"
+                                        if (mouse.button === Qt.RightButton) {
+                                            cellMenu.colIndex = colIndex
+                                            cellMenu.rowIndex = rowIndex
+                                            cellMenu.layerNum = lNum
+                                            cellMenu.cellId = cellBox.cellData ? cellBox.cellData.id : ""
+                                            cellMenu.hasCell = !!cellBox.cellData
+                                            cellMenu.isRunning = cellBox.cellData && cellBox.cellData.cueState === "running"
+                                            cellMenu.popup()
+                                            return
+                                        }
                                         if (cellBox.cellData) {
-                                            view.send({ kind: "cue.start", cue: { id: cellBox.cellData.id } })
+                                            if (cellBox.cellData.cueState === "running") {
+                                                view.send({ kind: "cue.stop", cue: { id: cellBox.cellData.id }, hard: false })
+                                            } else {
+                                                view.send({ kind: "cue.start", cue: { id: cellBox.cellData.id } })
+                                            }
+                                        } else {
+                                            cellMenu.colIndex = colIndex
+                                            cellMenu.rowIndex = rowIndex
+                                            cellMenu.layerNum = lNum
+                                            cellMenu.cellId = ""
+                                            cellMenu.hasCell = false
+                                            cellMenu.isRunning = false
+                                            cellMenu.popup()
                                         }
                                     }
                                 }
 
                                 DropArea {
+                                    id: cellDrop
                                     anchors.fill: parent
-                                    keys: ["asset"]
+                                    keys: ["asset", "text/uri-list"]
                                     onDropped: (d) => {
-                                        if (d.keys.indexOf("asset") >= 0 && rowDefs && rowDefs[rowIndex]) {
+                                        if (rowDefs && rowDefs[rowIndex]) {
                                             const layerNum = String((rowDefs[rowIndex].layer_index || 0) + 1)
-                                            Backend.setBoardCell(colIndex, layerNum, d.source.payload)
-                                            d.accept()
+                                            if (d.keys.indexOf("asset") >= 0 && d.source && d.source.payload) {
+                                                Backend.setBoardCell(colIndex, layerNum, d.source.payload)
+                                                d.accept()
+                                            }
                                         }
                                     }
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: Qt.rgba(0.2, 0.6, 0.9, 0.2)
+                                    border.color: Theme.c.accent
+                                    border.width: 2
+                                    visible: cellDrop.containsDrag
                                 }
 
                                 // Cell Content
@@ -437,7 +509,14 @@ Rectangle {
                                             spacing: 4
 
                                             Label {
-                                                text: cellBox.cellData ? (cellBox.cellData.kind === "media" ? "🎬" : "🎵") : ""
+                                                text: {
+                                                    if (!cellBox.cellData) return ""
+                                                    const k = cellBox.cellData.kind || ""
+                                                    if (k === "media") return "🎬"
+                                                    if (k === "document") return "📄"
+                                                    if (k.indexOf("timer") >= 0) return "⏱"
+                                                    return "🎵"
+                                                }
                                                 font.pixelSize: 11
                                             }
 

@@ -17,6 +17,10 @@ ColumnLayout {
     property DragGhost ghost
     property string selected: ""
     property var status: ({})
+    property int dragSrcViewIdx: -1
+    property int dragTargetViewIdx: -1
+    property string dragLayerId: ""
+    property bool isDraggingLayer: false
     // Anchor of the selected layer (0…1 of its content) and whether it shows something
     // (from the transform editor).
     property real anchorX: 0.5
@@ -59,6 +63,7 @@ ColumnLayout {
         delegate: Rectangle {
             id: l
             required property string uid
+            required property int row
             required property int index
             required property int number
             required property string name
@@ -68,11 +73,38 @@ ColumnLayout {
             readonly property bool sel: l.uid === lp.selected
             width: ListView.view.width
             height: 52
-            color: drop.containsDrag ? Theme.c.accentDim : (l.sel ? Theme.c.selection : (lma.containsMouse ? Theme.c.hover : "transparent"))
+            color: (lp.isDraggingLayer && l.uid === lp.dragLayerId)
+                   ? Theme.c.accentDim
+                   : (drop.containsDrag ? Theme.c.accentDim : (l.sel ? Theme.c.selection : (lma.containsMouse ? Theme.c.hover : "transparent")))
+            opacity: (lp.isDraggingLayer && l.uid === lp.dragLayerId) ? 0.35 : 1.0
+
+            transform: Translate {
+                y: {
+                    if (!lp.isDraggingLayer || l.uid === lp.dragLayerId) return 0
+                    const layerH = 52
+                    if (lp.dragSrcViewIdx < lp.dragTargetViewIdx) {
+                        if (l.row > lp.dragSrcViewIdx && l.row <= lp.dragTargetViewIdx) return -layerH
+                    } else if (lp.dragSrcViewIdx > lp.dragTargetViewIdx) {
+                        if (l.row >= lp.dragTargetViewIdx && l.row < lp.dragSrcViewIdx) return layerH
+                    }
+                    return 0
+                }
+                Behavior on y {
+                    NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                }
+            }
+
             Rectangle {   // insertion line for reorder
-                visible: drop.containsDrag && !!drop.drag.source && drop.drag.source.kindKey === "layer"
-                width: parent.width; height: 2
+                visible: (lp.isDraggingLayer && l.row === lp.dragTargetViewIdx && l.row !== lp.dragSrcViewIdx)
+                         || (drop.containsDrag && !!drop.drag.source && drop.drag.source.kindKey === "layer")
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: (lp.dragSrcViewIdx > lp.dragTargetViewIdx) ? parent.top : undefined
+                anchors.bottom: (lp.dragSrcViewIdx < lp.dragTargetViewIdx) ? parent.bottom : undefined
+                height: 3
                 color: Theme.c.accent
+                radius: 1.5
+                z: 20
             }
             MouseArea {
                 id: lma
@@ -92,18 +124,45 @@ ColumnLayout {
                     const dist = Math.hypot(mouse.x - startX, mouse.y - startY)
                     if (!dragging && dist > 5) {
                         dragging = true
+                        lp.isDraggingLayer = true
+                        lp.dragSrcViewIdx = l.row
+                        lp.dragTargetViewIdx = l.row
+                        lp.dragLayerId = l.uid
                         lp.ghost.start(lma, mouse.x, mouse.y, "layer", l.uid, l.name)
                     }
                     if (dragging) {
                         const p = mapToItem(lp.ghost.parent, mouse.x, mouse.y)
                         lp.ghost.x = p.x - 10
                         lp.ghost.y = p.y - 14
+
+                        const listPt = mapToItem(list.contentItem, mouse.x, mouse.y)
+                        let target = list.indexAt(10, listPt.y)
+                        if (target < 0) {
+                            if (listPt.y <= 0) target = 0
+                            else if (listPt.y >= list.contentHeight) target = list.count - 1
+                        }
+                        if (target >= 0 && target < list.count && target !== lp.dragTargetViewIdx) {
+                            lp.dragTargetViewIdx = target
+                        }
                     }
                 }
                 onReleased: {
-                    if (dragging && lp.ghost) {
-                        lp.ghost.finish()
+                    if (dragging) {
+                        const fromViewIdx = lp.dragSrcViewIdx
+                        const toViewIdx = lp.dragTargetViewIdx
+                        const uid = lp.dragLayerId
                         dragging = false
+                        lp.isDraggingLayer = false
+                        lp.dragSrcViewIdx = -1
+                        lp.dragTargetViewIdx = -1
+                        lp.dragLayerId = ""
+                        if (lp.ghost) lp.ghost.finish()
+                        if (fromViewIdx >= 0 && toViewIdx >= 0 && fromViewIdx !== toViewIdx && lp.screen && lp.layers) {
+                            const targetLayer = lp.layers.get(toViewIdx)
+                            if (targetLayer) {
+                                lp.edit("layer.move", { screen: lp.screen.uid, layer: uid, index: targetLayer.index })
+                            }
+                        }
                     }
                 }
                 onClicked: (mouse) => {
@@ -113,6 +172,7 @@ ColumnLayout {
                         layerMenu.layerId = l.uid
                         layerMenu.layerName = l.name
                         layerMenu.layerIndex = l.index
+                        layerMenu.layerNumber = l.number
                         layerMenu.popup()
                     }
                 }
@@ -180,17 +240,8 @@ ColumnLayout {
         property string layerId: ""
         property string layerName: ""
         property int layerIndex: 0
+        property int layerNumber: 0
 
-        AppMenuItem {
-            text: qsTr("Move up")
-            enabled: layerMenu.layerIndex < (lp.layers ? lp.layers.count - 1 : 0)
-            onTriggered: if (lp.screen) lp.edit("layer.move", { screen: lp.screen.uid, layer: layerMenu.layerId, index: layerMenu.layerIndex + 1 })
-        }
-        AppMenuItem {
-            text: qsTr("Move down")
-            enabled: layerMenu.layerIndex > 0
-            onTriggered: if (lp.screen) lp.edit("layer.move", { screen: lp.screen.uid, layer: layerMenu.layerId, index: layerMenu.layerIndex - 1 })
-        }
         AppMenuItem {
             text: qsTr("Move to top")
             enabled: layerMenu.layerIndex < (lp.layers ? lp.layers.count - 1 : 0)
@@ -200,6 +251,19 @@ ColumnLayout {
             text: qsTr("Move to bottom")
             enabled: layerMenu.layerIndex > 0
             onTriggered: if (lp.screen) lp.edit("layer.move", { screen: lp.screen.uid, layer: layerMenu.layerId, index: 0 })
+        }
+        AppMenuSeparator { }
+        AppMenuItem {
+            text: qsTr("Add Quiz Timer (30s)")
+            onTriggered: if (lp.screen) Backend.startQuickTimer(lp.screen.uid, String(layerMenu.layerNumber || layerMenu.layerIndex + 1), 30)
+        }
+        AppMenuItem {
+            text: qsTr("Add Quiz Timer (60s)")
+            onTriggered: if (lp.screen) Backend.startQuickTimer(lp.screen.uid, String(layerMenu.layerNumber || layerMenu.layerIndex + 1), 60)
+        }
+        AppMenuItem {
+            text: qsTr("Clear Layer")
+            onTriggered: if (lp.screen) Backend.clearLayer(lp.screen.uid, String(layerMenu.layerNumber || layerMenu.layerIndex + 1))
         }
         AppMenuSeparator { }
         AppMenuItem {
@@ -371,17 +435,9 @@ ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Theme.sp.xs
                 Btn {
-                    icon: "↑"; tip: qsTr("Move up")
-                    enabled: !!lp.cur && lp.layers && lp.cur.index < lp.layers.count - 1
-                    onClicked: lp.edit("layer.move", lp.layerArgs({ index: lp.cur.index + 1 }))
-                }
-                Btn {
-                    icon: "↓"; tip: qsTr("Move down")
-                    enabled: !!lp.cur && lp.cur.index > 0
-                    onClicked: lp.edit("layer.move", lp.layerArgs({ index: lp.cur.index - 1 }))
-                }
-                Btn {
                     icon: "⟲"; tip: qsTr("Reset position, scale and rotation")
+                    text: qsTr("Reset")
+                    fontSize: Theme.f.xs
                     onClicked: lp.edit("layer.resetTransform", lp.layerArgs({}))
                 }
                 Item { Layout.fillWidth: true }
@@ -389,6 +445,46 @@ ColumnLayout {
                     kind: "danger"; icon: "✕"; fontSize: Theme.f.sm
                     text: qsTr("Remove")
                     onClicked: lp.edit("layer.remove", lp.layerArgs({}))
+                }
+            }
+            Divider { Layout.fillWidth: true; Layout.topMargin: Theme.sp.xs; Layout.bottomMargin: Theme.sp.xs }
+            Label { text: qsTr("⏱ Timer Extension"); font.weight: Font.DemiBold; font.pixelSize: Theme.f.sm; color: Theme.c.accent }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.sp.xs
+                Btn {
+                    text: "⏱ 30s"
+                    fontSize: Theme.f.xs
+                    tip: qsTr("Start 30-second countdown on this layer")
+                    enabled: !!lp.cur
+                    onClicked: {
+                        if (lp.screen && lp.cur) {
+                            Backend.startQuickTimer(lp.screen.uid, String(lp.cur.number), 30)
+                        }
+                    }
+                }
+                Btn {
+                    text: "⏱ 60s"
+                    fontSize: Theme.f.xs
+                    tip: qsTr("Start 60-second countdown on this layer")
+                    enabled: !!lp.cur
+                    onClicked: {
+                        if (lp.screen && lp.cur) {
+                            Backend.startQuickTimer(lp.screen.uid, String(lp.cur.number), 60)
+                        }
+                    }
+                }
+                Btn {
+                    kind: "ghost"
+                    text: qsTr("Clear")
+                    fontSize: Theme.f.xs
+                    tip: qsTr("Clear layer content / stop timer")
+                    enabled: !!lp.cur
+                    onClicked: {
+                        if (lp.screen && lp.cur) {
+                            Backend.clearLayer(lp.screen.uid, String(lp.cur.number))
+                        }
+                    }
                 }
             }
         }

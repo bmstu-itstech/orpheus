@@ -68,6 +68,7 @@ Rectangle {
                 { kind: "player", text: qsTr("Player") },
                 { kind: "fade", text: qsTr("Fade") },
                 { kind: "screen", text: qsTr("Screen") },
+                { kind: "quiz_timer", text: qsTr("Quiz Timer (Extension)") },
                 { kind: "transport", text: qsTr("Transport") }
             ]
             delegate: AppMenuItem {

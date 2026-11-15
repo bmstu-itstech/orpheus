@@ -530,9 +530,11 @@ pub fn layer_rows(doc: &Document, view: &ViewParams) -> Vec<Value> {
         .iter()
         .enumerate()
         .rev()
-        .map(|(i, l)| {
+        .enumerate()
+        .map(|(row, (i, l))| {
             json!({
                 "id": l.id.as_str(),
+                "row": row,
                 "index": i,
                 "number": i + 1,
                 "name": l.name,

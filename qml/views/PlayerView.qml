@@ -13,6 +13,10 @@ Rectangle {
     property DragGhost ghost
     property bool editable: true
     property var status: ({})
+    property int dragSrcIndex: -1
+    property int dragTargetIndex: -1
+    property string dragItemUid: ""
+    property bool isDraggingTrack: false
     readonly property var player: st.player || null
     readonly property string pid: player ? player.id : ""
     color: Theme.c.panel
@@ -478,9 +482,42 @@ Rectangle {
 
                         // Track row
                         Rectangle {
+                            id: trackRow
                             Layout.fillWidth: true
                             Layout.preferredHeight: Theme.s.row
-                            color: it.current ? Theme.c.standby : (ima.containsMouse ? Theme.c.hover : (it.index % 2 ? Theme.c.panelAlt : "transparent"))
+                            color: (pv.isDraggingTrack && it.index === pv.dragSrcIndex)
+                                   ? Theme.c.accentDim
+                                   : (it.current ? Theme.c.standby : (ima.containsMouse ? Theme.c.hover : (it.index % 2 ? Theme.c.panelAlt : "transparent")))
+                            opacity: (pv.isDraggingTrack && it.index === pv.dragSrcIndex) ? 0.35 : 1.0
+
+                            transform: Translate {
+                                y: {
+                                    if (!pv.isDraggingTrack || it.index === pv.dragSrcIndex) return 0
+                                    const rowH = 28
+                                    if (pv.dragSrcIndex < pv.dragTargetIndex) {
+                                        if (it.index > pv.dragSrcIndex && it.index <= pv.dragTargetIndex) return -rowH
+                                    } else if (pv.dragSrcIndex > pv.dragTargetIndex) {
+                                        if (it.index >= pv.dragTargetIndex && it.index < pv.dragSrcIndex) return rowH
+                                    }
+                                    return 0
+                                }
+                                Behavior on y {
+                                    NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                                }
+                            }
+
+                            // AIMP-style insertion indicator bar showing where the dropped item will land
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: (pv.dragSrcIndex > pv.dragTargetIndex) ? parent.top : undefined
+                                anchors.bottom: (pv.dragSrcIndex < pv.dragTargetIndex) ? parent.bottom : undefined
+                                height: 3
+                                color: Theme.c.accent
+                                radius: 1.5
+                                z: 30
+                                visible: pv.isDraggingTrack && it.index === pv.dragTargetIndex && it.index !== pv.dragSrcIndex
+                            }
 
                             RowLayout {
                                 anchors.fill: parent
@@ -533,18 +570,42 @@ Rectangle {
                                     const dist = Math.hypot(e.x - startX, e.y - startY)
                                     if (!dragging && dist > 5) {
                                         dragging = true
+                                        pv.isDraggingTrack = true
+                                        pv.dragSrcIndex = it.index
+                                        pv.dragTargetIndex = it.index
+                                        pv.dragItemUid = it.uid
                                         pv.ghost.start(ima, e.x, e.y, "playlistItem", it.uid, it.title)
                                     }
                                     if (dragging) {
                                         const p = mapToItem(pv.ghost.parent, e.x, e.y)
                                         pv.ghost.x = p.x - 10
                                         pv.ghost.y = p.y - 14
+
+                                        const listPt = mapToItem(itemList.contentItem, e.x, e.y)
+                                        let target = itemList.indexAt(10, listPt.y)
+                                        if (target < 0) {
+                                            if (listPt.y <= 0) target = 0
+                                            else if (listPt.y >= itemList.contentHeight) target = itemList.count - 1
+                                        }
+                                        if (target >= 0 && target < itemList.count && target !== pv.dragTargetIndex) {
+                                            pv.dragTargetIndex = target
+                                        }
                                     }
                                 }
                                 onReleased: {
-                                    if (dragging && pv.ghost) {
-                                        pv.ghost.finish()
+                                    if (dragging) {
+                                        const fromIdx = pv.dragSrcIndex
+                                        const toIdx = pv.dragTargetIndex
+                                        const uid = pv.dragItemUid
                                         dragging = false
+                                        pv.isDraggingTrack = false
+                                        pv.dragSrcIndex = -1
+                                        pv.dragTargetIndex = -1
+                                        pv.dragItemUid = ""
+                                        if (pv.ghost) pv.ghost.finish()
+                                        if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
+                                            Backend.movePlaylistItem(pv.pid, pv.player.playlist, uid, toIdx)
+                                        }
                                     }
                                 }
                                 onClicked: (e) => {
@@ -611,7 +672,6 @@ Rectangle {
                             spacing: Theme.sp.xs
                             Label { text: String(q.pos); color: Theme.c.accent; font.weight: Font.DemiBold; Layout.preferredWidth: 18 }
                             Label { text: q.title; Layout.fillWidth: true }
-                            Btn { kind: "ghost"; icon: "↑"; implicitWidth: 22; implicitHeight: 22; visible: qma.containsMouse && q.index > 0; onClicked: pv.send({ kind: "player.queue.move", target: pv.pid, from: q.index, to: q.index - 1 }) }
                             Btn { kind: "ghost"; icon: "✕"; implicitWidth: 22; implicitHeight: 22; visible: qma.containsMouse; onClicked: pv.send({ kind: "player.queue.remove", target: pv.pid, index: q.index }) }
                         }
                         MouseArea { id: qma; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
