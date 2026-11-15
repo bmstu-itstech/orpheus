@@ -95,6 +95,8 @@ pub mod qobject {
             new_index: i32,
         );
         #[qinvokable]
+        fn set_player_bus(self: &Backend, player_id: &QString, bus_name: &QString);
+        #[qinvokable]
         fn launch_board_column(self: &Backend, col_index: i32);
         #[qinvokable]
         fn create_board(self: &Backend, name: &QString);
@@ -670,6 +672,20 @@ impl qobject::Backend {
             Ok(vec![actions::playlist_item_move(
                 doc, &player, &playlist, &item, idx,
             )?])
+        })));
+    }
+
+    pub fn set_player_bus(&self, player_id: &QString, bus_name: &QString) {
+        let (player_id, bus_name) = (s(player_id), s(bus_name));
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            let p = doc
+                .player_by_id(&sd_model::ids::PlayerId::from_raw(&player_id))
+                .or_else(|| doc.players.iter().find(|p| p.name == player_id))
+                .or_else(|| doc.players.first())
+                .ok_or_else(|| "player not found".to_string())?;
+            let mut updated = (**p).clone();
+            updated.bus = bus_name.clone();
+            Ok(vec![CommandPayload::PlayerUpdate { player: updated }])
         })));
     }
 

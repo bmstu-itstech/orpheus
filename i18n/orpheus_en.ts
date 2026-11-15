@@ -1193,6 +1193,10 @@
         <translation>Stop after current</translation>
     </message>
     <message>
+        <source>Bus:</source>
+        <translation>Bus:</translation>
+    </message>
+    <message>
         <source>Filter playlist</source>
         <translation>Filter playlist</translation>
     </message>

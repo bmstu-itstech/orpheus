@@ -161,7 +161,21 @@ Item {
                     label: modelData.key
                     Loader {
                         width: parent.width
-                        sourceComponent: pr.modelData.type === "bool" ? boolEd : textEd
+                        sourceComponent: pr.modelData.key === "bus" ? busEd : (pr.modelData.type === "bool" ? boolEd : textEd)
+                        Component {
+                            id: busEd
+                            Select {
+                                width: parent.width
+                                value: pr.modelData.value || "Music"
+                                model: [
+                                    { value: "Music", text: qsTr("Music") },
+                                    { value: "Speech", text: qsTr("Speech") },
+                                    { value: "SFX", text: qsTr("SFX") },
+                                    { value: "Master", text: qsTr("Master") }
+                                ]
+                                onPicked: (v) => insp.patch({ param: { key: pr.modelData.key, type: pr.modelData.type, value: v } })
+                            }
+                        }
                         Component {
                             id: textEd
                             Field {

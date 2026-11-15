@@ -334,6 +334,7 @@ impl Worker {
             json!({
                 "id": p.id.as_str(),
                 "name": p.name,
+                "bus": p.bus.clone(),
                 "title": title,
                 "playing": track.is_some_and(|t| t.playing),
                 "hasTrack": item.is_some(),

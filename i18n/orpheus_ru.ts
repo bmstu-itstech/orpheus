@@ -1177,6 +1177,10 @@
         <translation>Стоп после текущего</translation>
     </message>
     <message>
+        <source>Bus:</source>
+        <translation>Шина:</translation>
+    </message>
+    <message>
         <source>Filter playlist</source>
         <translation>Фильтр плейлиста</translation>
     </message>

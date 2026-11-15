@@ -195,12 +195,30 @@ Rectangle {
                         checked: !!pv.status.stop_after_current
                         onToggled: (v) => pv.send({ kind: "player.stop_after_current", target: pv.pid, enabled: v })
                     }
+                    Label {
+                        text: qsTr("Bus:")
+                        font.pixelSize: Theme.f.sm
+                        dim: true
+                    }
+                    Select {
+                        implicitWidth: 105
+                        value: pv.player && pv.player.bus ? pv.player.bus : "Music"
+                        model: [
+                            { value: "Music", text: qsTr("Music") },
+                            { value: "Speech", text: qsTr("Speech") },
+                            { value: "SFX", text: qsTr("SFX") }
+                        ]
+                        onPicked: (v) => Backend.setPlayerBus(pv.pid, v)
+                    }
                     Btn {
                         implicitHeight: 32
                         text: "EQ"
                         fontSize: Theme.f.sm
                         tip: qsTr("Equalizer (10 bands)")
-                        onClicked: win.openEqualizer("Music", qsTr("Music"))
+                        onClicked: {
+                            const b = pv.player && pv.player.bus ? pv.player.bus : "Music"
+                            win.openEqualizer(b, b)
+                        }
                     }
                 }
                 RowLayout {
