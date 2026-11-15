@@ -118,6 +118,12 @@ pub mod qobject {
         #[qinvokable]
         fn set_bus_eq(self: &Backend, bus: &QString, eq_json: &QString);
         #[qinvokable]
+        fn create_bus(self: &Backend, name: &QString);
+        #[qinvokable]
+        fn remove_bus(self: &Backend, bus_id: &QString);
+        #[qinvokable]
+        fn track_cover(self: &Backend, player_id: &QString) -> QString;
+        #[qinvokable]
         fn fader_label(self: &Backend, pos: f64) -> QString;
         #[qinvokable]
         fn meters(self: &Backend) -> QString;
@@ -700,16 +706,40 @@ impl qobject::Backend {
 
     pub fn create_board(&self, name: &QString) {
         let name = s(name);
-        self.job(CmdJob::Build(Box::new(move |_doc: &Document| {
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
             let mut board = sd_model::cue::Sequence::new(&name, sd_model::cue::SequenceKind::Board);
-            board.children.push(
-                sd_model::cue::Cue::new(sd_model::cue::kinds::BOARD_COLUMN, "Intro")
-                    .with_number("1"),
-            );
-            board.children.push(
-                sd_model::cue::Cue::new(sd_model::cue::kinds::BOARD_COLUMN, "Scene 1")
-                    .with_number("2"),
-            );
+            let mut col1 = sd_model::cue::Cue::new(sd_model::cue::kinds::BOARD_COLUMN, "Интро")
+                .with_number("1");
+            let mut col2 = sd_model::cue::Cue::new(sd_model::cue::kinds::BOARD_COLUMN, "Сцена 1")
+                .with_number("2");
+            let mut col3 = sd_model::cue::Cue::new(sd_model::cue::kinds::BOARD_COLUMN, "Сцена 2")
+                .with_number("3");
+
+            if let Some(a) = doc.library.assets.iter().find(|a| a.kind == sd_model::entities::AssetKind::Audio) {
+                col1.children.push(
+                    sd_model::cue::Cue::new(sd_model::cue::kinds::AUDIO, a.display_name())
+                        .with_number("1.1")
+                        .with_params(serde_json::json!({ "asset": a.id.as_str(), "layer": 1, "bus": "Music" })),
+                );
+            }
+            if let Some(v) = doc.library.assets.iter().find(|a| a.kind == sd_model::entities::AssetKind::Video) {
+                col2.children.push(
+                    sd_model::cue::Cue::new(sd_model::cue::kinds::MEDIA, v.display_name())
+                        .with_number("2.1")
+                        .with_params(serde_json::json!({ "asset": v.id.as_str(), "layer": 1, "screen": "Main", "loop": "forever" })),
+                );
+            }
+            if let Some(j) = doc.library.assets.iter().find(|a| a.id.as_str() == "jingle" || a.kind == sd_model::entities::AssetKind::Audio) {
+                col3.children.push(
+                    sd_model::cue::Cue::new(sd_model::cue::kinds::AUDIO, j.display_name())
+                        .with_number("3.1")
+                        .with_params(serde_json::json!({ "asset": j.id.as_str(), "layer": 2, "bus": "SFX" })),
+                );
+            }
+
+            board.children.push(col1);
+            board.children.push(col2);
+            board.children.push(col3);
             Ok(vec![CommandPayload::SequenceAdd { sequence: board }])
         })));
     }
@@ -736,7 +766,7 @@ impl qobject::Backend {
     }
 
     pub fn set_board_cell(&self, col_index: i32, layer_num: &QString, asset_id: &QString) {
-        let (layer_num, asset_id) = (s(layer_num), s(asset_id));
+        let (layer_num_str, asset_id) = (s(layer_num), s(asset_id));
         let col_idx = if col_index < 0 { 0 } else { col_index as usize };
         self.job(CmdJob::Build(Box::new(move |doc: &Document| {
             let board = doc
@@ -748,15 +778,39 @@ impl qobject::Backend {
                 .ok_or_else(|| format!("column index {col_idx} not found"))?;
             let asset = doc.asset(&sd_model::ids::AssetId::from_raw(&asset_id))
                 .ok_or_else(|| format!("asset {asset_id} not found"))?;
-            let is_audio = asset.kind == sd_model::entities::AssetKind::Audio;
-            let kind = if is_audio { sd_model::cue::kinds::AUDIO } else { sd_model::cue::kinds::MEDIA };
+            let layer_num = layer_num_str.parse::<usize>().unwrap_or(1);
+            let screen_name = doc.screens.first().map(|s| s.name.clone()).unwrap_or_else(|| "Main".into());
+            let (kind, params) = match asset.kind {
+                sd_model::entities::AssetKind::Audio => (
+                    sd_model::cue::kinds::AUDIO,
+                    serde_json::json!({
+                        "asset": asset_id,
+                        "layer": layer_num,
+                        "bus": "Music",
+                    }),
+                ),
+                sd_model::entities::AssetKind::Pdf | sd_model::entities::AssetKind::Pptx => (
+                    sd_model::cue::kinds::DOCUMENT,
+                    serde_json::json!({
+                        "asset": asset_id,
+                        "layer": layer_num,
+                        "action": "open",
+                        "screen": screen_name,
+                    }),
+                ),
+                _ => (
+                    sd_model::cue::kinds::MEDIA,
+                    serde_json::json!({
+                        "asset": asset_id,
+                        "layer": layer_num,
+                        "screen": screen_name,
+                        "loop": "forever",
+                    }),
+                ),
+            };
             let cue = sd_model::cue::Cue::new(kind, asset.display_name())
                 .with_number(&format!("{}.{}", col.number, layer_num))
-                .with_params(serde_json::json!({
-                    "asset": asset_id,
-                    "layer": layer_num,
-                    "loop": "forever",
-                }));
+                .with_params(params);
             Ok(vec![CommandPayload::CueInsert {
                 sequence: board.id.clone(),
                 parent: Some(col.id.clone()),
@@ -764,6 +818,56 @@ impl qobject::Backend {
                 cue,
             }])
         })));
+    }
+
+    pub fn create_bus(&self, name: &QString) {
+        let name = s(name).trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            let master_id = doc.buses.master().map(|m| m.id.clone());
+            let bus = sd_model::entities::Bus::new(&name, master_id);
+            Ok(vec![CommandPayload::BusAdd { bus }])
+        })));
+    }
+
+    pub fn remove_bus(&self, bus_id: &QString) {
+        let id = sd_model::ids::BusId::from_raw(&s(bus_id));
+        self.job(CmdJob::Build(Box::new(move |_doc: &Document| {
+            Ok(vec![CommandPayload::BusRemove { id: id.clone() }])
+        })));
+    }
+
+    pub fn track_cover(&self, player_id: &QString) -> QString {
+        let pid = s(player_id);
+        let ctx = match ctx() {
+            Some(c) => c,
+            None => return QString::from(""),
+        };
+        let doc = ctx.core.snapshot();
+        let p = doc.player_by_id(&sd_model::ids::PlayerId::from_raw(&pid))
+            .or_else(|| doc.players.iter().find(|p| p.name == pid))
+            .or_else(|| doc.players.first());
+        let Some(p) = p else { return QString::from(""); };
+        let item_id = ctx
+            .telemetry
+            .slot(&format!("player.{}", p.id.as_str()))
+            .get()
+            .and_then(|v| v.get("item").and_then(|i| i.as_str()).map(String::from));
+        let Some(item_id) = item_id else { return QString::from(""); };
+        let item_id = sd_model::ids::PlaylistItemId::from_raw(&item_id);
+        let Some((_, item)) = p.find_item(&item_id) else { return QString::from(""); };
+        let Some(asset) = doc.asset(&item.asset) else { return QString::from(""); };
+        let path = std::path::Path::new(&ctx.options.project_path).join(&asset.media_ref.path_rel);
+        if let Ok(info) = sd_audio::probe(&path) {
+            if let Some(cover) = info.cover {
+                let b64 = to_base64(&cover.data);
+                let mime = cover.media_type.as_deref().unwrap_or("image/jpeg");
+                return QString::from(&format!("data:{};base64,{}", mime, b64));
+            }
+        }
+        QString::from("")
     }
 
     pub fn set_bus_gain(&self, bus: &QString, pos: f64) {
@@ -1339,6 +1443,29 @@ fn percent_decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+fn to_base64(data: &[u8]) -> String {
+    const CHARS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = chunk.get(1).copied().unwrap_or(0);
+        let b2 = chunk.get(2).copied().unwrap_or(0);
+        out.push(CHARS[(b0 >> 2) as usize] as char);
+        out.push(CHARS[(((b0 & 3) << 4) | (b1 >> 4)) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(CHARS[(((b1 & 0xF) << 2) | (b2 >> 6)) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(CHARS[(b2 & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
 }
 
 #[cfg(test)]

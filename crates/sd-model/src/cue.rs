@@ -299,8 +299,11 @@ impl Sequence {
                 cell.params.get("layer").is_some_and(|l| {
                     if let Some(s) = l.as_str() {
                         s == layer_name_or_num
+                            || (s.parse::<usize>().is_ok()
+                                && s.parse::<usize>().ok() == layer_name_or_num.parse::<usize>().ok())
                     } else if let Some(n) = l.as_u64() {
                         n.to_string() == layer_name_or_num
+                            || (layer_name_or_num.parse::<u64>().ok() == Some(n))
                     } else {
                         false
                     }

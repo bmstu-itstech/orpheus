@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import org.orpheus.ui
+import "../menu"
 
 // One bus strip (AUD-52): stereo peak/RMS meters with peak hold and clip LED, fader with log
 // law (−∞…+12 dB), mute, solo. Changes apply live (bus.gain / bus.mute / bus.solo) and are
@@ -122,6 +123,30 @@ Rectangle {
                 tip: qsTr("Equalizer")
                 onClicked: win.openEqualizer(strip.uid, strip.name)
             }
+        }
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.RightButton
+        onClicked: (mouse) => {
+            if (mouse.button === Qt.RightButton) {
+                stripMenu.popup()
+            }
+        }
+    }
+
+    AppMenu {
+        id: stripMenu
+        AppMenuItem {
+            text: qsTr("Open Equalizer")
+            onTriggered: win.openEqualizer(strip.uid, strip.name)
+        }
+        AppMenuItem {
+            text: qsTr("Delete Bus")
+            visible: !strip.master && strip.name !== "Music" && strip.name !== "Speech" && strip.name !== "SFX"
+            enabled: !strip.master && strip.name !== "Music" && strip.name !== "Speech" && strip.name !== "SFX"
+            onTriggered: Backend.removeBus(strip.uid)
         }
     }
 }

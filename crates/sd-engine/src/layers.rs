@@ -138,9 +138,38 @@ impl ShowRunner {
                     .doc
                     .asset(asset)
                     .ok_or_else(|| CommandError::not_found("asset", asset.as_str()))?;
+                if matches!(a.kind, AssetKind::Pdf | AssetKind::Pptx) {
+                    let path = self.path(&a)?;
+                    let info = self
+                        .e
+                        .docs
+                        .open(asset, &path)
+                        .map_err(|e| CommandError::invalid(e.to_string()))?;
+                    let total = info.map_or(0, |i| i.pages);
+                    self.docs.insert(
+                        slot.clone(),
+                        crate::runner::DocState {
+                            asset: asset.clone(),
+                            page: 1,
+                            total,
+                            black: false,
+                            white: false,
+                            on_end: crate::params::DocEnd::default(),
+                            owner: None,
+                            page_transition: sd_core::engines::Transition::Cut,
+                        },
+                    );
+                    self.release_slot(&slot);
+                    self.remove_layer_media(&slot, Ramp::INSTANT);
+                    self.presenter = Some(slot.clone());
+                    if total > 0 {
+                        self.show_page(&slot, sd_core::engines::Transition::Cut)?;
+                    }
+                    return Ok(());
+                }
                 if !matches!(a.kind, AssetKind::Video | AssetKind::Image) {
                     return Err(CommandError::invalid(format!(
-                        "«{}» is not a video or an image",
+                        "«{}» is not a video, image, or document",
                         a.display_name()
                     )));
                 }
@@ -383,6 +412,22 @@ impl ShowRunner {
                     screen: s.id.clone(),
                     layer: i,
                 };
+                if let Some(doc_st) = self.docs.get(&slot) {
+                    let key = format!("layer.{}", l.id.as_str());
+                    let asset = self.doc.asset(&doc_st.asset);
+                    hub.slot(&key).set(serde_json::json!({
+                        "asset": doc_st.asset.as_str(),
+                        "name": asset.map(|a| a.display_name().to_owned()).unwrap_or_default(),
+                        "kind": "document",
+                        "page": doc_st.page,
+                        "pages": doc_st.total,
+                        "paused": false,
+                        "loop": false,
+                        "finished": false,
+                    }));
+                    now_published.insert(key);
+                    continue;
+                }
                 let Some(m) = self.layer_media.get(&slot) else {
                     continue;
                 };

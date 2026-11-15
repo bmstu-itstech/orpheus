@@ -27,11 +27,21 @@ Rectangle {
     Rows { id: playlists; source: "playlists" }
     Rows { id: items; source: "playlistItems" }
     Rows { id: queue; source: "queue" }
+    Rows { id: buses; source: "buses" }
+    property string coverUrl: ""
+    property string lastCoverItem: ""
     Timer {
         interval: 100
         running: pv.visible && pv.pid !== ""
         repeat: true
-        onTriggered: pv.status = JSON.parse(Backend.playerStatus(pv.pid))
+        onTriggered: {
+            pv.status = JSON.parse(Backend.playerStatus(pv.pid))
+            const curItem = pv.status.item || ""
+            if (curItem !== pv.lastCoverItem) {
+                pv.lastCoverItem = curItem
+                pv.coverUrl = Backend.trackCover(pv.pid)
+            }
+        }
     }
 
     C.Dialog {
@@ -162,9 +172,37 @@ Rectangle {
                     }
                     Btn { icon: "■"; implicitWidth: 40; tip: qsTr("Stop with fade"); onClicked: pv.send({ kind: "player.stop", target: pv.pid, fade_us: null }) }
                     Btn { icon: "⏭"; implicitWidth: 40; tip: qsTr("Next"); onClicked: pv.send({ kind: "player.next", target: pv.pid, mode: null }) }
+
+                    // Album Cover Art (AUD-05)
+                    Rectangle {
+                        implicitWidth: 44
+                        implicitHeight: 44
+                        radius: 6
+                        color: Theme.c.bg
+                        border.color: Theme.c.border
+                        border.width: 1
+                        clip: true
+
+                        Image {
+                            id: coverImg
+                            anchors.fill: parent
+                            fillMode: Image.PreserveAspectCrop
+                            source: pv.coverUrl
+                            visible: pv.coverUrl !== ""
+                        }
+
+                        Label {
+                            anchors.centerIn: parent
+                            text: "🎵"
+                            font.pixelSize: 22
+                            visible: !coverImg.visible
+                            dim: true
+                        }
+                    }
+
                     ColumnLayout {
                         Layout.fillWidth: true
-                        Layout.leftMargin: Theme.sp.md
+                        Layout.leftMargin: Theme.sp.xs
                         spacing: 0
                         Label {
                             Layout.fillWidth: true
@@ -201,13 +239,24 @@ Rectangle {
                         dim: true
                     }
                     Select {
-                        implicitWidth: 105
+                        implicitWidth: 110
                         value: pv.player && pv.player.bus ? pv.player.bus : "Music"
-                        model: [
-                            { value: "Music", text: qsTr("Music") },
-                            { value: "Speech", text: qsTr("Speech") },
-                            { value: "SFX", text: qsTr("SFX") }
-                        ]
+                        model: {
+                            const out = []
+                            if (buses.model) {
+                                for (let i = 0; i < buses.model.length; ++i) {
+                                    const b = buses.model[i]
+                                    if (b && b.name && b.name !== "Master") {
+                                        out.push({ value: b.name, text: b.name })
+                                    }
+                                }
+                            }
+                            return out.length > 0 ? out : [
+                                { value: "Music", text: qsTr("Music") },
+                                { value: "Speech", text: qsTr("Speech") },
+                                { value: "SFX", text: qsTr("SFX") }
+                            ]
+                        }
                         onPicked: (v) => Backend.setPlayerBus(pv.pid, v)
                     }
                     Btn {
@@ -439,38 +488,13 @@ Rectangle {
                                 anchors.rightMargin: Theme.sp.md
                                 spacing: Theme.sp.sm
 
-                                // Hover reorder buttons or track number
+                                // Track number / playing indicator
                                 Item {
-                                    Layout.preferredWidth: 34
+                                    Layout.preferredWidth: 28
                                     Layout.preferredHeight: 20
-
-                                    Row {
-                                        anchors.centerIn: parent
-                                        spacing: 2
-                                        visible: ima.containsMouse && pv.editable
-                                        Btn {
-                                            implicitWidth: 16; implicitHeight: 18
-                                            text: "▲"
-                                            fontSize: Theme.f.xs - 2
-                                            kind: "ghost"
-                                            enabled: it.index > 0
-                                            tip: qsTr("Move up")
-                                            onClicked: Backend.movePlaylistItem(pv.pid, pv.player.playlist, it.uid, it.index - 1)
-                                        }
-                                        Btn {
-                                            implicitWidth: 16; implicitHeight: 18
-                                            text: "▼"
-                                            fontSize: Theme.f.xs - 2
-                                            kind: "ghost"
-                                            enabled: it.index < itemList.count - 1
-                                            tip: qsTr("Move down")
-                                            onClicked: Backend.movePlaylistItem(pv.pid, pv.player.playlist, it.uid, it.index + 2)
-                                        }
-                                    }
 
                                     Label {
                                         anchors.centerIn: parent
-                                        visible: !ima.containsMouse || !pv.editable
                                         text: it.playing ? "▶" : String(it.num)
                                         color: it.playing ? Theme.c.running : Theme.c.textDim
                                         font.family: Theme.f.mono
@@ -496,14 +520,53 @@ Rectangle {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                property real startX: 0
+                                property real startY: 0
+                                property bool dragging: false
+                                onPressed: (e) => {
+                                    startX = e.x
+                                    startY = e.y
+                                    dragging = false
+                                }
+                                onPositionChanged: (e) => {
+                                    if (!pressed || !pv.ghost || !pv.editable) return
+                                    const dist = Math.hypot(e.x - startX, e.y - startY)
+                                    if (!dragging && dist > 5) {
+                                        dragging = true
+                                        pv.ghost.start(ima, e.x, e.y, "playlistItem", it.uid, it.title)
+                                    }
+                                    if (dragging) {
+                                        const p = mapToItem(pv.ghost.parent, e.x, e.y)
+                                        pv.ghost.x = p.x - 10
+                                        pv.ghost.y = p.y - 14
+                                    }
+                                }
+                                onReleased: {
+                                    if (dragging && pv.ghost) {
+                                        pv.ghost.finish()
+                                        dragging = false
+                                    }
+                                }
                                 onClicked: (e) => {
+                                    if (dragging) return
                                     if (e.button === Qt.RightButton) {
                                         itemMenu.uid = it.uid
                                         itemMenu.itemIndex = it.index
                                         itemMenu.popup()
                                     }
                                 }
-                                onDoubleClicked: pv.send({ kind: "player.play", target: pv.pid, playlist: null, item: it.uid })
+                                onDoubleClicked: if (!dragging) pv.send({ kind: "player.play", target: pv.pid, playlist: null, item: it.uid })
+                            }
+
+                            DropArea {
+                                anchors.fill: parent
+                                keys: ["playlistItem"]
+                                onDropped: (d) => {
+                                    if (d.keys.indexOf("playlistItem") >= 0 && d.source.payload !== it.uid) {
+                                        Backend.movePlaylistItem(pv.pid, pv.player.playlist, d.source.payload, it.index)
+                                    }
+                                    d.accept()
+                                }
                             }
                         }
                     }

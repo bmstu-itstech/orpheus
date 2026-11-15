@@ -10,6 +10,8 @@ Item {
     property var cue: null
     property bool editable: true
 
+    Rows { id: busRows; source: "buses" }
+
     function patch(o) { if (insp.cue) Backend.updateCue(insp.cue.id, JSON.stringify(o)) }
     readonly property var swatches: ["", "#e5484d", "#f5a524", "#46a758", "#3e9cf0", "#8e4ec6", "#d6409f"]
 
@@ -167,12 +169,21 @@ Item {
                             Select {
                                 width: parent.width
                                 value: pr.modelData.value || "Music"
-                                model: [
-                                    { value: "Music", text: qsTr("Music") },
-                                    { value: "Speech", text: qsTr("Speech") },
-                                    { value: "SFX", text: qsTr("SFX") },
-                                    { value: "Master", text: qsTr("Master") }
-                                ]
+                                model: {
+                                    const out = []
+                                    if (busRows.model) {
+                                        for (let i = 0; i < busRows.model.length; ++i) {
+                                            const b = busRows.model[i]
+                                            if (b && b.name) out.push({ value: b.name, text: b.name })
+                                        }
+                                    }
+                                    return out.length > 0 ? out : [
+                                        { value: "Music", text: qsTr("Music") },
+                                        { value: "Speech", text: qsTr("Speech") },
+                                        { value: "SFX", text: qsTr("SFX") },
+                                        { value: "Master", text: qsTr("Master") }
+                                    ]
+                                }
                                 onPicked: (v) => insp.patch({ param: { key: pr.modelData.key, type: pr.modelData.type, value: v } })
                             }
                         }

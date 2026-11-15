@@ -19,7 +19,7 @@ impl ShowRunner {
             .ok_or_else(|| CommandError::not_found("asset", id.as_str()))
     }
 
-    fn path(&self, asset: &Asset) -> Result<std::path::PathBuf, CommandError> {
+    pub(crate) fn path(&self, asset: &Asset) -> Result<std::path::PathBuf, CommandError> {
         self.resolver.resolve(asset).ok_or_else(|| {
             CommandError::new(
                 ErrorCode::NotFound,
@@ -47,11 +47,16 @@ impl ShowRunner {
         };
         let idx = match layer {
             LayerRef::Number(n) => n.saturating_sub(1),
-            LayerRef::Name(name) => s
-                .layers
-                .iter()
-                .position(|l| &l.name == name || l.id.as_str() == name)
-                .ok_or_else(|| CommandError::not_found("layer", name))?,
+            LayerRef::Name(name) => {
+                if let Ok(n) = name.parse::<usize>() {
+                    n.saturating_sub(1)
+                } else {
+                    s.layers
+                        .iter()
+                        .position(|l| &l.name == name || l.id.as_str() == name)
+                        .ok_or_else(|| CommandError::not_found("layer", name))?
+                }
+            }
         };
         Ok(LayerSlot {
             screen: s.id.clone(),
@@ -424,7 +429,7 @@ impl ShowRunner {
         }
     }
 
-    fn show_page(&mut self, slot: &LayerSlot, transition: Transition) -> Result<(), CommandError> {
+    pub(crate) fn show_page(&mut self, slot: &LayerSlot, transition: Transition) -> Result<(), CommandError> {
         let Some(d) = self.docs.get(slot).cloned() else {
             return Err(CommandError::invalid("no document on this layer"));
         };

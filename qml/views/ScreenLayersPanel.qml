@@ -79,7 +79,35 @@ ColumnLayout {
                 anchors.fill: parent
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                property real startX: 0
+                property real startY: 0
+                property bool dragging: false
+                onPressed: (mouse) => {
+                    startX = mouse.x
+                    startY = mouse.y
+                    dragging = false
+                }
+                onPositionChanged: (mouse) => {
+                    if (!pressed || !lp.ghost) return
+                    const dist = Math.hypot(mouse.x - startX, mouse.y - startY)
+                    if (!dragging && dist > 5) {
+                        dragging = true
+                        lp.ghost.start(lma, mouse.x, mouse.y, "layer", l.uid, l.name)
+                    }
+                    if (dragging) {
+                        const p = mapToItem(lp.ghost.parent, mouse.x, mouse.y)
+                        lp.ghost.x = p.x - 10
+                        lp.ghost.y = p.y - 14
+                    }
+                }
+                onReleased: {
+                    if (dragging && lp.ghost) {
+                        lp.ghost.finish()
+                        dragging = false
+                    }
+                }
                 onClicked: (mouse) => {
+                    if (dragging) return
                     lp.select(l.uid)
                     if (mouse.button === Qt.RightButton) {
                         layerMenu.layerId = l.uid
@@ -99,21 +127,6 @@ ColumnLayout {
                     dim: true
                     Layout.preferredWidth: 16
                     horizontalAlignment: Text.AlignHCenter
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -4
-                        cursorShape: Qt.OpenHandCursor
-                        property bool started: false
-                        onPressed: started = false
-                        onPositionChanged: (e) => {
-                            if (!pressed || !lp.ghost) return
-                            if (!started) { started = true; lp.ghost.start(this, e.x, e.y, "layer", l.uid, l.name) }
-                            const p = mapToItem(lp.ghost.parent, e.x, e.y)
-                            lp.ghost.x = p.x - 10
-                            lp.ghost.y = p.y - 14
-                        }
-                        onReleased: if (started && lp.ghost) lp.ghost.finish()
-                    }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -125,7 +138,7 @@ ColumnLayout {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: l.st.asset ? (l.st.kind === "video" ? (l.st.paused ? "⏸ " : "▶ ") : "▣ ") + l.st.name : qsTr("empty")
+                        text: l.st.asset ? (l.st.kind === "video" ? (l.st.paused ? "⏸ " : "▶ ") : (l.st.kind === "document" ? "📄 " : "▣ ")) + l.st.name + (l.st.kind === "document" && l.st.pages ? " (" + (l.st.page || 1) + "/" + l.st.pages + ")" : "") : qsTr("empty")
                         faint: !l.st.asset
                         font.pixelSize: Theme.f.sm
                     }
@@ -139,28 +152,6 @@ ColumnLayout {
                             width: parent.width * Math.min(1, (l.st.position_us || 0) / Math.max(1, l.st.duration_us || 1))
                             color: l.st.paused ? Theme.c.warning : Theme.c.running
                         }
-                    }
-                }
-                RowLayout {
-                    spacing: 2
-                    visible: lma.containsMouse || l.sel
-                    Btn {
-                        kind: "ghost"
-                        icon: "▲"
-                        implicitWidth: 20
-                        implicitHeight: 20
-                        tip: qsTr("Move up")
-                        enabled: l.index < (lp.layers ? lp.layers.count - 1 : 0)
-                        onClicked: if (lp.screen) lp.edit("layer.move", { screen: lp.screen.uid, layer: l.uid, index: l.index + 1 })
-                    }
-                    Btn {
-                        kind: "ghost"
-                        icon: "▼"
-                        implicitWidth: 20
-                        implicitHeight: 20
-                        tip: qsTr("Move down")
-                        enabled: l.index > 0
-                        onClicked: if (lp.screen) lp.edit("layer.move", { screen: lp.screen.uid, layer: l.uid, index: l.index - 1 })
                     }
                 }
             }

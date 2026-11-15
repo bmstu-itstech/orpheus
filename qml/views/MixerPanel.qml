@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic as C
 import QtQuick.Layouts
 import org.orpheus.ui
 
@@ -14,6 +15,31 @@ Rectangle {
         repeat: true
         onTriggered: mixer.meters = JSON.parse(Backend.meters())
     }
+
+    C.Dialog {
+        id: newBusDialog
+        title: qsTr("Add Mixer Bus")
+        anchors.centerIn: parent
+        modal: true
+        standardButtons: C.Dialog.Ok | C.Dialog.Cancel
+        contentItem: ColumnLayout {
+            spacing: Theme.sp.sm
+            Label { text: qsTr("Bus name:") }
+            Field {
+                id: busNameField
+                Layout.preferredWidth: 220
+                placeholderText: qsTr("e.g. Ambient, Click, SFX 2")
+                onAccepted: newBusDialog.accept()
+            }
+        }
+        onAccepted: {
+            if (busNameField.text.trim() !== "") {
+                Backend.createBus(busNameField.text.trim())
+                busNameField.text = ""
+            }
+        }
+    }
+
     RowLayout {
         anchors.fill: parent
         spacing: 0
@@ -30,6 +56,15 @@ Rectangle {
                 fontSize: Theme.f.xs
                 tip: qsTr("Open Equalizer")
                 onClicked: win.openEqualizer("Master", qsTr("Master"))
+            }
+            Btn {
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: 28
+                implicitHeight: 22
+                text: "+"
+                fontSize: Theme.f.sm
+                tip: qsTr("Add Mixer Bus")
+                onClicked: newBusDialog.open()
             }
             Item { Layout.fillHeight: true }
             Label {
