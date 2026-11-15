@@ -81,6 +81,16 @@ pub struct DocState {
     pub page_transition: sd_core::engines::Transition,
 }
 
+/// Active quiz timer state per layer slot.
+#[derive(Debug, Clone)]
+pub struct QuizTimerState {
+    pub cue_id: CueId,
+    pub params: crate::quiz_timer::QuizTimerParams,
+    pub remaining_sec: u32,
+    pub duration_sec: u32,
+    pub end_time: TimeUs,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ScreenFlags {
     pub blackout: bool,
@@ -110,6 +120,7 @@ pub struct ShowRunner {
     pub(crate) paused_at: Option<TimeUs>,
     pub(crate) players: HashMap<PlayerId, PlayerController>,
     pub(crate) docs: HashMap<LayerSlot, DocState>,
+    pub(crate) quiz_timers: HashMap<LayerSlot, QuizTimerState>,
     /// DOC-31: the "document under control" for the clicker (`presenter` target).
     pub(crate) presenter: Option<LayerSlot>,
     pub(crate) slot_owner: HashMap<LayerSlot, CueId>,
@@ -156,6 +167,7 @@ impl ShowRunner {
             paused_at: None,
             players: HashMap::new(),
             docs: HashMap::new(),
+            quiz_timers: HashMap::new(),
             presenter: None,
             slot_owner: HashMap::new(),
             screens: HashMap::new(),
@@ -666,6 +678,7 @@ impl ShowRunner {
                 self.e.video.clear(s, t);
                 self.slot_owner.remove(s);
                 self.docs.remove(s);
+                self.quiz_timers.remove(s);
                 self.remove_layer_media(s, fade);
             }
         }
@@ -674,7 +687,8 @@ impl ShowRunner {
         }
         self.timeline_cue_stopped(id, fade);
         self.timers
-            .retain(|_, t| !matches!(t, Timer::Fire { cue } | Timer::Finish { cue } if cue == id));
+            .retain(|_, t| !matches!(t, Timer::Fire { cue } | Timer::Finish { cue } | Timer::QuizTick { cue, .. } if cue == id));
+        self.quiz_timers.retain(|_, q| &q.cue_id != id);
         self.set_state(id, CueState::Stopped);
     }
 
@@ -689,6 +703,10 @@ impl ShowRunner {
             self.stop_cue(&id, fade);
         }
         self.timers.clear();
+        for slot in self.quiz_timers.keys() {
+            self.e.video.clear(slot, if fade.duration > TimeUs::ZERO { sd_core::engines::Transition::Dissolve(fade) } else { sd_core::engines::Transition::Cut });
+        }
+        self.quiz_timers.clear();
         self.timelines_stop_all(fade);
         self.clear_manual_layers(fade);
         if players_too {
@@ -1074,13 +1092,21 @@ impl ShowRunner {
                 Timer::Next { seq, after } => self.continue_after(&seq, &after),
                 Timer::StopTarget { cue } => self.fade_stop_target(&cue),
                 Timer::QuizTick { cue, slot, end_time } => {
-                    if self.runs.get(&cue).is_some_and(|r| r.state == CueState::Running) {
+                    let is_active = self.quiz_timers.get(&slot).is_some_and(|st| st.end_time == end_time);
+                    if is_active {
                         let now = self.now();
                         if now >= end_time {
                             self.render_quiz_timer(&cue, &slot, 0);
+                            if let Some(st) = self.quiz_timers.get_mut(&slot) {
+                                st.remaining_sec = 0;
+                            }
                             self.finish_cue(&cue, CueState::Finished);
+                            self.quiz_timers.remove(&slot);
                         } else {
                             let remaining = ((end_time.0 - now.0).max(0) / 1_000_000) as u32 + 1;
+                            if let Some(st) = self.quiz_timers.get_mut(&slot) {
+                                st.remaining_sec = remaining;
+                            }
                             self.render_quiz_timer(&cue, &slot, remaining);
                             let next_tick = now + TimeUs::from_millis(1000);
                             self.schedule(next_tick, Timer::QuizTick { cue, slot, end_time });
@@ -1221,8 +1247,13 @@ impl ShowRunner {
     }
 
     pub(crate) fn render_quiz_timer(&mut self, cue_id: &CueId, slot: &LayerSlot, remaining_secs: u32) {
-        let Some((_, cue)) = self.find_cue(cue_id) else { return; };
-        let p: crate::quiz_timer::QuizTimerParams = serde_json::from_value(cue.params.clone()).unwrap_or_default();
+        let p = if let Some((_, cue)) = self.find_cue(cue_id) {
+            serde_json::from_value::<crate::quiz_timer::QuizTimerParams>(cue.params.clone()).unwrap_or_default()
+        } else if let Some(st) = self.quiz_timers.get(slot) {
+            st.params.clone()
+        } else {
+            return;
+        };
         let text_c = crate::quiz_timer::parse_color(&p.text_color);
         let bg_c = crate::quiz_timer::parse_color(&p.bg_color);
         let img = crate::quiz_timer::render_timer_frame(remaining_secs, text_c, bg_c, p.show_bg, &p.font_style);

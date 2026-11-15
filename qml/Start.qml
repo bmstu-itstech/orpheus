@@ -318,7 +318,7 @@ C.ApplicationWindow {
                     Label {
                         Layout.fillWidth: true
                         text: win.hint !== "" ? qsTr("Ready. Open the project you started Orpheus with, or choose another one.")
-                             : qsTr("A project is a folder (.sdshow) with the show, its media and settings. Try the demo project to see how it works.")
+                             : qsTr("A project is a folder (.orpheus) with the show, its media and settings. Try the demo project to see how it works.")
                         wrapMode: Text.WordWrap; elide: Text.ElideNone; dim: true
                     }
                     Btn {

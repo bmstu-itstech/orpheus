@@ -56,8 +56,10 @@ pub const TIMELINES_DIR: &str = "timelines";
 pub const PLUGINS_DIR: &str = "plugins";
 pub const MEDIA_DIR: &str = "media";
 pub const BACKUP_DIR: &str = ".bak";
-/// Folder extension of a project package.
-pub const PROJECT_EXTENSION: &str = "sdshow";
+/// Primary folder extension of an Orpheus project package.
+pub const PROJECT_EXTENSION: &str = "orpheus";
+/// Legacy folder extension for backward compatibility with previous versions.
+pub const LEGACY_PROJECT_EXTENSION: &str = "sdshow";
 /// Storage-owned key in show.json (see module docs).
 const ORDER_KEY: &str = "order";
 

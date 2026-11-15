@@ -177,8 +177,16 @@ pub fn screen_op(doc: &Document, op: &str, a: &Value) -> Result<Vec<CommandPaylo
         "layer.remove" => {
             let mut s = screen(doc, a)?.clone();
             let i = layer_index(&s, a)?;
+            let layer_id = s.layers[i].id.to_string();
             s.layers.remove(i);
-            vec![update(s)]
+            vec![
+                CommandPayload::LayerClear {
+                    screen: s.id.to_string(),
+                    layer: layer_id,
+                    fade_us: None,
+                },
+                update(s),
+            ]
         }
         "layer.duplicate" => {
             let mut s = screen(doc, a)?.clone();
@@ -502,6 +510,7 @@ mod tests {
                         .outputs
                         .retain(|o| o.id != id);
                 }
+                CommandPayload::LayerClear { .. } => {}
                 other => panic!("unexpected {other:?}"),
             }
         }

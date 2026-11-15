@@ -498,6 +498,13 @@ pub enum CommandPayload {
         layer: String,
         on: bool,
     },
+    /// Start a quiz timer countdown on a layer.
+    #[serde(rename = "layer.timer")]
+    LayerTimer {
+        screen: String,
+        layer: String,
+        duration_sec: u32,
+    },
 
     // ─── runtime: documents (DOC-12) — target `presenter` = document under control ───
     #[serde(rename = "doc.next")]

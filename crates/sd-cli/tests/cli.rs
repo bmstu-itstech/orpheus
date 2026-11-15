@@ -26,7 +26,7 @@ fn new_then_validate_and_info() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let root = t.path().join("Concert.sdshow");
+    let root = t.path().join("Concert.orpheus");
     assert!(root.join("show.json").is_file());
 
     let out = sd_cli(&["validate", s(&root)]);
@@ -160,7 +160,7 @@ fn dat_08_dat_06_collect_then_relink_from_the_command_line() {
         "{}",
         String::from_utf8_lossy(&out.stdout)
     );
-    let pkg = t.path().join("Package.sdshow");
+    let pkg = t.path().join("Package.orpheus");
     assert!(pkg.join("media/audio/song.wav").is_file());
     let out = sd_cli(&["validate", s(&pkg)]);
     assert_eq!(out.status.code(), Some(0));

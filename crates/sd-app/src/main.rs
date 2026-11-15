@@ -27,7 +27,7 @@ struct Args {
     ui: sd_ui::UiOptions,
 }
 
-const USAGE: &str = "usage: orpheus [<project.sdshow>] [--headless] [--osc] [--midi] [--http] [--no-audio] \
+const USAGE: &str = "usage: orpheus [<project.orpheus>] [--headless] [--osc] [--midi] [--http] [--no-audio] \
 [--recover] [--safe-mode] [--lang ru|en] [--windowed-outputs] \
 [--screenshot <file.png> [--screenshot-view main|player|screens|inspector|show|presenter|preshow|\
 alerts|perf|palette|wizard[-audio|-displays|-office|-project]|welcome]]\n\

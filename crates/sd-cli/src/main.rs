@@ -1,6 +1,6 @@
-//! `sd-cli` — Orpheus command-line tool. See README.md.
-//!
-//! Exit codes: 0 = ok, 1 = validation errors found, 2 = could not run (I/O, bad project, …).
+// `sd-cli` — Orpheus command-line tool. See README.md.
+//
+// Exit codes: 0 = ok, 1 = validation errors found, 2 = could not run (I/O, bad project, …).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -9,12 +9,12 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use sd_core::registry::Registries;
 use sd_model::validate::{Severity, validate};
-use sd_storage::project::PROJECT_EXTENSION;
+use sd_storage::project::{LEGACY_PROJECT_EXTENSION, PROJECT_EXTENSION};
 use sd_storage::{LoadOptions, LoadedProject, StorageError, load_project};
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "sd-cli",
+    name = "orpheus-cli",
     version,
     about = "Orpheus stage-show controller: command-line tools"
 )]
@@ -25,7 +25,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Cmd {
-    /// Create a new project folder (`<path>.sdshow`) with default buses, player, screen and Cue List.
+    /// Create a new project folder (`<path>.orpheus`) with default buses, player, screen and Cue List.
     New {
         path: PathBuf,
         /// Project name (default: folder name without extension).
@@ -219,7 +219,7 @@ fn cmd_relink(
 }
 
 fn with_extension(path: &Path) -> PathBuf {
-    if path.extension().is_some_and(|e| e == PROJECT_EXTENSION) {
+    if path.extension().is_some_and(|e| e == PROJECT_EXTENSION || e == LEGACY_PROJECT_EXTENSION || e == "orpheusshow") {
         path.to_path_buf()
     } else {
         let mut s = path.as_os_str().to_owned();
@@ -460,11 +460,15 @@ mod tests {
     fn appends_extension() {
         assert_eq!(
             with_extension(Path::new("a/Show")),
-            PathBuf::from("a/Show.sdshow")
+            PathBuf::from("a/Show.orpheus")
         );
         assert_eq!(
             with_extension(Path::new("a/Show.sdshow")),
             PathBuf::from("a/Show.sdshow")
+        );
+        assert_eq!(
+            with_extension(Path::new("a/Show.orpheus")),
+            PathBuf::from("a/Show.orpheus")
         );
     }
 

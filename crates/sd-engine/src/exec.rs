@@ -887,13 +887,24 @@ impl ShowRunner {
         let slot = self.resolve_slot(p.screen.as_deref(), &p.layer)?;
         match p.action.as_str() {
             "stop" | "clear" => {
+                self.quiz_timers.remove(&slot);
+                self.timers.retain(|_, t| !matches!(t, crate::runner::Timer::QuizTick { slot: s, .. } if s == &slot));
                 self.e.video.clear(&slot, sd_core::engines::Transition::Cut);
+                self.release_slot(&slot);
                 Ok(true)
             }
             _ => {
                 let dur = TimeUs::from_secs(p.duration_sec as i64);
                 let end_time = self.now() + dur;
+                self.timers.retain(|_, t| !matches!(t, crate::runner::Timer::QuizTick { slot: s, .. } if s == &slot));
                 self.take_slot(&slot, &cue.id);
+                self.quiz_timers.insert(slot.clone(), crate::runner::QuizTimerState {
+                    cue_id: cue.id.clone(),
+                    params: p.clone(),
+                    remaining_sec: p.duration_sec,
+                    duration_sec: p.duration_sec,
+                    end_time,
+                });
                 self.render_quiz_timer(&cue.id, &slot, p.duration_sec);
                 let next_tick = self.now() + TimeUs::from_millis(1000);
                 self.schedule(next_tick, crate::runner::Timer::QuizTick {
@@ -1077,7 +1088,8 @@ impl ShowRunner {
             | C::LayerResume { .. }
             | C::LayerClear { .. }
             | C::LayerSeek { .. }
-            | C::LayerLoop { .. } => self.layer_command(cmd),
+            | C::LayerLoop { .. }
+            | C::LayerTimer { .. } => self.layer_command(cmd),
             C::LayerOpacity {
                 screen,
                 layer,

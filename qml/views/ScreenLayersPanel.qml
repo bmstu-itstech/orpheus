@@ -58,6 +58,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.minimumHeight: 120
+        interactive: !lp.isDraggingLayer
         model: lp.layers ? lp.layers.model : null
         clip: true
         delegate: Rectangle {
@@ -135,11 +136,12 @@ ColumnLayout {
                         lp.ghost.x = p.x - 10
                         lp.ghost.y = p.y - 14
 
-                        const listPt = mapToItem(list.contentItem, mouse.x, mouse.y)
-                        let target = list.indexAt(10, listPt.y)
+                        const ptInList = mapToItem(list, mouse.x, mouse.y)
+                        const targetY = ptInList.y + list.contentY
+                        let target = list.indexAt(10, targetY)
                         if (target < 0) {
-                            if (listPt.y <= 0) target = 0
-                            else if (listPt.y >= list.contentHeight) target = list.count - 1
+                            if (targetY <= 0) target = 0
+                            else target = Math.min(list.count - 1, Math.max(0, Math.floor(targetY / 52)))
                         }
                         if (target >= 0 && target < list.count && target !== lp.dragTargetViewIdx) {
                             lp.dragTargetViewIdx = target
@@ -158,10 +160,8 @@ ColumnLayout {
                         lp.dragLayerId = ""
                         if (lp.ghost) lp.ghost.finish()
                         if (fromViewIdx >= 0 && toViewIdx >= 0 && fromViewIdx !== toViewIdx && lp.screen && lp.layers) {
-                            const targetLayer = lp.layers.get(toViewIdx)
-                            if (targetLayer) {
-                                lp.edit("layer.move", { screen: lp.screen.uid, layer: uid, index: targetLayer.index })
-                            }
+                            const targetIndex = (lp.layers.count - 1) - toViewIdx
+                            lp.edit("layer.move", { screen: lp.screen.uid, layer: uid, index: targetIndex })
                         }
                     }
                 }
@@ -198,19 +198,19 @@ ColumnLayout {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: l.st.asset ? (l.st.kind === "video" ? (l.st.paused ? "⏸ " : "▶ ") : (l.st.kind === "document" ? "📄 " : "▣ ")) + l.st.name + (l.st.kind === "document" && l.st.pages ? " (" + (l.st.page || 1) + "/" + l.st.pages + ")" : "") : qsTr("empty")
-                        faint: !l.st.asset
+                        text: l.st.kind === "timer" ? ("⏱ " + l.st.name + " (" + (l.st.page || 0) + "с)") : (l.st.asset ? (l.st.kind === "video" ? (l.st.paused ? "⏸ " : "▶ ") : (l.st.kind === "document" ? "📄 " : "▣ ")) + l.st.name + (l.st.kind === "document" && l.st.pages ? " (" + (l.st.page || 1) + "/" + l.st.pages + ")" : "") : qsTr("empty"))
+                        faint: !l.st.asset && l.st.kind !== "timer"
                         font.pixelSize: Theme.f.sm
                     }
                     Rectangle {   // progress
                         Layout.fillWidth: true
                         Layout.preferredHeight: 2
                         color: Theme.c.bg
-                        visible: !!l.st.duration_us && l.st.kind === "video"
+                        visible: !!l.st.duration_us && (l.st.kind === "video" || l.st.kind === "timer")
                         Rectangle {
                             height: parent.height
                             width: parent.width * Math.min(1, (l.st.position_us || 0) / Math.max(1, l.st.duration_us || 1))
-                            color: l.st.paused ? Theme.c.warning : Theme.c.running
+                            color: l.st.kind === "timer" ? "#ffcc00" : (l.st.paused ? Theme.c.warning : Theme.c.running)
                         }
                     }
                 }
@@ -218,11 +218,9 @@ ColumnLayout {
             DropArea {
                 id: drop
                 anchors.fill: parent
-                keys: ["asset", "layer"]
+                keys: ["asset"]
                 onDropped: (d) => {
                     if (d.keys.indexOf("asset") >= 0) lp.play(l.uid, d.source.payload)
-                    else if (d.keys.indexOf("layer") >= 0 && d.source.payload !== l.uid && lp.screen)
-                        lp.edit("layer.move", { screen: lp.screen.uid, layer: d.source.payload, index: l.index })
                     d.accept()
                 }
             }

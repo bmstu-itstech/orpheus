@@ -38,7 +38,7 @@ ColumnLayout {
     }
     FolderDialog {
         id: openDialog
-        title: qsTr("Open project (the .sdshow folder)")
+        title: qsTr("Open project (the .orpheus / .sdshow folder)")
         currentFolder: pc.folder !== "" ? "file://" + pc.folder : ""
         onAccepted: Backend.openProject(selectedFolder.toString(), pc.saveFirst)
     }

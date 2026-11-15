@@ -955,32 +955,10 @@ impl qobject::Backend {
     pub fn start_quick_timer(&self, screen: &QString, layer: &QString, duration_sec: i32) {
         let (screen, layer) = (s(screen), s(layer));
         let dur = if duration_sec <= 0 { 30 } else { duration_sec as u32 };
-        let cue_name = format!("Таймер {dur}с");
-        let mut cue = sd_model::cue::Cue::new(sd_model::cue::kinds::QUIZ_TIMER, &cue_name);
-        cue.params = serde_json::json!({
-            "screen": screen,
-            "layer": layer,
-            "duration_sec": dur,
-            "text_color": "#ffcc00",
-            "bg_color": "#181824ee",
-            "show_bg": true,
-            "font_style": "digital",
-            "action": "start"
-        });
-        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
-            let list = doc.cue_lists().next().map(|s| s.id.clone());
-            if let Some(list_id) = list {
-                Ok(vec![CommandPayload::CueInsert {
-                    sequence: list_id,
-                    parent: None,
-                    index: None,
-                    cue: cue.clone(),
-                }, CommandPayload::CueStart {
-                    cue: sd_model::command::CueRef::Id { id: cue.id.clone() },
-                }])
-            } else {
-                Ok(vec![])
-            }
+        self.job(CmdJob::Send(Box::new(CommandPayload::LayerTimer {
+            screen,
+            layer,
+            duration_sec: dur,
         })));
     }
 

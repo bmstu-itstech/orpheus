@@ -86,6 +86,8 @@ pub fn info_plist(executable: &str, version: &str) -> String {
 			<dict>
 				<key>public.filename-extension</key>
 				<array>
+					<string>orpheus</string>
+					<string>orpheusshow</string>
 					<string>sdshow</string>
 				</array>
 			</dict>

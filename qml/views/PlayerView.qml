@@ -420,6 +420,7 @@ Rectangle {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
+                    interactive: !pv.isDraggingTrack
                     model: items.model
                     boundsBehavior: Flickable.StopAtBounds
                     C.ScrollBar.vertical: C.ScrollBar { }
@@ -581,11 +582,12 @@ Rectangle {
                                         pv.ghost.x = p.x - 10
                                         pv.ghost.y = p.y - 14
 
-                                        const listPt = mapToItem(itemList.contentItem, e.x, e.y)
-                                        let target = itemList.indexAt(10, listPt.y)
+                                        const ptInList = mapToItem(itemList, e.x, e.y)
+                                        const targetY = ptInList.y + itemList.contentY
+                                        let target = itemList.indexAt(10, targetY)
                                         if (target < 0) {
-                                            if (listPt.y <= 0) target = 0
-                                            else if (listPt.y >= itemList.contentHeight) target = itemList.count - 1
+                                            if (targetY <= 0) target = 0
+                                            else target = Math.min(itemList.count - 1, Math.max(0, Math.floor(targetY / Theme.s.row)))
                                         }
                                         if (target >= 0 && target < itemList.count && target !== pv.dragTargetIndex) {
                                             pv.dragTargetIndex = target
@@ -604,7 +606,8 @@ Rectangle {
                                         pv.dragItemUid = ""
                                         if (pv.ghost) pv.ghost.finish()
                                         if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
-                                            Backend.movePlaylistItem(pv.pid, pv.player.playlist, uid, toIdx)
+                                            const destIdx = (fromIdx < toIdx) ? (toIdx + 1) : toIdx
+                                            Backend.movePlaylistItem(pv.pid, pv.player.playlist, uid, destIdx)
                                         }
                                     }
                                 }

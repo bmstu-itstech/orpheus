@@ -40,7 +40,10 @@ Rectangle {
     readonly property string projectMediaDir: FsBrowser.projectMediaDir(lib.projectKey)
     readonly property string projectName: {
         const bn = lib.baseName(lib.projectKey)
-        return bn.endsWith(".sdshow") ? bn.substring(0, bn.length - 7) : bn
+        if (bn.endsWith(".orpheus")) return bn.substring(0, bn.length - 8)
+        if (bn.endsWith(".orpheusshow")) return bn.substring(0, bn.length - 12)
+        if (bn.endsWith(".sdshow")) return bn.substring(0, bn.length - 7)
+        return bn
     }
 
     Settings {

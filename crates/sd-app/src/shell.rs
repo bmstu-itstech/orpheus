@@ -12,7 +12,7 @@ use sd_core::telemetry::TelemetryHub;
 use sd_model::command::TestSignal;
 use sd_model::entities::{Buses, Outputs};
 use sd_storage::AppSettings;
-use sd_storage::project::{PROJECT_EXTENSION, SHOW_FILE};
+use sd_storage::project::{LEGACY_PROJECT_EXTENSION, PROJECT_EXTENSION, SHOW_FILE};
 use sd_ui::{LibreOfficeInfo, RecentProject, ShellServices, UiSettings};
 
 /// Name of the demo project created from the wizard / welcome screen.
@@ -71,9 +71,9 @@ pub fn is_project(path: &Path) -> bool {
     path.join(SHOW_FILE).is_file()
 }
 
-/// `path` with the `.sdshow` extension (added when missing).
+/// `path` with the `.orpheus` extension (added when missing, preserves `.sdshow` / `.orpheusshow`).
 pub fn with_project_extension(path: &Path) -> PathBuf {
-    if path.extension().is_some_and(|e| e == PROJECT_EXTENSION) {
+    if path.extension().is_some_and(|e| e == PROJECT_EXTENSION || e == LEGACY_PROJECT_EXTENSION || e == "orpheusshow") {
         path.to_path_buf()
     } else {
         let mut s = path.as_os_str().to_owned();

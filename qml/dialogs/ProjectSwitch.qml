@@ -47,7 +47,7 @@ Item {
     }
     FolderDialog {
         id: openDialog
-        title: qsTr("Open project (the .sdshow folder)")
+        title: qsTr("Open project (the .orpheus / .sdshow folder)")
         currentFolder: ps.folder !== "" ? "file://" + ps.folder : ""
         onAccepted: ps.openAt(selectedFolder.toString())
     }
