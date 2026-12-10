@@ -12,6 +12,7 @@
 //!
 //! See `README.md` for the public API, the OSC address table and the security defaults.
 
+pub mod fader;
 pub mod http;
 pub mod keyboard;
 pub mod mapping;

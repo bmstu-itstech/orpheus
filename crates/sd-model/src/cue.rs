@@ -95,6 +95,12 @@ pub enum Trigger {
         timeline: crate::timeline::TimelineId,
         marker: crate::timeline::MarkerId,
     },
+    /// TRG-03: Fired when presentation reaches a specific slide.
+    Slide {
+        slide: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        asset: Option<crate::ids::AssetId>,
+    },
     #[serde(untagged)]
     Unknown(serde_json::Value),
 }
@@ -291,24 +297,35 @@ impl Sequence {
         col_idx: usize,
         layer_name_or_num: &str,
     ) -> Option<(&Cue, bool)> {
+        self.board_effective_cell_where(col_idx, |cell| {
+            cell.params.get("layer").is_some_and(|l| {
+                if let Some(s) = l.as_str() {
+                    s == layer_name_or_num
+                        || (s.parse::<usize>().is_ok()
+                            && s.parse::<usize>().ok() == layer_name_or_num.parse::<usize>().ok())
+                } else if let Some(n) = l.as_u64() {
+                    n.to_string() == layer_name_or_num
+                        || (layer_name_or_num.parse::<u64>().ok() == Some(n))
+                } else {
+                    false
+                }
+            })
+        })
+    }
+
+    /// BRD-04 with a caller-defined row test: the cell of column `col_idx` for which `is_row`
+    /// holds, else the nearest one from an earlier column. Returns `(cell, is_inherited)`.
+    /// Multi-screen boards key rows by (screen, layer) — see `Document::layer_slot_of`.
+    pub fn board_effective_cell_where(
+        &self,
+        col_idx: usize,
+        is_row: impl Fn(&Cue) -> bool,
+    ) -> Option<(&Cue, bool)> {
         if col_idx >= self.children.len() {
             return None;
         }
         for (i, col) in self.children[..=col_idx].iter().enumerate().rev() {
-            if let Some(cell) = col.children.iter().find(|cell| {
-                cell.params.get("layer").is_some_and(|l| {
-                    if let Some(s) = l.as_str() {
-                        s == layer_name_or_num
-                            || (s.parse::<usize>().is_ok()
-                                && s.parse::<usize>().ok() == layer_name_or_num.parse::<usize>().ok())
-                    } else if let Some(n) = l.as_u64() {
-                        n.to_string() == layer_name_or_num
-                            || (layer_name_or_num.parse::<u64>().ok() == Some(n))
-                    } else {
-                        false
-                    }
-                })
-            }) {
+            if let Some(cell) = col.children.iter().find(|cell| is_row(cell)) {
                 return Some((cell, i != col_idx));
             }
         }

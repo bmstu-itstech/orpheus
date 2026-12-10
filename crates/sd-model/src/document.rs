@@ -67,6 +67,36 @@ impl Document {
             .iter()
             .find(|s| s.id.as_str() == key || s.name == key || slug(&s.name) == key)
     }
+    /// Where a cue's `screen` / `layer` params point, resolved the way the engine does
+    /// (`resolve_slot`): `(screen index, 0-based layer index)`. A missing / non-string `screen`
+    /// means the first screen; `layer` is a 1-based number, or a layer name / id, or a numeric
+    /// string. `None` when the screen is unknown or `layer` is missing / unresolvable.
+    pub fn layer_slot_of(&self, params: &serde_json::Value) -> Option<(usize, usize)> {
+        let s_idx = match params.get("screen").and_then(|v| v.as_str()) {
+            Some(k) => self
+                .screens
+                .iter()
+                .position(|s| s.id.as_str() == k || s.name == k || slug(&s.name) == k)?,
+            None if self.screens.is_empty() => return None,
+            None => 0,
+        };
+        let l = params.get("layer")?;
+        let l_idx = match (l.as_u64(), l.as_str()) {
+            (Some(n), _) => (n as usize).saturating_sub(1),
+            (None, Some(name)) => {
+                match self.screens[s_idx]
+                    .layers
+                    .iter()
+                    .position(|l| l.name == name || l.id.as_str() == name)
+                {
+                    Some(i) => i,
+                    None => name.trim().parse::<usize>().ok().filter(|n| *n >= 1)? - 1,
+                }
+            }
+            _ => return None,
+        };
+        Some((s_idx, l_idx))
+    }
     pub fn sequence(&self, id: &SequenceId) -> Option<&Arc<Sequence>> {
         self.sequences.iter().find(|s| &s.id == id)
     }

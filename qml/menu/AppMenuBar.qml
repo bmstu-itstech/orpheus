@@ -164,7 +164,7 @@ Rectangle {
             title: qsTr("Add cue")
             enabled: bar.editable
             Instantiator {
-                model: ["memo", "wait", "group", "player", "fade", "screen", "transport"]
+                model: ["document", "quiz.timer", "memo", "wait", "group", "player", "fade", "screen", "transport"]
                 delegate: AppMenuItem {
                     required property string modelData
                     text: Labels.kind(modelData)
@@ -233,9 +233,10 @@ Rectangle {
         id: viewMenu
         onAboutToHide: bar.menuClosed(3)
         AppMenuItem { text: qsTr("Cue List"); enabled: bar.editable; mark: bar.centerTab === 0; onTriggered: bar.run("tab:0") }
-        AppMenuItem { text: qsTr("Player"); enabled: bar.editable; mark: bar.centerTab === 1; onTriggered: bar.run("tab:1") }
-        AppMenuItem { text: qsTr("Screens"); enabled: bar.editable; mark: bar.centerTab === 2; onTriggered: bar.run("tab:2") }
-        AppMenuItem { text: qsTr("Timeline"); enabled: bar.editable; mark: bar.centerTab === 3; onTriggered: bar.run("tab:3") }
+        AppMenuItem { text: qsTr("Board"); enabled: bar.editable; mark: bar.centerTab === 1; onTriggered: bar.run("tab:1") }
+        AppMenuItem { text: qsTr("Player"); enabled: bar.editable; mark: bar.centerTab === 2; onTriggered: bar.run("tab:2") }
+        AppMenuItem { text: qsTr("Screens"); enabled: bar.editable; mark: bar.centerTab === 3; onTriggered: bar.run("tab:3") }
+        AppMenuItem { text: qsTr("Timeline"); enabled: bar.editable; mark: bar.centerTab === 4; onTriggered: bar.run("tab:4") }
         AppMenuSeparator { }
         AppMenuItem { text: qsTr("Toolbar"); enabled: bar.editable; mark: bar.toolbarVisible; onTriggered: bar.run("toggle.toolbar") }
         AppMenuItem { text: qsTr("Library"); enabled: bar.editable; mark: bar.libraryVisible; onTriggered: bar.run("toggle.library") }
@@ -260,6 +261,7 @@ Rectangle {
         AppMenuItem { text: qsTr("Command palette…"); shortcut: "Ctrl+K"; onTriggered: bar.run("palette") }
         AppMenuSeparator { }
         AppMenuItem { text: qsTr("Equalizer…"); onTriggered: bar.run("equalizer") }
+        AppMenuItem { text: qsTr("MIDI controllers…"); onTriggered: bar.run("midi") }
         AppMenuItem { text: qsTr("Plugins…"); enabled: bar.editable; onTriggered: bar.run("plugins") }
         AppMenuItem { text: qsTr("Settings…"); enabled: bar.editable; onTriggered: bar.run("settings") }
         AppMenuSeparator { }

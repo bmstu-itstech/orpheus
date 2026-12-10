@@ -290,6 +290,35 @@
             "marker"
           ]
         },
+        {
+          "description": "TRG-03: Fired when presentation reaches a specific slide.",
+          "type": "object",
+          "properties": {
+            "asset": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "slide"
+            },
+            "slide": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "slide"
+          ]
+        },
         true
       ]
     }

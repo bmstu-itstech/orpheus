@@ -44,8 +44,17 @@ Sheet {
             Select {
                 width: parent.width
                 value: String(d.s.buffer_size)
-                model: ["64", "128", "256", "512", "1024"].map(n => ({ value: n, text: n }))
+                model: ["64", "128", "256", "512", "1024", "2048"].map(n => ({ value: n, text: n }))
                 onPicked: (v) => d.s = Object.assign({}, d.s, { buffer_size: parseInt(v) })
+            }
+        }
+        FormRow {
+            label: qsTr("Sample rate, Hz")
+            Select {
+                width: parent.width
+                value: String(d.s.sample_rate)
+                model: ["44100", "48000", "88200", "96000", "192000"].map(n => ({ value: n, text: n }))
+                onPicked: (v) => d.s = Object.assign({}, d.s, { sample_rate: Number(v) })
             }
         }
         FormRow {

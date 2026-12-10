@@ -85,6 +85,7 @@ impl ShowRunner {
         shown.map_err(|e| CommandError::invalid(e.to_string()))?;
         // The previous content's sound goes with its picture (crossfades on a dissolve).
         self.stop_slot_audio(slot, transition_fade(transition));
+        self.cancel_quiz_timer(slot);
         let audio_path = sound.as_ref().map(|s| s.path.clone());
         let at = self.now() + lead;
         let audio = sound.and_then(|s| self.start_video_sound(s, at));
@@ -106,9 +107,34 @@ impl ShowRunner {
         Ok(is_image)
     }
 
+    /// Stop the countdown of a quiz timer on `slot` (new content replaces it): without this
+    /// the next tick would paint the timer over the new picture.
+    pub(crate) fn cancel_quiz_timer(&mut self, slot: &LayerSlot) {
+        if self.quiz_timers.remove(slot).is_some() {
+            self.timers
+                .retain(|_, tm| !matches!(tm, Timer::QuizTick { slot: s, .. } if s == slot));
+        }
+    }
+
+    /// Prepare `slot` for a quiz timer: whatever was on it (video and its sound, document,
+    /// previous timer, owning cue other than `cue`) goes away.
+    pub(crate) fn clear_slot_for_timer(&mut self, slot: &LayerSlot, cue: Option<&CueId>) {
+        if self.slot_owner.contains_key(slot) && self.slot_owner.get(slot) != cue {
+            self.release_slot(slot);
+        } else {
+            self.cancel_quiz_timer(slot);
+        }
+        self.remove_layer_media(slot, Ramp::INSTANT);
+        if self.docs.remove(slot).is_some() && self.presenter.as_ref() == Some(slot) {
+            self.presenter = None;
+        }
+        self.slide_fired.remove(slot);
+    }
+
     /// The operator takes a slot away from the cue that owns it (the cue stops when it has
     /// nothing else running).
     pub(crate) fn release_slot(&mut self, slot: &LayerSlot) {
+        self.cancel_quiz_timer(slot);
         let Some(prev) = self.slot_owner.remove(slot) else {
             return;
         };
@@ -139,7 +165,7 @@ impl ShowRunner {
                     .asset(asset)
                     .ok_or_else(|| CommandError::not_found("asset", asset.as_str()))?;
                 if matches!(a.kind, AssetKind::Pdf | AssetKind::Pptx) {
-                    let path = self.path(&a)?;
+                    let path = self.path(a)?;
                     let info = self
                         .e
                         .docs
@@ -161,6 +187,7 @@ impl ShowRunner {
                     );
                     self.release_slot(&slot);
                     self.remove_layer_media(&slot, Ramp::INSTANT);
+                    self.slide_fired.remove(&slot);
                     self.presenter = Some(slot.clone());
                     if total > 0 {
                         self.show_page(&slot, sd_core::engines::Transition::Cut)?;
@@ -223,7 +250,8 @@ impl ShowRunner {
                 self.remove_layer_media(&slot, transition_fade(t));
                 self.docs.remove(&slot);
                 self.quiz_timers.remove(&slot);
-                self.timers.retain(|_, tm| !matches!(tm, Timer::QuizTick { slot: s, .. } if s == &slot));
+                self.timers
+                    .retain(|_, tm| !matches!(tm, Timer::QuizTick { slot: s, .. } if s == &slot));
                 if self.presenter.as_ref() == Some(&slot) {
                     self.presenter = None;
                 }
@@ -236,8 +264,8 @@ impl ShowRunner {
             } => {
                 let slot = self.resolve_slot(Some(screen), &layer_ref(layer))?;
                 let dur = (*duration_sec).max(1);
+                self.clear_slot_for_timer(&slot, None);
                 let end_time = self.now() + TimeUs::from_secs(dur as i64);
-                self.timers.retain(|_, tm| !matches!(tm, Timer::QuizTick { slot: s, .. } if s == &slot));
                 let params = crate::quiz_timer::QuizTimerParams {
                     screen: Some(screen.clone()),
                     layer: LayerRef::Name(layer.clone()),
@@ -249,16 +277,26 @@ impl ShowRunner {
                     action: "start".to_string(),
                 };
                 let cue_id = sd_model::ids::CueId::new();
-                self.quiz_timers.insert(slot.clone(), crate::runner::QuizTimerState {
-                    cue_id: cue_id.clone(),
-                    params,
-                    remaining_sec: dur,
-                    duration_sec: dur,
-                    end_time,
-                });
+                self.quiz_timers.insert(
+                    slot.clone(),
+                    crate::runner::QuizTimerState {
+                        cue_id: cue_id.clone(),
+                        params,
+                        remaining_sec: dur,
+                        duration_sec: dur,
+                        end_time,
+                    },
+                );
                 self.render_quiz_timer(&cue_id, &slot, dur);
                 let next_tick = self.now() + TimeUs::from_millis(1000);
-                self.schedule(next_tick, Timer::QuizTick { cue: cue_id, slot, end_time });
+                self.schedule(
+                    next_tick,
+                    Timer::QuizTick {
+                        cue: cue_id,
+                        slot,
+                        end_time,
+                    },
+                );
                 Ok(())
             }
             C::LayerSeek {
@@ -412,7 +450,7 @@ impl ShowRunner {
                 self.e.video.clear(slot, Transition::Cut);
             }
         }
-        for (slot, _doc) in &self.docs {
+        for slot in self.docs.keys() {
             if remap(slot).is_none() {
                 self.e.video.clear(slot, Transition::Cut);
             }
@@ -440,10 +478,19 @@ impl ShowRunner {
                 .filter_map(|(k, v)| remap(&k).map(|k| (k, v)))
                 .collect();
         }
+        for (slot, voice) in &self.slide_audio {
+            if remap(slot).is_none()
+                && let Some(v) = voice
+            {
+                self.e.audio.stop(*v, Ramp::INSTANT);
+            }
+        }
+        rekey(&mut self.slide_audio, &remap);
         rekey(&mut self.layer_media, &remap);
         rekey(&mut self.slot_owner, &remap);
         rekey(&mut self.docs, &remap);
         rekey(&mut self.quiz_timers, &remap);
+        rekey(&mut self.slide_fired, &remap);
         self.presenter = self.presenter.as_ref().and_then(&remap);
         for r in self.runs.values_mut() {
             r.slots = r.slots.iter().filter_map(&remap).collect();
@@ -467,7 +514,7 @@ impl ShowRunner {
                     let secs = timer_st.remaining_sec % 60;
                     hub.slot(&key).set(serde_json::json!({
                         "asset": "",
-                        "name": format!("⏱ Таймер {:02}:{:02}", mins, secs),
+                        "name": format!("⏱ Timer {:02}:{:02}", mins, secs),
                         "kind": "timer",
                         "page": timer_st.remaining_sec,
                         "pages": timer_st.duration_sec,

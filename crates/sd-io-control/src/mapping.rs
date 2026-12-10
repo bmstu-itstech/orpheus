@@ -222,7 +222,13 @@ impl MappingResolver {
     /// Everything a project binds, in priority order: `mappings.json`, then the cue triggers
     /// (TRG-01 hotkey / MIDI / OSC / HTTP → start that cue), then the built-in profiles.
     pub fn for_document(doc: &sd_model::Document) -> Self {
-        let mut v = doc.mappings.mappings.clone();
+        let mut v: Vec<Mapping> = doc
+            .mappings
+            .mappings
+            .iter()
+            .filter(|m| !m.source.is_unassigned())
+            .map(|m| resolve_player_bus(doc, m))
+            .collect();
         v.extend(cue_trigger_mappings(doc));
         v.extend(cue_list_profile().mappings);
         v.extend(presentation_profile().mappings);
@@ -262,6 +268,31 @@ impl MappingResolver {
     pub fn conflicts(&self) -> Vec<Conflict> {
         find_conflicts(&self.mappings)
     }
+}
+
+/// Bus targets written as `player:<player id or name>` mean "the bus this player plays
+/// into" (player volume / mute, CTL-43). Resolved whenever the document changes, so moving the
+/// player to another bus moves the mapping with it.
+pub const PLAYER_BUS_PREFIX: &str = "player:";
+
+fn resolve_player_bus(doc: &sd_model::Document, m: &Mapping) -> Mapping {
+    let mut m = m.clone();
+    let target = match m.command.as_mut() {
+        CommandPayload::BusGain { target, .. }
+        | CommandPayload::BusMute { target, .. }
+        | CommandPayload::BusSolo { target, .. } => target,
+        _ => return m,
+    };
+    if let Some(p) = target.strip_prefix(PLAYER_BUS_PREFIX) {
+        if let Some(player) = doc
+            .players
+            .iter()
+            .find(|x| x.id.as_str() == p || x.name == p)
+        {
+            *target = player.bus.clone();
+        }
+    }
+    m
 }
 
 /// A named set of bindings, exportable / importable as JSON (CTL-40).
@@ -309,16 +340,15 @@ impl Profile {
 
 /// Builds a key mapping.
 pub fn key_mapping(id: &str, key: &str, ctx: MappingContext, cmd: CommandPayload) -> Mapping {
-    Mapping {
-        id: MappingId::from_raw(id),
-        source: ControlSource::Key {
+    Mapping::new(
+        MappingId::from_raw(id),
+        ControlSource::Key {
             key: key.to_owned(),
             modifiers: Vec::new(),
         },
-        context: ctx,
-        command: Box::new(cmd),
-        extra: Extra::new(),
-    }
+        ctx,
+        cmd,
+    )
 }
 
 /// The document target controlled by the clicker (DOC-31).
@@ -543,18 +573,14 @@ pub fn cue_trigger_mappings(doc: &sd_model::Document) -> Vec<Mapping> {
                     },
                     _ => continue,
                 };
-                out.push(Mapping {
-                    id: sd_model::ids::MappingId::from_raw(format!(
-                        "trigger:{}:{i}",
-                        cue.id.as_str()
-                    )),
+                out.push(Mapping::new(
+                    sd_model::ids::MappingId::from_raw(format!("trigger:{}:{i}", cue.id.as_str())),
                     source,
-                    context: MappingContext::Global,
-                    command: Box::new(CommandPayload::CueStart {
+                    MappingContext::Global,
+                    CommandPayload::CueStart {
                         cue: sd_model::CueRef::id(cue.id.clone()),
-                    }),
-                    extra: Default::default(),
-                });
+                    },
+                ));
             }
         }
     }
@@ -567,6 +593,7 @@ pub fn midi_source(msg: MidiMessageKind, channel: Option<u8>, number: Option<u8>
         MidiMessageKind::NoteOn | MidiMessageKind::NoteOff => (number, None, None),
         MidiMessageKind::ControlChange => (None, number, None),
         MidiMessageKind::ProgramChange => (None, None, number),
+        MidiMessageKind::PitchBend => (None, None, None),
     };
     ControlSource::Midi {
         msg,
@@ -881,5 +908,43 @@ mod tests {
             r.resolve(&key_source("Space", &[]), MappingContext::CueList)
                 .is_some()
         );
+    }
+
+    #[test]
+    fn ctl_43_player_bus_targets_and_unassigned_sources() {
+        use sd_model::entities::Player;
+        let mut d = sd_model::Document::new_default("T", "2026-01-01T00:00:00Z", "0");
+        let music = d.buses.by_name_or_id("music").unwrap().id.clone();
+        let p = Player::new("Walk-in", music.as_str());
+        let pid = p.id.clone();
+        d.players.push(std::sync::Arc::new(p));
+        let src = midi_source(MidiMessageKind::ControlChange, Some(1), Some(7));
+        let m = std::sync::Arc::make_mut(&mut d.mappings);
+        m.mappings.push(Mapping::new(
+            MappingId::from_raw("vol"),
+            src.clone(),
+            MappingContext::Global,
+            CommandPayload::BusGain {
+                target: format!("{PLAYER_BUS_PREFIX}{}", pid.as_str()),
+                db: 0.0,
+                ramp_us: None,
+            },
+        ));
+        m.mappings.push(Mapping::new(
+            MappingId::from_raw("none"),
+            ControlSource::Unassigned,
+            MappingContext::Global,
+            CommandPayload::Go,
+        ));
+        let r = MappingResolver::for_document(&d);
+        assert!(matches!(
+            r.resolve(&src, MappingContext::Global),
+            Some(CommandPayload::BusGain { target, .. }) if *target == music.as_str()
+        ));
+        assert!(r.mappings().iter().all(|m| m.id.as_str() != "none"));
+        assert!(!source_matches(
+            &ControlSource::Unassigned,
+            &ControlSource::Unassigned
+        ));
     }
 }

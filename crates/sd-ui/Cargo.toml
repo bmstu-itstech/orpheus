@@ -9,7 +9,6 @@ license.workspace = true
 [dependencies]
 sd-model.workspace = true
 sd-core.workspace = true
-sd-audio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

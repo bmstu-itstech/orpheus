@@ -35,4 +35,4 @@ pub use project::{
     load_project, save_project,
 };
 pub use relink::{RelinkContext, RelinkReport, relink};
-pub use settings::AppSettings;
+pub use settings::{AppSettings, MidiSettings};

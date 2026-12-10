@@ -19,6 +19,7 @@ pub mod fsbrowse;
 pub mod i18n;
 pub mod keys;
 pub mod messages;
+pub mod midi_map;
 pub mod model;
 pub mod palette;
 pub mod panic_gesture;
@@ -40,8 +41,9 @@ use cxx_qt_lib::QGuiApplication;
 pub use context::{StartMode, StartOptions, UiContext, UiOptions};
 pub use frames::output_sink;
 pub use services::{
-    ActionRow, CheckRow, DisplayFact, DocSummary, LibreOfficeInfo, NullServices, PluginRow,
-    RecentProject, RecoveryInfo, ShellServices, UiServices, UiSettings,
+    ActionRow, CheckRow, DisplayFact, DocSummary, LibreOfficeInfo, MidiActivityRow, MidiMonitorRow,
+    MidiPortRow, MidiSettingsUi, MidiStatus, NullServices, PluginRow, RecentProject, RecoveryInfo,
+    ShellServices, UiServices, UiSettings,
 };
 
 /// UI language in use (`ru` / `en`).

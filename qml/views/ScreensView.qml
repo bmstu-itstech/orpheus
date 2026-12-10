@@ -110,9 +110,18 @@ Rectangle {
         sv.layoutReady = true
     }
 
+    Flickable {
+        id: viewport
+        anchors.fill: parent
+        clip: true
+        contentWidth: Math.max(width, 800)
+        contentHeight: Math.max(height, 520)
+        C.ScrollBar.horizontal: C.ScrollBar {}
+        C.ScrollBar.vertical: C.ScrollBar {}
     C.SplitView {
         id: split
-        anchors.fill: parent
+        width: viewport.contentWidth
+        height: viewport.contentHeight
         orientation: Qt.Horizontal
         handle: SplitHandle { orientation: Qt.Horizontal }
         onResizingChanged: if (!resizing) sv.saveLayout()
@@ -183,8 +192,12 @@ Rectangle {
             onResizingChanged: if (!resizing) sv.saveLayout()
 
             Item {
+                id: previewPane
                 C.SplitView.fillHeight: true
                 C.SplitView.minimumHeight: 200
+                clip: true
+                // Narrow centre column: the screen buttons keep only their icons (+ tooltips).
+                readonly property bool narrow: width < 560
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: Theme.sp.md
@@ -207,19 +220,22 @@ Rectangle {
                             font.pixelSize: Theme.f.sm
                         }
                         Btn {
-                            text: qsTr("Blackout"); icon: "■"
+                            text: previewPane.narrow ? "" : qsTr("Blackout"); icon: "■"
+                            tip: qsTr("Blackout")
                             checked: sv.cur ? sv.cur.blackout : false
                             enabled: !!sv.cur
                             onClicked: sv.send({ kind: "screen.blackout", target: sv.cur.uid, on: !sv.cur.blackout, fade_us: 500000 })
                         }
                         Btn {
-                            text: qsTr("Freeze"); icon: "❄"
+                            text: previewPane.narrow ? "" : qsTr("Freeze"); icon: "❄"
+                            tip: qsTr("Freeze")
                             checked: sv.cur ? sv.cur.freeze : false
                             enabled: !!sv.cur
                             onClicked: sv.send({ kind: "screen.freeze", target: sv.cur.uid, on: !sv.cur.freeze })
                         }
                         Btn {
-                            text: qsTr("Test pattern"); icon: "▦"
+                            text: previewPane.narrow ? "" : qsTr("Test pattern"); icon: "▦"
+                            tip: qsTr("Test pattern")
                             checked: sv.cur ? sv.cur.testPattern : false
                             enabled: !!sv.cur
                             onClicked: sv.send({ kind: "screen.test_pattern", target: sv.cur.uid, on: !sv.cur.testPattern })
@@ -356,6 +372,7 @@ Rectangle {
         }
     }
 
+    }
     // Scripted end-to-end check (ORPHEUS_UI_TEST=screens-play): drop the first video of the
     // library on the top layer like the operator would, then log whether the preview shows
     // non-black frames (mean luma / share of lit pixels from the engine preview).

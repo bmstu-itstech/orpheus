@@ -881,6 +881,7 @@ impl ShowRunner {
             }
         }
         self.docs.remove(slot);
+        self.cancel_quiz_timer(slot);
     }
 
     fn sync_media(&mut self, run: &mut TlRun, tl: &Timeline, pos: TimeUs, force: bool) {

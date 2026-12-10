@@ -141,6 +141,16 @@ impl ConversionCache {
         let dir = self.entry_dir(sha, converter_version);
         std::fs::create_dir_all(&dir)?;
         let dst = dir.join("document.pdf");
+        if let Some(movies) = pdf
+            .parent()
+            .map(|p| p.join("movies"))
+            .filter(|p| p.is_dir())
+        {
+            for entry in std::fs::read_dir(movies)? {
+                let entry = entry?;
+                std::fs::rename(entry.path(), dir.join(entry.file_name()))?;
+            }
+        }
         if std::fs::rename(pdf, &dst).is_err() {
             // different file system
             let tmp = dir.join(".document.pdf.tmp");

@@ -53,11 +53,10 @@ Rectangle {
     }
 
     function loadStore() {
-        if (!lib.persist) return
         let savedFolders = []
         try {
             const m = JSON.parse(folderStore.foldersByProject || "{}")
-            savedFolders = m[lib.projectKey] || []
+            savedFolders = lib.persist ? (m[lib.projectKey] || []) : []
         } catch (e) { savedFolders = [] }
 
         const all = []
@@ -299,13 +298,13 @@ Rectangle {
                         color: node.modelData.msg ? Theme.c.error : (node.modelData.isProject ? Theme.c.accent : Theme.c.text)
                     }
                     Btn {
-                        visible: !!node.modelData.root && tma.containsMouse
+                        visible: !!node.modelData.root
                         kind: "ghost"; icon: "↻"; width: 22; height: 22
                         tip: qsTr("Refresh this folder")
                         onClicked: lib.refresh(node.modelData.path)
                     }
                     Btn {
-                        visible: !!node.modelData.root && !node.modelData.isProject && tma.containsMouse
+                        visible: !!node.modelData.root && !node.modelData.isProject
                         kind: "ghost"; icon: "✕"; width: 22; height: 22
                         tip: qsTr("Remove folder from panel (files stay on disk)")
                         onClicked: lib.removeFolder(node.modelData.path)

@@ -51,14 +51,21 @@ enum Cmd {
     /// Run a show headless (ARC-03): GO in Auto mode, run for `--seconds N` (default: until the cue list ends).
     Run {
         path: PathBuf,
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        rest: Vec<String>,
+        #[arg(long, value_parser = positive_seconds)]
+        seconds: Option<f64>,
+        #[arg(long)]
+        no_audio: bool,
+        /// Explicitly continue despite project validation errors.
+        #[arg(long)]
+        confirm_errors: bool,
     },
     /// Render a project's audio offline into a WAV: `render-audio <project> --out x.wav --seconds N`.
     RenderAudio {
         path: PathBuf,
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        rest: Vec<String>,
+        #[arg(long, value_parser = positive_seconds, default_value = "10")]
+        seconds: f64,
+        #[arg(long, default_value = "render.wav")]
+        out: PathBuf,
     },
     /// Collect / Package (DAT-08, S6): copy the project with all used media and local plugins
     /// into a new self-contained folder. Missing media are reported (exit 1).
@@ -107,8 +114,13 @@ fn run(cmd: Cmd) -> Result<ExitCode> {
         Cmd::Demo { path, force } => cmd_demo(&path, force),
         Cmd::Validate { path, json } => cmd_validate(&path, json),
         Cmd::Info { path } => cmd_info(&path),
-        Cmd::Run { path, rest } => cmd_run(&path, &rest),
-        Cmd::RenderAudio { path, rest } => cmd_render(&path, &rest),
+        Cmd::Run {
+            path,
+            seconds,
+            no_audio,
+            confirm_errors,
+        } => cmd_run(&path, seconds, no_audio, confirm_errors),
+        Cmd::RenderAudio { path, out, seconds } => cmd_render(&path, &out, seconds),
         Cmd::Collect {
             path,
             dest,
@@ -219,7 +231,9 @@ fn cmd_relink(
 }
 
 fn with_extension(path: &Path) -> PathBuf {
-    if path.extension().is_some_and(|e| e == PROJECT_EXTENSION || e == LEGACY_PROJECT_EXTENSION || e == "orpheusshow") {
+    if path.extension().is_some_and(|e| {
+        e == PROJECT_EXTENSION || e == LEGACY_PROJECT_EXTENSION || e == "orpheusshow"
+    }) {
         path.to_path_buf()
     } else {
         let mut s = path.as_os_str().to_owned();
@@ -247,6 +261,14 @@ fn cmd_new(path: &Path, name: Option<&str>) -> Result<ExitCode> {
 fn cmd_demo(path: &Path, force: bool) -> Result<ExitCode> {
     let root = with_extension(path);
     if force && root.exists() {
+        anyhow::ensure!(
+            !root.is_symlink()
+                && std::fs::read(root.join(".orpheus-demo")).ok().as_deref()
+                    == Some(b"Orpheus generated demo v1\n")
+                && !root.join(".lock").exists(),
+            "refusing to replace an open or unmarked project: {}",
+            root.display()
+        );
         std::fs::remove_dir_all(&root).with_context(|| format!("removing {}", root.display()))?;
     }
     let video = sd_app::demo::create_demo(&root, "Демо-собрание")?;
@@ -269,7 +291,11 @@ fn open(path: &Path) -> Result<LoadedProject> {
 fn cmd_validate(path: &Path, as_json: bool) -> Result<ExitCode> {
     let loaded = open(path)?;
     let reg = Registries::with_builtins();
-    let issues = validate(&loaded.document, &|k| reg.cue_kinds.contains(k));
+    let mut issues = validate(&loaded.document, &|k| reg.cue_kinds.contains(k));
+    issues.extend(sd_app::resolver::media_issues(
+        &loaded.document,
+        &sd_app::resolver::ProjectResolver::new(path, media_roots(vec![])),
+    ));
     let errors = issues
         .iter()
         .filter(|i| i.severity == Severity::Error)
@@ -362,20 +388,25 @@ fn cmd_info(path: &Path) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn flag<'a>(rest: &'a [String], name: &str) -> Option<&'a str> {
-    rest.iter()
-        .position(|a| a == name)
-        .and_then(|i| rest.get(i + 1))
-        .map(String::as_str)
+fn positive_seconds(raw: &str) -> Result<f64, String> {
+    raw.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .ok_or_else(|| "seconds must be finite and positive".into())
 }
 
-fn cmd_run(path: &std::path::Path, rest: &[String]) -> anyhow::Result<ExitCode> {
+fn cmd_run(
+    path: &std::path::Path,
+    seconds: Option<f64>,
+    no_audio: bool,
+    confirm_errors: bool,
+) -> anyhow::Result<ExitCode> {
     use sd_model::{Command, CommandPayload};
-    let seconds: f64 = flag(rest, "--seconds")
-        .map(str::parse)
-        .transpose()?
-        .unwrap_or(f64::INFINITY);
-    let audio = if rest.iter().any(|a| a == "--no-audio") {
+    if !confirm_errors && cmd_validate(path, false)? != ExitCode::SUCCESS {
+        anyhow::bail!("preflight failed; fix the project or explicitly pass --confirm-errors");
+    }
+    let seconds = seconds.unwrap_or(f64::INFINITY);
+    let audio = if no_audio {
         sd_app::AudioMode::Null
     } else {
         sd_app::AudioMode::Device
@@ -432,15 +463,8 @@ fn cmd_run(path: &std::path::Path, rest: &[String]) -> anyhow::Result<ExitCode> 
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_render(path: &std::path::Path, rest: &[String]) -> anyhow::Result<ExitCode> {
-    let out = flag(rest, "--out")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("render.wav"));
-    let seconds: f64 = flag(rest, "--seconds")
-        .map(str::parse)
-        .transpose()?
-        .unwrap_or(10.0);
-    let r = sd_app::offline::render_audio(path, &out, seconds)?;
+fn cmd_render(path: &std::path::Path, out: &Path, seconds: f64) -> anyhow::Result<ExitCode> {
+    let r = sd_app::offline::render_audio(path, out, seconds)?;
     println!(
         "wrote {} ({} frames @ {} Hz, peak {:.3}, max step {:.4})",
         out.display(),

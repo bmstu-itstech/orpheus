@@ -1,7 +1,7 @@
 import QtQuick
 import org.orpheus.ui
 
-// Flat button without keyboard focus (Space must always reach GO, CUE-15).
+// Tab focuses the button, Enter activates it; Space remains available for GO.
 Rectangle {
     id: b
     property string text: ""
@@ -16,6 +16,12 @@ Rectangle {
                        : Theme.c.raised
     signal clicked()
     signal pressAndHold()
+    activeFocusOnTab: enabled
+    Accessible.role: Accessible.Button
+    Accessible.name: text || tip || icon
+    Accessible.onPressAction: clicked()
+    Keys.onReturnPressed: (e) => { if (!e.isAutoRepeat) clicked(); e.accepted = true }
+    Keys.onEnterPressed: (e) => { if (!e.isAutoRepeat) clicked(); e.accepted = true }
 
     implicitWidth: Math.max(height, row.implicitWidth + 2 * Theme.sp.md)
     implicitHeight: Theme.s.control
@@ -29,7 +35,7 @@ Rectangle {
         if (ma.containsMouse) return Qt.lighter(tint, 1.12)
         return tint
     }
-    border.width: checked ? 1 : 0
+    border.width: activeFocus ? 2 : (checked ? 1 : 0)
     border.color: Theme.c.accent
     Behavior on color { ColorAnimation { duration: Theme.anim.fast } }
 

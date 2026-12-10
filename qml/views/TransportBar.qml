@@ -10,6 +10,7 @@ Rectangle {
     property string elapsed: "00:00:00"
     property string clock: ""
     signal alertsRequested()
+    signal modePicked(string mode)
     implicitHeight: Theme.s.toolbar + 8
     color: Theme.c.panel
 
@@ -119,7 +120,7 @@ Rectangle {
                 { value: "semi_auto", text: qsTr("Semi-auto") },
                 { value: "auto", text: qsTr("Auto") }
             ]
-            onPicked: (v) => bar.send({ kind: "show.mode", mode: v })
+            onPicked: (v) => bar.modePicked(v)
         }
         Segmented {
             value: bar.st.appMode || "edit"

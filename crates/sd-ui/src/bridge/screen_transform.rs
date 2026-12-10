@@ -123,6 +123,28 @@ enum Job {
     End,
 }
 
+/// The next job to run. Consecutive edits of the same layer collapse into the newest one
+/// (only the latest drag step matters); edits never move across a gesture boundary
+/// (`Begin`/`End`, which delimit the undo step) or onto another layer.
+fn next_job(pending: &mut VecDeque<Job>) -> Option<Job> {
+    let mut job = pending.pop_front()?;
+    while let (
+        Job::Edit { screen, layer, .. },
+        Some(Job::Edit {
+            screen: s2,
+            layer: l2,
+            ..
+        }),
+    ) = (&job, pending.front())
+    {
+        if screen != s2 || layer != l2 {
+            break;
+        }
+        job = pending.pop_front()?;
+    }
+    Some(job)
+}
+
 /// Layer id, content size (`None` = empty), transform shown.
 type LayerRow = (String, Option<Pt>, Transform);
 type Layers = (Arc<Document>, ViewMap, Vec<LayerRow>);
@@ -214,14 +236,16 @@ impl cxx_qt::Initialize for qobject::ScreenTransform {
                 let mut pending: VecDeque<Job> = VecDeque::new();
                 let mut reported = false;
                 loop {
-                    let job = match pending.pop_front() {
-                        Some(j) => j,
-                        None => match rx.recv() {
-                            Ok(j) => j,
+                    if pending.is_empty() {
+                        match rx.recv() {
+                            Ok(j) => pending.push_back(j),
                             Err(_) => break,
-                        },
-                    };
+                        }
+                    }
                     pending.extend(rx.try_iter());
+                    let Some(job) = next_job(&mut pending) else {
+                        continue;
+                    };
                     match job {
                         Job::Begin => {
                             reported = false;
@@ -231,10 +255,6 @@ impl cxx_qt::Initialize for qobject::ScreenTransform {
                             core.with_core(|c| c.end_undo_group());
                         }
                         Job::Edit { screen, layer, t } => {
-                            // Only the newest step matters.
-                            if matches!(pending.front(), Some(Job::Edit { .. })) {
-                                continue;
-                            }
                             let doc = core.snapshot();
                             let args = layer_set_args(&screen, &layer, &t);
                             let cmds =
@@ -472,7 +492,23 @@ impl qobject::ScreenTransform {
                 Guide::H(y) => json!({"h": map.to_view((0.0, *y)).1}),
             })
             .collect();
-        let out = json!({"guides": guides, "t": transform_json(&o.t)});
+        let cur_geom = LayerGeom {
+            canvas,
+            content: a.gesture.geom.content,
+            t: o.t.clone(),
+        };
+        let v = |p: Pt| pt(map.to_view(p));
+        let geom = json!({
+            "ok": true,
+            "corners": Value::Array(cur_geom.corners().iter().map(|p| v(*p)).collect()),
+            "edges": Value::Array((0..4).map(|i| v(cur_geom.handle_pos(Handle::Edge(i)))).collect()),
+            "rotate": v(cur_geom.rotate_handle(map.len_to_canvas(ROT_GAP_PX))),
+            "pivot": v(cur_geom.pivot()),
+            "top": v(cur_geom.handle_pos(Handle::Edge(0))),
+            "angle": cur_geom.t.rotation_deg,
+            "t": transform_json(&cur_geom.t),
+        });
+        let out = json!({"guides": guides, "t": transform_json(&o.t), "geom": geom});
         let changed = r.shown.as_ref().is_none_or(|(_, t, _)| *t != o.t);
         if changed {
             let mut rm = self.as_mut().rust_mut();
@@ -488,9 +524,19 @@ impl qobject::ScreenTransform {
 
     pub fn end(mut self: Pin<&mut Self>) {
         let mut r = self.as_mut().rust_mut();
-        if r.active.take().is_some() {
-            if let Some((_, _, at)) = r.shown.as_mut() {
+        if let Some(a) = r.active.take() {
+            let final_edit = if let Some((_, t, at)) = r.shown.as_mut() {
                 *at = Instant::now();
+                Some(t.clone())
+            } else {
+                None
+            };
+            if let Some(t) = final_edit {
+                r.send(Job::Edit {
+                    screen: a.screen,
+                    layer: a.layer,
+                    t,
+                });
             }
             r.send(Job::End);
         }
@@ -525,5 +571,52 @@ impl qobject::ScreenTransform {
         let mut r = self.as_mut().rust_mut();
         r.shown = Some((layer.clone(), t.clone(), Instant::now()));
         r.send(Job::Edit { screen, layer, t });
+    }
+}
+
+#[cfg(test)]
+mod job_tests {
+    use super::*;
+
+    fn edit(layer: &str, x: f32) -> Job {
+        Job::Edit {
+            screen: "S".into(),
+            layer: layer.into(),
+            t: Transform {
+                x,
+                ..Transform::default()
+            },
+        }
+    }
+
+    fn describe(q: &mut VecDeque<Job>) -> Vec<String> {
+        std::iter::from_fn(|| next_job(q))
+            .map(|j| match j {
+                Job::Begin => "begin".to_owned(),
+                Job::End => "end".to_owned(),
+                Job::Edit { layer, t, .. } => format!("{layer}={}", t.x),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn edits_coalesce_per_layer_and_never_cross_gesture_boundaries() {
+        let mut q: VecDeque<Job> = [
+            Job::Begin,
+            edit("a", 1.0),
+            edit("a", 2.0),
+            edit("a", 3.0),
+            Job::End,
+            Job::Begin,
+            edit("b", 7.0),
+            edit("a", 4.0),
+            edit("a", 5.0),
+            Job::End,
+        ]
+        .into();
+        assert_eq!(
+            describe(&mut q),
+            ["begin", "a=3", "end", "begin", "b=7", "a=5", "end"]
+        );
     }
 }

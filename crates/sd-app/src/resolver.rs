@@ -35,3 +35,39 @@ impl MediaResolver for ProjectResolver {
             })
     }
 }
+
+/// File-level checks shared by the GUI preflight and unattended CLI.
+pub fn media_issues(
+    doc: &sd_model::Document,
+    resolver: &ProjectResolver,
+) -> Vec<sd_model::validate::Issue> {
+    use sd_model::{
+        entities::AssetKind,
+        validate::{Issue, Severity},
+    };
+    doc.library
+        .assets
+        .iter()
+        .filter_map(|asset| {
+            let result = resolver
+                .resolve(asset)
+                .ok_or_else(|| "Media file missing".to_owned())
+                .and_then(|path| match asset.kind {
+                    AssetKind::Audio => sd_audio::probe(&path)
+                        .map(|_| ())
+                        .map_err(|e| e.to_string()),
+                    AssetKind::Video => sd_video::probe(&path)
+                        .map(|_| ())
+                        .map_err(|e| e.to_string()),
+                    _ => std::fs::File::open(path)
+                        .map(|_| ())
+                        .map_err(|e| e.to_string()),
+                });
+            result.err().map(|message| Issue {
+                severity: Severity::Error,
+                location: asset.display_name().to_owned(),
+                message,
+            })
+        })
+        .collect()
+}

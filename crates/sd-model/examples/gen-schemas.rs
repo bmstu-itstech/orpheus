@@ -29,7 +29,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("mappings", schemars::schema_for!(Mappings)),
         ("timeline", schemars::schema_for!(Timeline)),
     ];
-    for (name, schema) in schemas {
+    for (name, mut schema) in schemas {
+        if name == "command" {
+            // Missing ids are generated per command, not a constant schema default.
+            if let Some(id) = schema
+                .as_object_mut()
+                .and_then(|o| o.get_mut("properties"))
+                .and_then(|p| p.get_mut("id"))
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                id.remove("default");
+            }
+        }
         let path = out.join(format!("{name}.schema.json"));
         let mut text = serde_json::to_string_pretty(&schema)?;
         text.push('\n');

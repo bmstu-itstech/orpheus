@@ -118,6 +118,9 @@ pub fn collect(
             copied_from.insert(src.clone(), target.clone());
             target
         };
+        if asset.media_ref.sha256.is_none() {
+            asset.media_ref.sha256 = Some(crate::fsutil::sha256_file(&dest.join(&target_rel))?);
+        }
         asset.media_ref.path_rel = target_rel;
         asset.media_ref.path_abs_hint = None;
     }

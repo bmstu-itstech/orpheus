@@ -93,6 +93,7 @@ Item {
             tc.guides = r.guides || []
             tc.readout = tc.fmtReadout(h, r.t)
             tc.readoutAt = Qt.point(x, y)
+            if (r.geom && r.geom.ok) tc.g = r.geom
         }
         if (finish) {
             tool.end()
@@ -288,7 +289,9 @@ Item {
             tc.guides = r.guides || []
             tc.readout = tc.fmtReadout(ma.grabbed, r.t)
             tc.readoutAt = Qt.point(e.x, e.y)
-            tc.refresh()
+            if (r.geom && r.geom.ok) {
+                tc.g = r.geom
+            }
         }
         onPressed: (e) => {
             tc.forceActiveFocus()

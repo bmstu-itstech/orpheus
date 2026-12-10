@@ -74,6 +74,11 @@ pub struct AppRuntime {
     stop: Arc<AtomicBool>,
     autosave_thread: Option<JoinHandle<()>>,
     surfaces: sd_io_control::SurfaceManager,
+    /// Mappings shared by every control surface (refreshed when the document changes).
+    mappings: Arc<sd_io_control::SharedMappings>,
+    /// MIDI controllers (CTL-20/22, CTL-42…45); started by [`start_surfaces`] (`--midi`) or
+    /// by the GUI from the settings.
+    pub midi: Arc<crate::midi::MidiControl>,
     pub plugins: Option<Arc<sd_plugin_host::PluginHost>>,
     pub registries: Arc<sd_core::registry::Registries>,
     /// Unsaved work from a previous session exists and was *not* restored (the UI offers it).
@@ -106,6 +111,9 @@ fn build_audio(
             Ok(e) => return Ok(Box::new(e)),
             Err(e) => warnings.push(format!("audio device unavailable ({e}); running silent")),
         }
+    }
+    if mode == AudioMode::Null {
+        warnings.push("audio device unavailable: silent mode requested".into());
     }
     let e =
         sd_audio::Engine::with_backend(cfg, Box::new(sd_audio::NullBackend), Arc::clone(telemetry))
@@ -168,6 +176,16 @@ impl AppRuntime {
         warnings.extend(loaded.warnings.iter().cloned());
 
         let recovery_pending = info.needed() && !recovered;
+        // Starting a new command journal must not destroy the only copy of the
+        // previous session's edits before the operator can answer the recovery dialog.
+        if info.needed() {
+            let pending = if recovered {
+                loaded.document.clone()
+            } else {
+                sd_storage::recover(root, &load_opts)?.project.document
+            };
+            Autosaver::new(root).write_now(&pending)?;
+        }
         let bus = EventBus::new();
         let telemetry = opts.telemetry.clone().unwrap_or_default();
         let doc = Arc::new(loaded.document.clone());
@@ -248,6 +266,15 @@ impl AppRuntime {
 
         let stop = Arc::new(AtomicBool::new(false));
         let autosave_thread = Some(spawn_autosave(root, handle.clone(), Arc::clone(&stop)));
+        let mappings = sd_io_control::SharedMappings::new(
+            sd_io_control::MappingResolver::for_document(&handle.snapshot()),
+        );
+        spawn_mapping_refresh(&handle, Arc::clone(&mappings), Arc::clone(&stop));
+        let midi = Arc::new(crate::midi::MidiControl::new(
+            handle.clone(),
+            Arc::clone(&mappings),
+            settings.midi.clone(),
+        ));
         Ok(Self {
             root: root.to_path_buf(),
             core: handle,
@@ -259,6 +286,8 @@ impl AppRuntime {
             stop,
             autosave_thread,
             surfaces: sd_io_control::SurfaceManager::new(),
+            mappings,
+            midi,
             plugins: plugin_host,
             registries,
             recovery_pending,
@@ -268,11 +297,25 @@ impl AppRuntime {
 
     /// DAT-02: atomic save; resets the journal and clears the dirty flag.
     pub fn save(&mut self) -> Result<sd_storage::SaveReport> {
-        let doc = self.core.snapshot();
+        let journal = self.journal.clone();
+        let (doc, offset) = self
+            .core
+            .with_core(move |c| (Arc::clone(c.document()), journal.checkpoint()))
+            .context("core stopped before save")?;
+        let offset = offset?;
         let report =
             sd_storage::save_project(&self.root, &doc, &mut self.files, &SaveOptions::default())?;
-        self.journal.reset(&report.fingerprint)?;
-        self.core.with_core(|c| c.mark_saved());
+        let journal = self.journal.clone();
+        let base = report.fingerprint.clone();
+        self.core
+            .with_core(move |c| -> sd_storage::Result<()> {
+                journal.rebase(&base, Some(offset))?;
+                if Arc::ptr_eq(&doc, c.document()) {
+                    c.mark_saved();
+                }
+                Ok(())
+            })
+            .context("core stopped during save")??;
         Ok(report)
     }
 
@@ -291,16 +334,15 @@ impl AppRuntime {
     }
 
     /// Start control surfaces (CTL-02/03: off by default, loopback only unless configured).
+    /// `midi` = `--midi`: start MIDI now even if it is disabled in the settings (the GUI
+    /// starts MIDI from the settings with [`crate::midi::MidiControl::start_async`]).
     pub fn start_surfaces(
         &mut self,
         osc: bool,
         midi: bool,
         http: Option<sd_io_control::http::HttpConfig>,
     ) -> Vec<String> {
-        use sd_io_control::{MappingResolver, SharedMappings};
-        let doc = self.core.snapshot();
-        let mappings = SharedMappings::new(MappingResolver::for_document(&doc));
-        spawn_mapping_refresh(&self.core, Arc::clone(&mappings), Arc::clone(&self.stop));
+        let mappings = Arc::clone(&self.mappings);
         let sink: Arc<dyn sd_io_control::CommandSink> = Arc::new(self.core.clone());
         let mut errors = Vec::new();
         if osc {
@@ -315,13 +357,7 @@ impl AppRuntime {
             }
         }
         if midi {
-            let s = sd_io_control::midi::MidiSurface::new(
-                Default::default(),
-                Arc::clone(&sink),
-                Arc::clone(&mappings),
-            );
-            self.surfaces.add(Box::new(s));
-            if let Err(e) = self.surfaces.start(sd_io_control::midi::MidiSurface::ID) {
+            if let Err(e) = self.midi.start(true) {
                 errors.push(format!("MIDI: {e}"));
             }
         }
@@ -341,7 +377,9 @@ impl AppRuntime {
     }
 
     pub fn surface_statuses(&self) -> Vec<sd_io_control::SurfaceStatus> {
-        self.surfaces.statuses()
+        let mut v = self.surfaces.statuses();
+        v.extend(self.midi.status());
+        v
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -350,6 +388,7 @@ impl AppRuntime {
 
     pub fn shutdown(mut self) {
         self.surfaces.stop_all();
+        self.midi.stop();
         if let Some(p) = &self.plugins {
             p.shutdown();
         }

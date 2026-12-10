@@ -737,6 +737,23 @@
       ]
     },
     {
+      "description": "Replace the mapping with the same id (CTL-42).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "mapping.update"
+        },
+        "mapping": {
+          "$ref": "#/$defs/Mapping"
+        }
+      },
+      "required": [
+        "kind",
+        "mapping"
+      ]
+    },
+    {
       "type": "object",
       "properties": {
         "kind": {
@@ -1788,6 +1805,33 @@
       ]
     },
     {
+      "description": "Start a quiz timer countdown on a layer.",
+      "type": "object",
+      "properties": {
+        "duration_sec": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "const": "layer.timer"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "screen": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "screen",
+        "layer",
+        "duration_sec"
+      ]
+    },
+    {
       "type": "object",
       "properties": {
         "kind": {
@@ -2434,6 +2478,19 @@
             "kind",
             "path"
           ]
+        },
+        {
+          "description": "Not assigned yet (templates: \"learn\" fills it). Never matches any input.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "required": [
+            "kind"
+          ]
         }
       ]
     },
@@ -2801,6 +2858,7 @@
       "type": "object",
       "properties": {
         "command": {
+          "description": "What to run. For value mappings this is the *target* (its value field is replaced by\nthe control's value).",
           "$ref": "#"
         },
         "context": {
@@ -2810,8 +2868,26 @@
         "id": {
           "$ref": "#/$defs/Id"
         },
+        "mode": {
+          "$ref": "#/$defs/TriggerMode"
+        },
+        "name": {
+          "description": "User label (optional).",
+          "type": "string"
+        },
         "source": {
           "$ref": "#/$defs/ControlSource"
+        },
+        "value": {
+          "description": "`Some` = continuous (fader / knob) mapping (CTL-43).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValueParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": true,
@@ -3001,12 +3077,21 @@
       ]
     },
     "MidiMessageKind": {
-      "type": "string",
-      "enum": [
-        "note_on",
-        "note_off",
-        "control_change",
-        "program_change"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "note_on",
+            "note_off",
+            "control_change",
+            "program_change"
+          ]
+        },
+        {
+          "description": "14-bit pitch bend (motorised faders); value 0…16383. Matched by channel only.",
+          "type": "string",
+          "const": "pitch_bend"
+        }
       ]
     },
     "Output": {
@@ -4563,8 +4648,106 @@
             "marker"
           ]
         },
+        {
+          "description": "TRG-03: Fired when presentation reaches a specific slide.",
+          "type": "object",
+          "properties": {
+            "asset": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "slide"
+            },
+            "slide": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "slide"
+          ]
+        },
         true
       ]
+    },
+    "TriggerMode": {
+      "description": "How a trigger mapping reacts to its input (CTL-42). Ignored for value mappings.",
+      "oneOf": [
+        {
+          "description": "Fire the command on press (Note On, CC rising through 64, Program Change).",
+          "type": "string",
+          "const": "press"
+        },
+        {
+          "description": "On/off commands (mute, blackout, pause…): each press flips the state.",
+          "type": "string",
+          "const": "toggle"
+        },
+        {
+          "description": "On/off commands: on while held, off on release (Note Off / CC below 64).",
+          "type": "string",
+          "const": "momentary"
+        }
+      ]
+    },
+    "ValueEncoding": {
+      "description": "How an incoming CC / pitch-bend value is read (CTL-43).",
+      "oneOf": [
+        {
+          "description": "0…127 (CC, velocity) or 0…16383 (pitch bend).",
+          "type": "string",
+          "const": "absolute"
+        },
+        {
+          "description": "Endless encoder, two's complement: 1…63 = +n, 65…127 = −(128 − n).",
+          "type": "string",
+          "const": "relative_twos"
+        },
+        {
+          "description": "Endless encoder, binary offset: 64 = no change, 65 = +1, 63 = −1.",
+          "type": "string",
+          "const": "relative_offset"
+        },
+        {
+          "description": "Endless encoder, sign bit: 1…63 = +n, 65…127 = −(n − 64).",
+          "type": "string",
+          "const": "relative_sign"
+        }
+      ]
+    },
+    "ValueParams": {
+      "description": "Continuous (\"fader\") mapping (CTL-43): the input value drives the value of the mapping's\ncommand (`bus.gain` → volume along the mixer fader law, `layer.opacity` → opacity).\n`min` / `max` are positions of the target's travel, `0.0…1.0` (fader position for\nvolume — the same travel as the on-screen mixer fader; opacity for layers).",
+      "type": "object",
+      "properties": {
+        "encoding": {
+          "$ref": "#/$defs/ValueEncoding"
+        },
+        "invert": {
+          "type": "boolean"
+        },
+        "max": {
+          "type": "number",
+          "format": "float"
+        },
+        "min": {
+          "type": "number",
+          "format": "float"
+        },
+        "pickup": {
+          "description": "Soft takeover: ignore the control until it reaches the current value of the target\n(no jumps when the target was changed elsewhere).",
+          "type": "boolean"
+        }
+      }
     }
   }
 }

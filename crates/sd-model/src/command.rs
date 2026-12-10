@@ -292,6 +292,9 @@ pub enum CommandPayload {
     MappingAdd { mapping: Mapping },
     #[serde(rename = "mapping.remove")]
     MappingRemove { id: MappingId },
+    /// Replace the mapping with the same id (CTL-42).
+    #[serde(rename = "mapping.update")]
+    MappingUpdate { mapping: Mapping },
     #[serde(rename = "plugin.set")]
     PluginSet { plugin: PluginRef },
     #[serde(rename = "plugin.remove")]
@@ -577,6 +580,7 @@ impl CommandPayload {
             | CueMove { .. }
             | MappingAdd { .. }
             | MappingRemove { .. }
+            | MappingUpdate { .. }
             | PluginSet { .. }
             | PluginRemove { .. }
             | PluginSettingsSet { .. }

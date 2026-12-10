@@ -87,9 +87,11 @@ fn validate_reports_errors_with_exit_code_1() {
 fn validate_golden_project_and_missing_project() {
     let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden/v1/sunday.sdshow");
     let out = sd_cli(&["validate", s(&golden)]);
+    // The golden document is structurally valid but ships without its external media.
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Media file missing"));
     assert_eq!(
         out.status.code(),
-        Some(0),
+        Some(1),
         "{}",
         String::from_utf8_lossy(&out.stdout)
     );
@@ -127,7 +129,9 @@ fn dat_08_dat_06_collect_then_relink_from_the_command_line() {
     // A media file outside the project folder.
     let outside = t.path().join("elsewhere");
     std::fs::create_dir_all(&outside).unwrap();
-    std::fs::write(outside.join("song.wav"), b"RIFF-not-really-a-wav").unwrap();
+    // Mono PCM, one silent 16-bit sample at 48 kHz.
+    std::fs::write(outside.join("song.wav"),
+        b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\xbb\0\0\0\x77\x01\0\x02\0\x10\0data\x02\0\0\0\0\0").unwrap();
     let mr = sd_storage::media::media_ref_for(
         &outside.join("song.wav"),
         &root,

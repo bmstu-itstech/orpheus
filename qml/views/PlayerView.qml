@@ -13,11 +13,123 @@ Rectangle {
     property DragGhost ghost
     property bool editable: true
     property var status: ({})
+    // Reorder by dragging a row (AIMP-style): the row follows the pointer, the rows between
+    // its old place and the gap slide aside. `dragGap` is the insertion gap among the visible
+    // rows (0…count); the drop is translated to the real playlist index via the `num` role,
+    // so it also works with a filter or folder headers.
     property int dragSrcIndex: -1
-    property int dragTargetIndex: -1
+    property int dragGap: -1
     property string dragItemUid: ""
     property bool isDraggingTrack: false
+    // Visual drag state; outlives the pointer until the reordered rows arrive (no flicker).
+    property bool dragVisual: false
+    property real dragRowH: 28
+    property real dragDy: 0
+    property real dragPressContentY: 0
+    property real dragViewY: 0
+    readonly property var curPlaylist: {
+        playlists.count
+        for (let i = 0; i < playlists.count; ++i) if (playlists.get(i).current) return playlists.get(i)
+        return null
+    }
+    readonly property bool reorderable: editable && !!curPlaylist && !curPlaylist.locked
+    function dragShift(i) {
+        if (!dragVisual || i === dragSrcIndex) return 0
+        if (dragGap > dragSrcIndex + 1 && i > dragSrcIndex && i < dragGap) return -dragRowH
+        if (dragGap < dragSrcIndex && i >= dragGap && i < dragSrcIndex) return dragRowH
+        return 0
+    }
+    function dragUpdate() {
+        const cy = dragViewY + itemList.contentY
+        dragDy = cy - dragPressContentY
+        const n = itemList.count
+        let gap
+        const idx = itemList.indexAt(1, cy)
+        if (idx < 0) {
+            gap = cy < 0 ? 0 : n
+        } else {
+            const d = itemList.itemAtIndex(idx)
+            const mid = d ? d.y + d.height - dragRowH / 2 : 0
+            gap = (d && cy >= mid) ? idx + 1 : idx
+        }
+        dragGap = Math.max(0, Math.min(n, gap))
+    }
+    function dragClear() {
+        dropSettle.stop()
+        dragVisual = false
+        dragSrcIndex = -1
+        dragGap = -1
+        dragItemUid = ""
+        dragDy = 0
+    }
+    function dragEnd(commit) {
+        const from = dragSrcIndex, gap = dragGap, uid = dragItemUid, n = itemList.count
+        isDraggingTrack = false
+        if (!commit || from < 0 || gap < 0 || gap === from || gap === from + 1 || !pv.player || n === 0) {
+            dragClear()
+            return
+        }
+        // Index in the playlist *before* removal (the core adjusts for the removed item).
+        const dest = gap < n ? items.get(gap).num - 1 : items.get(n - 1).num
+        dropSettle.restart()
+        Backend.movePlaylistItem(pv.pid, pv.player.playlist, uid, dest)
+    }
+    Timer { id: dropSettle; interval: 600; onTriggered: pv.dragClear() }   // safety net
+    // Diagnostics: `--screenshot-view player-drag` freezes a drag of the first row onto the
+    // gap before the 4th one; `player-drop` also drops it and logs the order before/after.
+    Timer {
+        readonly property string shot: Backend.option("screenshotView").split("@")[0]
+        interval: 700
+        running: shot === "player-drag" || shot === "player-drop"
+        onTriggered: {
+            const order = () => { const r = []; for (let i = 0; i < items.count; ++i) r.push(items.get(i).title); return r.join(" | ") }
+            Backend.log("player-drag: before " + order())
+            pv.dragRowH = Theme.s.row
+            pv.dragSrcIndex = 0
+            pv.dragItemUid = items.get(0).uid
+            pv.dragPressContentY = Theme.s.row / 2
+            pv.isDraggingTrack = true
+            pv.dragVisual = true
+            const d3 = itemList.itemAtIndex(3)
+            pv.dragViewY = (d3 ? d3.y + d3.height - Theme.s.row * 0.75 : 3 * Theme.s.row) - itemList.contentY
+            pv.dragUpdate()
+            Backend.log("player-drag: gap " + pv.dragGap)
+            if (shot === "player-drop") {
+                pv.dragEnd(true)
+                logAfter.start()
+            }
+        }
+    }
+    Timer {
+        id: logAfter
+        interval: 400
+        onTriggered: { const r = []; for (let i = 0; i < items.count; ++i) r.push(items.get(i).title); Backend.log("player-drag: after " + r.join(" | ")) }
+    }
+    Connections {
+        target: items
+        function onItemsChanged() { if (pv.dragVisual && !pv.isDraggingTrack) pv.dragClear() }
+    }
+    Timer {   // auto-scroll while dragging near the list edges
+        interval: 30
+        repeat: true
+        running: pv.isDraggingTrack
+        onTriggered: {
+            const edge = 28
+            let v = 0
+            if (pv.dragViewY < edge) v = -Math.ceil((edge - pv.dragViewY) / 3)
+            else if (pv.dragViewY > itemList.height - edge) v = Math.ceil((pv.dragViewY - itemList.height + edge) / 3)
+            if (v === 0) return
+            const maxY = Math.max(0, itemList.contentHeight - itemList.height)
+            const ny = Math.max(0, Math.min(maxY, itemList.contentY + v))
+            if (ny !== itemList.contentY) {
+                itemList.contentY = ny
+                pv.dragUpdate()
+            }
+        }
+    }
     readonly property var player: st.player || null
+    // Narrow list: artist and gain columns give way to the title.
+    readonly property bool wideList: itemList.width > 620
     readonly property string pid: player ? player.id : ""
     color: Theme.c.panel
 
@@ -48,27 +160,31 @@ Rectangle {
         }
     }
 
-    C.Dialog {
+    Sheet {
         id: renameDialog
         title: qsTr("Rename Playlist")
+        width: 420
         property string playlistId: ""
-        anchors.centerIn: parent
-        modal: true
-        standardButtons: C.Dialog.Ok | C.Dialog.Cancel
-        contentItem: ColumnLayout {
+        function accept() {
+            if (renameField.text.trim() !== "")
+                Backend.renamePlaylist(pv.pid, playlistId, renameField.text.trim())
+            close()
+        }
+        onOpened: { renameField.forceActiveFocus(); renameField.selectAll() }
+        ColumnLayout {
+            width: parent.width
             spacing: Theme.sp.sm
             Label { text: qsTr("New playlist name:") }
             Field {
                 id: renameField
-                Layout.preferredWidth: 260
+                Layout.fillWidth: true
                 onAccepted: renameDialog.accept()
             }
         }
-        onAccepted: {
-            if (renameField.text.trim() !== "") {
-                Backend.renamePlaylist(pv.pid, playlistId, renameField.text.trim())
-            }
-        }
+        footer: [
+            Btn { text: qsTr("Cancel"); kind: "ghost"; onClicked: renameDialog.close() },
+            Btn { text: qsTr("Rename"); kind: "primary"; enabled: renameField.text.trim() !== ""; onClicked: renameDialog.accept() }
+        ]
     }
 
     AppMenu {
@@ -82,7 +198,6 @@ Rectangle {
                 renameDialog.playlistId = tabMenu.playlistId
                 renameField.text = tabMenu.playlistName
                 renameDialog.open()
-                renameField.forceActiveFocus()
             }
         }
         AppMenuItem {
@@ -91,11 +206,13 @@ Rectangle {
             onTriggered: Backend.duplicatePlaylist(pv.pid, tabMenu.playlistId)
         }
         AppMenuItem {
+            // The item rows are those of the current playlist only.
             text: qsTr("Clear playlist")
-            enabled: pv.editable
+            enabled: pv.editable && !!pv.player && tabMenu.playlistId === pv.player.playlist && items.count > 0
             onTriggered: {
                 const ids = []
-                for (let i = 0; i < items.model.length; ++i) ids.push(items.model[i].id)
+                const rows = items.items || []
+                for (let i = 0; i < rows.length; ++i) ids.push(rows[i].uid)
                 if (ids.length > 0) {
                     pv.send({ kind: "playlist.items.remove", player: pv.pid, playlist: tabMenu.playlistId, ids: ids })
                 }
@@ -104,7 +221,7 @@ Rectangle {
         AppMenuSeparator { }
         AppMenuItem {
             text: qsTr("Delete playlist")
-            enabled: pv.editable && playlists.model.length > 1
+            enabled: pv.editable && playlists.count > 1
             onTriggered: Backend.removePlaylist(pv.pid, tabMenu.playlistId)
         }
     }
@@ -112,30 +229,31 @@ Rectangle {
     AppMenu {
         id: itemMenu
         property string uid: ""
-        property int itemIndex: 0
+        property int num: 0      // 1-based position in the playlist (not in the filtered view)
+        property int total: 0    // items in the playlist
         AppMenuItem { text: qsTr("Play"); onTriggered: pv.send({ kind: "player.play", target: pv.pid, playlist: null, item: itemMenu.uid }) }
         AppMenuItem { text: qsTr("Play next"); onTriggered: pv.send({ kind: "player.queue.add", target: pv.pid, item: itemMenu.uid, next: true }) }
         AppMenuItem { text: qsTr("Add to queue"); onTriggered: pv.send({ kind: "player.queue.add", target: pv.pid, item: itemMenu.uid, next: false }) }
         AppMenuSeparator { }
         AppMenuItem {
             text: qsTr("Move up")
-            enabled: pv.editable && itemMenu.itemIndex > 0
-            onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, itemMenu.itemIndex - 1)
+            enabled: pv.editable && itemMenu.num > 1
+            onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, itemMenu.num - 2)
         }
         AppMenuItem {
             text: qsTr("Move down")
-            enabled: pv.editable && itemMenu.itemIndex < itemList.count - 1
-            onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, itemMenu.itemIndex + 2)
+            enabled: pv.editable && itemMenu.num < itemMenu.total
+            onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, itemMenu.num + 1)
         }
         AppMenuItem {
             text: qsTr("Move to top")
-            enabled: pv.editable && itemMenu.itemIndex > 0
+            enabled: pv.editable && itemMenu.num > 1
             onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, 0)
         }
         AppMenuItem {
             text: qsTr("Move to bottom")
-            enabled: pv.editable && itemMenu.itemIndex < itemList.count - 1
-            onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, itemList.count)
+            enabled: pv.editable && itemMenu.num < itemMenu.total
+            onTriggered: Backend.movePlaylistItem(pv.pid, pv.player.playlist, itemMenu.uid, 2147483647)
         }
         AppMenuSeparator { }
         AppMenuItem {
@@ -152,9 +270,10 @@ Rectangle {
         // ── now playing / transport ──
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 104
+            Layout.preferredHeight: nowCol.implicitHeight + 2 * Theme.sp.md
             color: Theme.c.panelAlt
             ColumnLayout {
+                id: nowCol
                 anchors.fill: parent
                 anchors.margins: Theme.sp.md
                 spacing: Theme.sp.sm
@@ -221,58 +340,6 @@ Rectangle {
                             dim: true
                         }
                     }
-                    Select {
-                        implicitWidth: 170
-                        value: pv.player && pv.player.mode ? pv.player.mode : "sequential"
-                        model: [
-                            { value: "sequential", text: qsTr("Sequential") },
-                            { value: "repeat_one", text: qsTr("Repeat track") },
-                            { value: "repeat_all", text: qsTr("Repeat playlist") },
-                            { value: "shuffle", text: qsTr("Shuffle") }
-                        ]
-                        onPicked: (v) => pv.send({ kind: "player.mode", target: pv.pid, playlist: null, mode: v })
-                    }
-                    Toggle {
-                        text: qsTr("Stop after current")
-                        checked: !!pv.status.stop_after_current
-                        onToggled: (v) => pv.send({ kind: "player.stop_after_current", target: pv.pid, enabled: v })
-                    }
-                    Label {
-                        text: qsTr("Bus:")
-                        font.pixelSize: Theme.f.sm
-                        dim: true
-                    }
-                    Select {
-                        implicitWidth: 110
-                        value: pv.player && pv.player.bus ? pv.player.bus : "Music"
-                        model: {
-                            const out = []
-                            if (buses.model) {
-                                for (let i = 0; i < buses.model.length; ++i) {
-                                    const b = buses.model[i]
-                                    if (b && b.name && b.name !== "Master") {
-                                        out.push({ value: b.name, text: b.name })
-                                    }
-                                }
-                            }
-                            return out.length > 0 ? out : [
-                                { value: "Music", text: qsTr("Music") },
-                                { value: "Speech", text: qsTr("Speech") },
-                                { value: "SFX", text: qsTr("SFX") }
-                            ]
-                        }
-                        onPicked: (v) => Backend.setPlayerBus(pv.pid, v)
-                    }
-                    Btn {
-                        implicitHeight: 32
-                        text: "EQ"
-                        fontSize: Theme.f.sm
-                        tip: qsTr("Equalizer (10 bands)")
-                        onClicked: {
-                            const b = pv.player && pv.player.bus ? pv.player.bus : "Music"
-                            win.openEqualizer(b, b)
-                        }
-                    }
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -301,6 +368,62 @@ Rectangle {
                     }
                     Label { text: pv.fmt(pv.status.duration_us); font.family: Theme.f.mono; font.pixelSize: Theme.f.sm; dim: true }
                 }
+                // Wraps on narrow windows instead of pushing past the panel edge.
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Theme.sp.sm
+                    Select {
+                        implicitWidth: 170
+                        value: pv.player && pv.player.mode ? pv.player.mode : "sequential"
+                        model: [
+                            { value: "sequential", text: qsTr("Sequential") },
+                            { value: "repeat_one", text: qsTr("Repeat track") },
+                            { value: "repeat_all", text: qsTr("Repeat playlist") },
+                            { value: "shuffle", text: qsTr("Shuffle") }
+                        ]
+                        onPicked: (v) => pv.send({ kind: "player.mode", target: pv.pid, playlist: null, mode: v })
+                    }
+                    Toggle {
+                        text: qsTr("Stop after current")
+                        checked: !!pv.status.stop_after_current
+                        onToggled: (v) => pv.send({ kind: "player.stop_after_current", target: pv.pid, enabled: v })
+                    }
+                    Label {
+                        height: 32
+                        verticalAlignment: Text.AlignVCenter
+                        text: qsTr("Bus:")
+                        font.pixelSize: Theme.f.sm
+                        dim: true
+                    }
+                    Select {
+                        implicitWidth: 110
+                        value: pv.player && pv.player.bus ? pv.player.bus : "Music"
+                        model: {
+                            const out = []
+                            const rows = buses.items || []
+                            for (let i = 0; i < rows.length; ++i) {
+                                const b = rows[i]
+                                if (b && b.name && !b.master) out.push({ value: b.name, text: b.name })
+                            }
+                            return out.length > 0 ? out : [
+                                { value: "Music", text: qsTr("Music") },
+                                { value: "Speech", text: qsTr("Speech") },
+                                { value: "SFX", text: qsTr("SFX") }
+                            ]
+                        }
+                        onPicked: (v) => Backend.setPlayerBus(pv.pid, v)
+                    }
+                    Btn {
+                        implicitHeight: 32
+                        text: "EQ"
+                        fontSize: Theme.f.sm
+                        tip: qsTr("Equalizer (10 bands)")
+                        onClicked: {
+                            const b = pv.player && pv.player.bus ? pv.player.bus : "Music"
+                            win.openEqualizer(b, b)
+                        }
+                    }
+                }
             }
         }
 
@@ -323,9 +446,34 @@ Rectangle {
                     Rectangle {
                         height: 28
                         radius: Theme.r.sm
-                        color: tabDelegate.current ? Theme.c.accentDim : (tma.containsMouse ? Theme.c.hover : "transparent")
+                        color: tabDelegate.current ? Theme.c.accentDim : (tabHover.hovered ? Theme.c.hover : "transparent")
                         border.color: tabDelegate.current ? Theme.c.borderStrong : "transparent"
-                        implicitWidth: tabLabel.implicitWidth + (playlists.model.length > 1 && (tabDelegate.current || tma.containsMouse) ? 36 : 22)
+                        readonly property bool closable: pv.editable && playlists.count > 1 && (tabDelegate.current || tabHover.hovered)
+                        implicitWidth: tabLabel.implicitWidth + (closable ? 36 : 22)
+
+                        // Hover via a handler: it keeps reporting while the pointer is over the × button.
+                        HoverHandler { id: tabHover }
+                        // Below the row, so the × button gets its own clicks.
+                        MouseArea {
+                            id: tma
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: (e) => {
+                                if (e.button === Qt.RightButton) {
+                                    tabMenu.playlistId = tabDelegate.uid
+                                    tabMenu.playlistName = tabDelegate.name
+                                    tabMenu.popup()
+                                } else {
+                                    Backend.setView("playlist", tabDelegate.uid)
+                                }
+                            }
+                            onDoubleClicked: (e) => {
+                                if (e.button !== Qt.LeftButton || !pv.editable) return
+                                renameDialog.playlistId = tabDelegate.uid
+                                renameField.text = tabDelegate.name
+                                renameDialog.open()
+                            }
+                        }
 
                         RowLayout {
                             anchors.fill: parent
@@ -341,28 +489,12 @@ Rectangle {
                             }
                             Btn {
                                 implicitWidth: 16; implicitHeight: 16
-                                visible: playlists.model.length > 1 && (tabDelegate.current || tma.containsMouse)
+                                visible: parent.parent.closable
                                 text: "×"
                                 fontSize: Theme.f.xs
                                 kind: "ghost"
                                 tip: qsTr("Close playlist")
                                 onClicked: Backend.removePlaylist(pv.pid, tabDelegate.uid)
-                            }
-                        }
-
-                        MouseArea {
-                            id: tma
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onClicked: (e) => {
-                                if (e.button === Qt.RightButton) {
-                                    tabMenu.playlistId = tabDelegate.uid
-                                    tabMenu.playlistName = tabDelegate.name
-                                    tabMenu.popup()
-                                } else {
-                                    Backend.setView("playlist", tabDelegate.uid)
-                                }
                             }
                         }
                     }
@@ -374,13 +506,27 @@ Rectangle {
                 text: "+"
                 fontSize: Theme.f.md
                 kind: "ghost"
+                enabled: pv.editable && pv.pid !== ""
                 tip: qsTr("New playlist")
-                onClicked: Backend.createPlaylist(pv.pid, qsTr("Playlist %1").arg(playlists.model.length + 1))
+                onClicked: Backend.createPlaylist(pv.pid, qsTr("Playlist %1").arg(playlists.count + 1))
             }
 
             Item { Layout.fillWidth: true }
+            Select {
+                Layout.preferredWidth: 132
+                enabled: pv.reorderable && pv.curPlaylist.count > 1
+                displayText: qsTr("Sort playlist")
+                Accessible.name: displayText
+                model: [
+                    {value: "fileAsc", text: qsTr("File name ↑")},
+                    {value: "fileDesc", text: qsTr("File name ↓")},
+                    {value: "titleAsc", text: qsTr("Track title ↑")},
+                    {value: "titleDesc", text: qsTr("Track title ↓")}
+                ]
+                onPicked: (mode) => Backend.sortPlaylist(pv.pid, pv.curPlaylist.uid, mode)
+            }
             SearchField {
-                Layout.preferredWidth: 220
+                Layout.preferredWidth: pv.wideList ? 220 : 120
                 placeholderText: qsTr("Filter playlist")
                 onTextChanged: Backend.setView("playlistFilter", text)
             }
@@ -407,10 +553,10 @@ Rectangle {
                         spacing: Theme.sp.sm
                         component H: Label { font.pixelSize: Theme.f.xs; font.weight: Font.DemiBold; faint: true }
                         H { Layout.preferredWidth: 34; text: "№" }
-                        H { Layout.fillWidth: true; text: qsTr("TITLE") }
-                        H { Layout.preferredWidth: 160; text: qsTr("ARTIST") }
+                        H { Layout.fillWidth: true; Layout.minimumWidth: 80; Layout.preferredWidth: 3; text: qsTr("TITLE") }
+                        H { visible: pv.wideList; Layout.fillWidth: true; Layout.maximumWidth: 160; Layout.preferredWidth: 1; text: qsTr("ARTIST") }
                         H { Layout.preferredWidth: 64; text: qsTr("TIME"); horizontalAlignment: Text.AlignRight }
-                        H { Layout.preferredWidth: 52; text: qsTr("GAIN"); horizontalAlignment: Text.AlignRight }
+                        H { visible: pv.wideList; Layout.preferredWidth: 52; text: qsTr("GAIN"); horizontalAlignment: Text.AlignRight }
                         H { Layout.preferredWidth: 70; text: qsTr("STATUS") }
                         H { Layout.preferredWidth: 30; text: "Q" }
                     }
@@ -444,6 +590,15 @@ Rectangle {
 
                         width: ListView.view.width
                         spacing: 0
+                        readonly property bool dragged: pv.dragVisual && it.index === pv.dragSrcIndex
+                        z: dragged ? 10 : 0
+                        transform: Translate {
+                            y: pv.dragShift(it.index)
+                            Behavior on y {
+                                enabled: pv.isDraggingTrack
+                                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                            }
+                        }
 
                         // AIMP-style folder divider ribbon
                         Rectangle {
@@ -473,7 +628,7 @@ Rectangle {
                                     opacity: 0.5
                                 }
                                 Label {
-                                    text: it.folderTrackCount + " " + qsTr("tracks") + " · " + it.folderDuration
+                                    text: qsTr("%n track(s)", "", it.folderTrackCount) + " · " + it.folderDuration
                                     font.pixelSize: Theme.f.xs
                                     font.family: Theme.f.mono
                                     dim: true
@@ -486,39 +641,13 @@ Rectangle {
                             id: trackRow
                             Layout.fillWidth: true
                             Layout.preferredHeight: Theme.s.row
-                            color: (pv.isDraggingTrack && it.index === pv.dragSrcIndex)
+                            color: it.dragged
                                    ? Theme.c.accentDim
                                    : (it.current ? Theme.c.standby : (ima.containsMouse ? Theme.c.hover : (it.index % 2 ? Theme.c.panelAlt : "transparent")))
-                            opacity: (pv.isDraggingTrack && it.index === pv.dragSrcIndex) ? 0.35 : 1.0
-
-                            transform: Translate {
-                                y: {
-                                    if (!pv.isDraggingTrack || it.index === pv.dragSrcIndex) return 0
-                                    const rowH = 28
-                                    if (pv.dragSrcIndex < pv.dragTargetIndex) {
-                                        if (it.index > pv.dragSrcIndex && it.index <= pv.dragTargetIndex) return -rowH
-                                    } else if (pv.dragSrcIndex > pv.dragTargetIndex) {
-                                        if (it.index >= pv.dragTargetIndex && it.index < pv.dragSrcIndex) return rowH
-                                    }
-                                    return 0
-                                }
-                                Behavior on y {
-                                    NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
-                                }
-                            }
-
-                            // AIMP-style insertion indicator bar showing where the dropped item will land
-                            Rectangle {
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.top: (pv.dragSrcIndex > pv.dragTargetIndex) ? parent.top : undefined
-                                anchors.bottom: (pv.dragSrcIndex < pv.dragTargetIndex) ? parent.bottom : undefined
-                                height: 3
-                                color: Theme.c.accent
-                                radius: 1.5
-                                z: 30
-                                visible: pv.isDraggingTrack && it.index === pv.dragTargetIndex && it.index !== pv.dragSrcIndex
-                            }
+                            border.color: it.dragged ? Theme.c.accent : "transparent"
+                            border.width: it.dragged ? 1 : 0
+                            opacity: it.dragged ? 0.92 : 1.0
+                            transform: Translate { y: it.dragged ? pv.dragDy : 0 }
 
                             RowLayout {
                                 anchors.fill: parent
@@ -540,10 +669,10 @@ Rectangle {
                                     }
                                 }
 
-                                Label { Layout.fillWidth: true; text: it.title; font.weight: it.current ? Font.DemiBold : Font.Normal }
-                                Label { Layout.preferredWidth: 160; text: it.artist; dim: true }
+                                Label { Layout.fillWidth: true; Layout.minimumWidth: 80; Layout.preferredWidth: 3; text: it.title; font.weight: it.current ? Font.DemiBold : Font.Normal }
+                                Label { visible: pv.wideList; Layout.fillWidth: true; Layout.maximumWidth: 160; Layout.preferredWidth: 1; text: it.artist; dim: true }
                                 Label { Layout.preferredWidth: 64; text: it.duration; font.family: Theme.f.mono; font.pixelSize: Theme.f.sm; horizontalAlignment: Text.AlignRight }
-                                Label { Layout.preferredWidth: 52; text: it.gain; dim: true; font.family: Theme.f.mono; font.pixelSize: Theme.f.sm; horizontalAlignment: Text.AlignRight }
+                                Label { visible: pv.wideList; Layout.preferredWidth: 52; text: it.gain; dim: true; font.family: Theme.f.mono; font.pixelSize: Theme.f.sm; horizontalAlignment: Text.AlignRight }
                                 Label {
                                     Layout.preferredWidth: 70
                                     text: it.status === "ok" ? "✓ OK" : "⚠ " + qsTr("Missing")
@@ -557,80 +686,60 @@ Rectangle {
                                 id: ima
                                 anchors.fill: parent
                                 hoverEnabled: true
+                                preventStealing: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                property real startX: 0
                                 property real startY: 0
+                                property real startX: 0
                                 property bool dragging: false
+                                property bool wasDrag: false
                                 onPressed: (e) => {
                                     startX = e.x
                                     startY = e.y
                                     dragging = false
+                                    wasDrag = false
                                 }
                                 onPositionChanged: (e) => {
-                                    if (!pressed || !pv.ghost || !pv.editable) return
-                                    const dist = Math.hypot(e.x - startX, e.y - startY)
-                                    if (!dragging && dist > 5) {
+                                    if (!pressed || !(e.buttons & Qt.LeftButton) || !pv.reorderable) return
+                                    const p = mapToItem(itemList, e.x, e.y)
+                                    if (!dragging && Math.hypot(e.x - startX, e.y - startY) > 5) {
                                         dragging = true
-                                        pv.isDraggingTrack = true
+                                        wasDrag = true
+                                        const p0 = mapToItem(itemList, startX, startY)
+                                        pv.dragRowH = trackRow.height
+                                        pv.dragPressContentY = p0.y + itemList.contentY
                                         pv.dragSrcIndex = it.index
-                                        pv.dragTargetIndex = it.index
+                                        pv.dragGap = it.index
                                         pv.dragItemUid = it.uid
-                                        pv.ghost.start(ima, e.x, e.y, "playlistItem", it.uid, it.title)
+                                        pv.isDraggingTrack = true
+                                        pv.dragVisual = true
                                     }
                                     if (dragging) {
-                                        const p = mapToItem(pv.ghost.parent, e.x, e.y)
-                                        pv.ghost.x = p.x - 10
-                                        pv.ghost.y = p.y - 14
-
-                                        const ptInList = mapToItem(itemList, e.x, e.y)
-                                        const targetY = ptInList.y + itemList.contentY
-                                        let target = itemList.indexAt(10, targetY)
-                                        if (target < 0) {
-                                            if (targetY <= 0) target = 0
-                                            else target = Math.min(itemList.count - 1, Math.max(0, Math.floor(targetY / Theme.s.row)))
-                                        }
-                                        if (target >= 0 && target < itemList.count && target !== pv.dragTargetIndex) {
-                                            pv.dragTargetIndex = target
-                                        }
+                                        pv.dragViewY = p.y
+                                        pv.dragUpdate()
                                     }
                                 }
                                 onReleased: {
                                     if (dragging) {
-                                        const fromIdx = pv.dragSrcIndex
-                                        const toIdx = pv.dragTargetIndex
-                                        const uid = pv.dragItemUid
                                         dragging = false
-                                        pv.isDraggingTrack = false
-                                        pv.dragSrcIndex = -1
-                                        pv.dragTargetIndex = -1
-                                        pv.dragItemUid = ""
-                                        if (pv.ghost) pv.ghost.finish()
-                                        if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
-                                            const destIdx = (fromIdx < toIdx) ? (toIdx + 1) : toIdx
-                                            Backend.movePlaylistItem(pv.pid, pv.player.playlist, uid, destIdx)
-                                        }
+                                        pv.dragEnd(true)
+                                    }
+                                }
+                                onCanceled: {
+                                    if (dragging) {
+                                        dragging = false
+                                        pv.dragEnd(false)
                                     }
                                 }
                                 onClicked: (e) => {
-                                    if (dragging) return
+                                    if (wasDrag) return
                                     if (e.button === Qt.RightButton) {
                                         itemMenu.uid = it.uid
-                                        itemMenu.itemIndex = it.index
+                                        itemMenu.num = it.num
+                                        itemMenu.total = pv.curPlaylist ? pv.curPlaylist.count : itemList.count
                                         itemMenu.popup()
                                     }
                                 }
-                                onDoubleClicked: if (!dragging) pv.send({ kind: "player.play", target: pv.pid, playlist: null, item: it.uid })
-                            }
-
-                            DropArea {
-                                anchors.fill: parent
-                                keys: ["playlistItem"]
-                                onDropped: (d) => {
-                                    if (d.keys.indexOf("playlistItem") >= 0 && d.source.payload !== it.uid) {
-                                        Backend.movePlaylistItem(pv.pid, pv.player.playlist, d.source.payload, it.index)
-                                    }
-                                    d.accept()
-                                }
+                                onDoubleClicked: if (!wasDrag) pv.send({ kind: "player.play", target: pv.pid, playlist: null, item: it.uid })
                             }
                         }
                     }
@@ -642,10 +751,11 @@ Rectangle {
                     }
                 }
             }
-            Divider { vertical: true; Layout.fillHeight: true }
-            // ── queue (AUD-14) ──
+            Divider { vertical: true; Layout.fillHeight: true; visible: pv.width >= 640 }
+            // ── queue (AUD-14); hidden on very narrow panels (the track list needs the room) ──
             ColumnLayout {
-                Layout.preferredWidth: 240
+                visible: pv.width >= 640
+                Layout.preferredWidth: Math.max(170, Math.min(240, pv.width * 0.24))
                 Layout.fillWidth: false
                 Layout.fillHeight: true
                 spacing: 0

@@ -22,6 +22,15 @@ mod platform;
 mod testutil;
 mod util;
 
+/// Check the same content/version keyed entry used by the conversion engine.
+pub fn pptx_cached(cache: &std::path::Path, path: &std::path::Path, version: Option<&str>) -> bool {
+    let c = convcache::ConversionCache::new(cache.to_owned());
+    c.memo_get(path)
+        .or_else(|| util::sha256_file(path, &std::sync::atomic::AtomicBool::new(false)).ok())
+        .and_then(|sha| c.lookup(&sha, version))
+        .is_some()
+}
+
 pub use backend::auto::{AutoBackend, RendererInfo, RendererKind, detect_pdf_renderer};
 pub use backend::pdfium::PdfiumBackend;
 pub use backend::poppler::{PopplerBackend, PopplerTools};
@@ -36,8 +45,7 @@ pub use navigator::{
 
 /// Version of the conversion handler; part of the DOC-05 cache key. Bump when the produced
 /// PDF / cached info would differ (conversion flags, notes extraction, info format).
-pub const HANDLER_VERSION: u32 = 1;
+pub const HANDLER_VERSION: u32 = 2;
 
 /// DOC-07: shown to the operator for every imported presentation.
-pub const PPTX_LIMITATIONS_WARNING: &str = "Animations, transitions and embedded video/audio are \
-not supported: each slide is shown as a static image of its final state.";
+pub const PPTX_LIMITATIONS_WARNING: &str = "Embedded media starts on slide entry. PowerPoint click triggers, shape animations and transitions are not reproduced.";

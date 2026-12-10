@@ -30,7 +30,7 @@ struct Args {
 const USAGE: &str = "usage: orpheus [<project.orpheus>] [--headless] [--osc] [--midi] [--http] [--no-audio] \
 [--recover] [--safe-mode] [--lang ru|en] [--windowed-outputs] \
 [--screenshot <file.png> [--screenshot-view main|player|screens|inspector|show|presenter|preshow|\
-alerts|perf|palette|wizard[-audio|-displays|-office|-project]|welcome]]\n\
+alerts|perf|palette|midi|wizard[-audio|-displays|-office|-project]|welcome]]\n\
 Without a project the UI reopens the most recent one (or shows the welcome screen); \
 --headless needs a project.";
 
@@ -263,9 +263,12 @@ fn run_project(
     for w in &rt.warnings {
         eprintln!("warning: {w}");
     }
-    for e in rt.start_surfaces(args.osc, args.midi, args.http.then(Default::default)) {
+    for e in rt.start_surfaces(args.osc, false, args.http.then(Default::default)) {
         eprintln!("control: {e}");
     }
+    // MIDI controllers: on per the settings (or `--midi`), started off the UI thread so a
+    // slow or missing MIDI subsystem never delays the window (CTL-44).
+    rt.midi.start_async(args.midi);
     let core = rt.core.clone();
     let services = Arc::new(sd_app::ui_services::AppServices::new(rt));
     let mut ui_opts = args.ui.clone();

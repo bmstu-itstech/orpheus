@@ -66,7 +66,7 @@ pub(crate) fn transition_fade(t: Transition) -> Ramp {
 
 impl ShowRunner {
     /// Bus for a video's sound: explicit `bus`, else `Video`, else `Master`.
-    fn video_bus(&mut self, bus: Option<&str>) -> Option<BusId> {
+    pub(crate) fn video_bus(&mut self, bus: Option<&str>) -> Option<BusId> {
         if let Some(b) = bus {
             match self.bus_id(b) {
                 Ok(id) => return Some(id),
@@ -173,6 +173,22 @@ impl ShowRunner {
     /// A voice ended / failed: if it is a layer's sound, forget it (and report a failure).
     /// Returns `true` when the voice belonged to a layer.
     pub(crate) fn layer_voice_ended(&mut self, v: VoiceId, error: Option<&str>) -> bool {
+        if let Some(slot) = self
+            .slide_audio
+            .iter()
+            .find_map(|(s, id)| (*id == Some(v)).then(|| s.clone()))
+        {
+            self.slide_audio.insert(slot, None);
+            if let Some(e) = error.filter(|e| !is_no_audio_track(e)) {
+                self.alert(
+                    AlertLevel::Warning,
+                    "doc.audio",
+                    e,
+                    "Check the embedded audio track.",
+                );
+            }
+            return true;
+        }
         let Some((slot, path)) = self
             .layer_media
             .iter()
@@ -191,11 +207,18 @@ impl ShowRunner {
 
     /// The sound of a slot, if playing.
     pub(crate) fn slot_audio(&self, slot: &LayerSlot) -> Option<VoiceId> {
-        self.layer_media.get(slot).and_then(|m| m.audio)
+        self.slide_audio
+            .get(slot)
+            .copied()
+            .flatten()
+            .or_else(|| self.layer_media.get(slot).and_then(|m| m.audio))
     }
 
     /// Stop a slot's sound with `fade` (the picture is handled by the caller).
     pub(crate) fn stop_slot_audio(&mut self, slot: &LayerSlot, fade: Ramp) {
+        if let Some(Some(v)) = self.slide_audio.remove(slot) {
+            self.e.audio.stop(v, fade);
+        }
         if let Some(v) = self.layer_media.get_mut(slot).and_then(|m| m.audio.take()) {
             self.e.audio.stop(v, fade);
         }

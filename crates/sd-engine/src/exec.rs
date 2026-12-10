@@ -47,16 +47,21 @@ impl ShowRunner {
         };
         let idx = match layer {
             LayerRef::Number(n) => n.saturating_sub(1),
-            LayerRef::Name(name) => {
-                if let Ok(n) = name.parse::<usize>() {
-                    n.saturating_sub(1)
-                } else {
-                    s.layers
-                        .iter()
-                        .position(|l| &l.name == name || l.id.as_str() == name)
-                        .ok_or_else(|| CommandError::not_found("layer", name))?
-                }
-            }
+            // A layer's own name / id wins over the numeric reading ("2" may be a name).
+            LayerRef::Name(name) => match s
+                .layers
+                .iter()
+                .position(|l| &l.name == name || l.id.as_str() == name)
+            {
+                Some(i) => i,
+                None => name
+                    .trim()
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| *n >= 1)
+                    .map(|n| n - 1)
+                    .ok_or_else(|| CommandError::not_found("layer", name))?,
+            },
         };
         Ok(LayerSlot {
             screen: s.id.clone(),
@@ -182,6 +187,8 @@ impl ShowRunner {
                 | kinds::MEMO
                 | kinds::TIMELINE
                 | kinds::BOARD_COLUMN
+                | kinds::QUIZ_TIMER
+                | "quiz_timer"
         )
     }
 
@@ -302,6 +309,7 @@ impl ShowRunner {
     }
 
     fn take_slot(&mut self, slot: &LayerSlot, cue: &CueId) {
+        self.cancel_quiz_timer(slot);
         if let Some(prev) = self.slot_owner.insert(slot.clone(), cue.clone()) {
             if &prev != cue {
                 if let Some(r) = self.runs.get_mut(&prev) {
@@ -381,6 +389,7 @@ impl ShowRunner {
                     &slot,
                     crate::video_sound::transition_fade(p.transition.to_engine()),
                 );
+                self.slide_fired.remove(&slot);
                 self.presenter = Some(slot.clone());
                 if total > 0 {
                     self.show_page(&slot, p.transition.to_engine())?;
@@ -429,11 +438,20 @@ impl ShowRunner {
         }
     }
 
-    pub(crate) fn show_page(&mut self, slot: &LayerSlot, transition: Transition) -> Result<(), CommandError> {
+    pub(crate) fn show_page(
+        &mut self,
+        slot: &LayerSlot,
+        transition: Transition,
+    ) -> Result<(), CommandError> {
         let Some(d) = self.docs.get(slot).cloned() else {
             return Err(CommandError::invalid("no document on this layer"));
         };
         let (w, h) = self.screen_px(slot);
+        let movie = if d.black || d.white {
+            None
+        } else {
+            self.e.docs.page_movie(&d.asset, d.page)
+        };
         let content = if d.black {
             LayerContent::Color {
                 rgba: "#000000".into(),
@@ -441,6 +459,20 @@ impl ShowRunner {
         } else if d.white {
             LayerContent::Color {
                 rgba: "#ffffff".into(),
+            }
+        } else if let Some((path, repeat)) = &movie {
+            LayerContent::Video {
+                path: path.clone(),
+                in_point: TimeUs::ZERO,
+                out_point: None,
+                looping: if *repeat {
+                    sd_core::engines::LoopMode::Forever
+                } else {
+                    sd_core::engines::LoopMode::Once
+                },
+                on_end: sd_core::engines::OnEnd::Hold,
+                volume_db: 0.0,
+                mute: true,
             }
         } else {
             let img = self
@@ -457,10 +489,23 @@ impl ShowRunner {
                 key: format!("{}#{}", d.asset, d.page),
             }
         };
-        self.e
-            .video
-            .show(slot, content, transition)
-            .map_err(|e| CommandError::invalid(e.to_string()))?;
+        let lead = crate::video_sound::AV_LEAD_UNARMED;
+        if movie.is_some() {
+            self.e.video.show_at(slot, content, transition, lead)
+        } else {
+            self.e.video.show(slot, content, transition)
+        }
+        .map_err(|e| CommandError::invalid(e.to_string()))?;
+        self.stop_slot_audio(slot, crate::video_sound::transition_fade(transition));
+        if let Some((path, repeat)) = movie {
+            let mut audio = None;
+            if !repeat && let Some(bus) = self.video_bus(None) {
+                let mut voice = VoiceSpec::new(path, bus);
+                voice.clock_locked = true;
+                audio = self.start_video_sound(voice, self.now() + lead);
+            }
+            self.slide_audio.insert(slot.clone(), audio);
+        }
         self.emit(RuntimeEvent::DocPage {
             target: format!("{}/{}", slot.screen, slot.layer + 1),
             asset: Some(d.asset.clone()),
@@ -469,6 +514,7 @@ impl ShowRunner {
             black: d.black,
             white: d.white,
         });
+        self.fire_slide_triggers(slot, &d.asset, d.page);
         Ok(())
     }
 
@@ -485,6 +531,7 @@ impl ShowRunner {
         match nav {
             Nav::Next if d.page < d.total => d.page += 1,
             Nav::Next => match d.on_end {
+                DocEnd::Hold if !d.black && !d.white => return Ok(()),
                 DocEnd::Hold => {}
                 DocEnd::Loop => d.page = 1,
                 DocEnd::Stop => clear = true,
@@ -510,6 +557,7 @@ impl ShowRunner {
         let d_transition = d.page_transition;
         self.docs.insert(slot.clone(), d);
         if clear {
+            self.stop_slot_audio(slot, Ramp::INSTANT);
             self.e.video.clear(slot, Transition::Cut);
             if let Some(owner) = self.docs.remove(slot).and_then(|d| d.owner) {
                 self.finish_cue(&owner, CueState::Finished);
@@ -834,16 +882,11 @@ impl ShowRunner {
     }
 
     fn cue_target_layer(&self, cue: &Cue) -> Option<sd_model::entities::Layer> {
-        let layer_ref = if let Some(l) = cue.params.get("layer") {
-            if let Some(n) = l.as_u64() {
-                LayerRef::Number(n as usize)
-            } else if let Some(s) = l.as_str() {
-                LayerRef::Name(s.to_string())
-            } else {
-                return None;
-            }
-        } else {
-            return None;
+        let l = cue.params.get("layer")?;
+        let layer_ref = match (l.as_u64(), l.as_str()) {
+            (Some(n), _) => LayerRef::Number(n as usize),
+            (None, Some(s)) => LayerRef::Name(s.to_string()),
+            _ => return None,
         };
         let screen_name = cue.params.get("screen").and_then(|v| v.as_str());
         let slot = self.resolve_slot(screen_name, &layer_ref).ok()?;
@@ -883,7 +926,8 @@ impl ShowRunner {
     }
 
     pub(crate) fn exec_quiz_timer(&mut self, cue: &Cue) -> Result<bool, CommandError> {
-        let p: crate::quiz_timer::QuizTimerParams = parse(&cue.params).map_err(CommandError::invalid)?;
+        let p: crate::quiz_timer::QuizTimerParams =
+            parse(&cue.params).map_err(CommandError::invalid)?;
         let slot = self.resolve_slot(p.screen.as_deref(), &p.layer)?;
         match p.action.as_str() {
             "stop" | "clear" => {
@@ -895,23 +939,29 @@ impl ShowRunner {
             }
             _ => {
                 let dur = TimeUs::from_secs(p.duration_sec as i64);
+                self.clear_slot_for_timer(&slot, Some(&cue.id));
                 let end_time = self.now() + dur;
-                self.timers.retain(|_, t| !matches!(t, crate::runner::Timer::QuizTick { slot: s, .. } if s == &slot));
                 self.take_slot(&slot, &cue.id);
-                self.quiz_timers.insert(slot.clone(), crate::runner::QuizTimerState {
-                    cue_id: cue.id.clone(),
-                    params: p.clone(),
-                    remaining_sec: p.duration_sec,
-                    duration_sec: p.duration_sec,
-                    end_time,
-                });
+                self.quiz_timers.insert(
+                    slot.clone(),
+                    crate::runner::QuizTimerState {
+                        cue_id: cue.id.clone(),
+                        params: p.clone(),
+                        remaining_sec: p.duration_sec,
+                        duration_sec: p.duration_sec,
+                        end_time,
+                    },
+                );
                 self.render_quiz_timer(&cue.id, &slot, p.duration_sec);
                 let next_tick = self.now() + TimeUs::from_millis(1000);
-                self.schedule(next_tick, crate::runner::Timer::QuizTick {
-                    cue: cue.id.clone(),
-                    slot,
-                    end_time,
-                });
+                self.schedule(
+                    next_tick,
+                    crate::runner::Timer::QuizTick {
+                        cue: cue.id.clone(),
+                        slot,
+                        end_time,
+                    },
+                );
                 Ok(false)
             }
         }

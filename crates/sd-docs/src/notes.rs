@@ -17,6 +17,9 @@ use quick_xml::{Reader, XmlVersion};
 
 use crate::error::DocsError;
 
+mod movies;
+pub(crate) use movies::{movie_name, prepare_movies};
+
 /// Max decompressed size of one XML part (zip-bomb guard).
 const MAX_PART_BYTES: u64 = 16 * 1024 * 1024;
 /// Max number of slides we are willing to map.

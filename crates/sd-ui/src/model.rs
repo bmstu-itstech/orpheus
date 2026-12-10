@@ -339,8 +339,9 @@ impl Worker {
                 "playing": track.is_some_and(|t| t.playing),
                 "hasTrack": item.is_some(),
                 "mode": mode,
-                "playlist": self.view.playlist.as_ref().map(|x| x.as_str().to_owned())
-                    .or_else(|| p.active_playlist.as_ref().map(|x| x.as_str().to_owned()))
+                // Same resolution as the item rows, so moves/removals address what is shown.
+                "playlist": rows::current_playlist(p, &self.view)
+                    .map(|x| x.id.as_str().to_owned())
                     .unwrap_or_default(),
             })
         });

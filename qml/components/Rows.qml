@@ -10,6 +10,7 @@ Item {
     property alias model: lm
     readonly property alias count: lm.count
     property var _cache: []
+    property var items: []
     visible: false
 
     ListModel { id: lm; dynamicRoles: true }
@@ -18,12 +19,17 @@ Item {
         let rows = []
         try { rows = JSON.parse(json) } catch (e) { rows = [] }
         const n = rows.length
+        const fixedRows = []
+        for (let k = 0; k < n; ++k) {
+            fixedRows.push(root.fix(rows[k]))
+        }
+        root.items = fixedRows
         const common = Math.min(n, lm.count)
         const cache = root._cache
         for (let i = 0; i < common; ++i) {
-            const s = JSON.stringify(rows[i])
+            const s = JSON.stringify(fixedRows[i])
             if (cache[i] !== s) {
-                lm.set(i, root.fix(rows[i]))
+                lm.set(i, fixedRows[i])
                 cache[i] = s
             }
         }
@@ -32,15 +38,21 @@ Item {
             cache.length = n
         }
         for (let j = common; j < n; ++j) {
-            lm.append(root.fix(rows[j]))
-            cache[j] = JSON.stringify(rows[j])
+            lm.append(fixedRows[j])
+            cache[j] = JSON.stringify(fixedRows[j])
         }
     }
     function fix(row) {
-        if (row.id !== undefined) { row.uid = row.id; delete row.id }
+        if (!row) return row
+        if (row.id !== undefined && row.uid === undefined) { row.uid = row.id; delete row.id }
         return row
     }
-    function get(i) { return lm.get(i) }
+    function get(i) {
+        if (root.items && i >= 0 && i < root.items.length) {
+            return root.items[i]
+        }
+        return lm.get(i)
+    }
 
     Component.onCompleted: sync(Backend.rowsOf(source))
     Connections {

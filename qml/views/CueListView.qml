@@ -62,19 +62,21 @@ Rectangle {
         id: addMenu
         Repeater {
             model: [
+                // "" = named by the backend (a document cue takes its file's name)
+                { kind: "document", text: qsTr("Presentation (Document)"), name: "" },
+                { kind: "quiz_timer", text: qsTr("Quiz timer"), name: qsTr("Quiz timer") },
                 { kind: "memo", text: qsTr("Memo") },
                 { kind: "wait", text: qsTr("Wait") },
                 { kind: "group", text: qsTr("Group") },
                 { kind: "player", text: qsTr("Player") },
                 { kind: "fade", text: qsTr("Fade") },
                 { kind: "screen", text: qsTr("Screen") },
-                { kind: "quiz_timer", text: qsTr("Quiz Timer (Extension)") },
                 { kind: "transport", text: qsTr("Transport") }
             ]
             delegate: AppMenuItem {
                 required property var modelData
                 text: modelData.text
-                onTriggered: Backend.addCue(modelData.kind, modelData.text, "")
+                onTriggered: Backend.addCue(modelData.kind, modelData.name !== undefined ? modelData.name : modelData.text, "")
             }
         }
     }

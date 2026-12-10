@@ -180,6 +180,44 @@ pub fn apply_edit(doc: &mut Document, cmd: &C) -> R {
             {
                 return Err(CommandError::invalid("the Master bus cannot be removed"));
             }
+            // Removing a bus something still routes to would leave a project that fails
+            // validation and a player / bus that cannot play.
+            if let Some(bus) = doc.buses.buses.iter().find(|b| &b.id == id) {
+                let routes_here =
+                    |key: &str| key == id.as_str() || key.eq_ignore_ascii_case(&bus.name);
+                let mut users: Vec<String> = doc
+                    .buses
+                    .buses
+                    .iter()
+                    .filter(|b| b.parent.as_ref() == Some(id))
+                    .map(|b| format!("bus «{}»", b.name))
+                    .collect();
+                users.extend(
+                    doc.players
+                        .iter()
+                        .filter(|p| routes_here(&p.bus))
+                        .map(|p| format!("player «{}»", p.name)),
+                );
+                users.extend(
+                    doc.sequences
+                        .iter()
+                        .flat_map(|s| s.all_cues())
+                        .filter(|c| {
+                            c.params
+                                .get("bus")
+                                .and_then(|v| v.as_str())
+                                .is_some_and(routes_here)
+                        })
+                        .map(|c| format!("cue {} «{}»", c.number, c.name)),
+                );
+                if !users.is_empty() {
+                    return Err(CommandError::new(
+                        sd_model::ErrorCode::Conflict,
+                        format!("bus «{}» is in use by {}", bus.name, users.join(", ")),
+                        "Route them to another bus first.",
+                    ));
+                }
+            }
             let b = Arc::make_mut(&mut doc.buses);
             remove_by_id(&mut b.buses, |x| &x.id, id, "bus", |i| s(i))?;
             Ok(vec![DocChange::Buses])
@@ -512,6 +550,17 @@ pub fn apply_edit(doc: &mut Document, cmd: &C) -> R {
             remove_by_id(&mut m.mappings, |x| &x.id, id, "mapping", |i| s(i))?;
             Ok(vec![DocChange::Mappings])
         }
+        C::MappingUpdate { mapping } => {
+            let m = Arc::make_mut(&mut doc.mappings);
+            replace_by_id(
+                &mut m.mappings,
+                |x| &x.id,
+                mapping.clone(),
+                "mapping",
+                |i| s(i),
+            )?;
+            Ok(vec![DocChange::Mappings])
+        }
         C::PluginSet { plugin } => {
             let p = Arc::make_mut(&mut doc.project);
             match p.plugins.iter_mut().find(|x| x.id == plugin.id) {
@@ -535,5 +584,53 @@ pub fn apply_edit(doc: &mut Document, cmd: &C) -> R {
             "`{}` is not an edit command",
             other.kind()
         ))),
+    }
+}
+
+#[cfg(test)]
+mod bus_remove_tests {
+    use super::*;
+    use sd_model::entities::Bus;
+
+    #[test]
+    fn bus_remove_refuses_a_bus_players_or_buses_route_to() {
+        let mut doc = Document::new_default("T", "2026-01-01T00:00:00Z", "0.1.0");
+        let player_bus = doc.players[0].bus.clone();
+        let used = doc.buses.by_name_or_id(&player_bus).unwrap().id.clone();
+        let err = apply_edit(&mut doc, &C::BusRemove { id: used.clone() }).unwrap_err();
+        assert!(err.message.contains("in use"), "{}", err.message);
+        assert!(doc.buses.buses.iter().any(|b| b.id == used));
+
+        let master = doc.buses.master().unwrap().id.clone();
+        let group = Bus::new("Group", Some(master));
+        let group_id = group.id.clone();
+        apply_edit(&mut doc, &C::BusAdd { bus: group }).unwrap();
+        let child = Bus::new("Child", Some(group_id.clone()));
+        let child_id = child.id.clone();
+        apply_edit(&mut doc, &C::BusAdd { bus: child }).unwrap();
+        assert!(
+            apply_edit(
+                &mut doc,
+                &C::BusRemove {
+                    id: group_id.clone()
+                }
+            )
+            .is_err()
+        );
+        apply_edit(&mut doc, &C::BusRemove { id: child_id }).unwrap();
+        // A cue playing into the bus blocks the removal too.
+        let mut cue = sd_model::cue::Cue::new("audio", "Jingle");
+        cue.params = serde_json::json!({"asset": "a", "bus": "group"});
+        Arc::make_mut(&mut doc.sequences[0]).children.push(cue);
+        let err = apply_edit(
+            &mut doc,
+            &C::BusRemove {
+                id: group_id.clone(),
+            },
+        )
+        .unwrap_err();
+        assert!(err.message.contains("Jingle"), "{}", err.message);
+        Arc::make_mut(&mut doc.sequences[0]).children.clear();
+        apply_edit(&mut doc, &C::BusRemove { id: group_id }).unwrap();
     }
 }

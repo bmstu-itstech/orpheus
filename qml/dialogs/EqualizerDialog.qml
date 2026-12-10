@@ -22,8 +22,10 @@ Sheet {
     Rows {
         id: busRows
         source: "buses"
-        onModelChanged: eqSheet.syncFromBus()
+        onItemsChanged: if (eqSheet.opened && !eqSheet.dragging) eqSheet.syncFromBus()
     }
+    // True while a band is being dragged: the project echo must not fight the pointer.
+    property bool dragging: false
 
     function openBus(busId, busName) {
         if (busId) eqSheet.currentBusId = busId
@@ -33,11 +35,12 @@ Sheet {
     }
 
     function syncFromBus() {
-        if (!busRows.model || busRows.model.length === 0) return
-        for (let i = 0; i < busRows.model.length; ++i) {
-            const b = busRows.model[i]
-            if (b.id === eqSheet.currentBusId || b.name === eqSheet.currentBusId || b.name === eqSheet.currentBusName) {
-                eqSheet.currentBusId = b.id
+        const rows = busRows.items || []
+        for (let i = 0; i < rows.length; ++i) {
+            const b = rows[i]
+            if (b.uid === eqSheet.currentBusId || b.name === eqSheet.currentBusId || (eqSheet.currentBusName !== "" && b.name === eqSheet.currentBusName)
+                    || (eqSheet.currentBusId === "Master" && b.master)) {
+                eqSheet.currentBusId = b.uid
                 eqSheet.currentBusName = b.name
                 const eq = b.eq || []
                 const newGains = []
@@ -45,7 +48,8 @@ Sheet {
                     newGains.push(k < eq.length ? Number(eq[k]) : 0.0)
                 }
                 eqSheet.gains = newGains
-                eqSheet.enabledState = eqSheet.gains.some(v => Math.abs(v) > 0.01) || eqSheet.enabledState
+                // A flat curve right after bypass keeps the remembered gains; anything else is "on".
+                if (newGains.some(v => Math.abs(v) > 0.01)) eqSheet.enabledState = true
                 return
             }
         }
@@ -95,15 +99,16 @@ Sheet {
                 value: eqSheet.currentBusId
                 model: {
                     const out = []
-                    if (busRows.model) {
-                        for (let i = 0; i < busRows.model.length; ++i) {
-                            out.push({ value: busRows.model[i].id, text: busRows.model[i].name })
-                        }
-                    }
+                    const rows = busRows.items || []
+                    for (let i = 0; i < rows.length; ++i)
+                        out.push({ value: rows[i].uid, text: rows[i].master ? qsTr("Master") : rows[i].name })
                     return out
                 }
                 onPicked: (v) => {
                     eqSheet.currentBusId = v
+                    eqSheet.currentBusName = ""
+                    eqSheet.bypassedGains = null
+                    eqSheet.enabledState = true
                     eqSheet.syncFromBus()
                 }
             }
@@ -292,11 +297,13 @@ Sheet {
                                         const copy = eqSheet.gains.slice()
                                         copy[bandItem.index] = val
                                         eqSheet.gains = copy
-                                        eqSheet.commitGains()
                                     }
 
-                                    onPressed: (e) => setDbFromY(e.y)
+                                    // Saved once per gesture (one undo step), not on every move.
+                                    onPressed: (e) => { eqSheet.dragging = true; setDbFromY(e.y) }
                                     onPositionChanged: (e) => { if (pressed) setDbFromY(e.y) }
+                                    onReleased: { eqSheet.dragging = false; eqSheet.commitGains() }
+                                    onCanceled: { eqSheet.dragging = false; eqSheet.commitGains() }
                                     onDoubleClicked: {
                                         const copy = eqSheet.gains.slice()
                                         copy[bandItem.index] = 0.0

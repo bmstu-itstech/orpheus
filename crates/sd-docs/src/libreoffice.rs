@@ -38,6 +38,9 @@ pub fn candidate_paths(override_path: Option<&Path>) -> Vec<PathBuf> {
     if let Some(p) = override_path {
         return vec![p.to_owned()];
     }
+    if let Some(p) = std::env::var_os("ORPHEUS_SOFFICE") {
+        return vec![PathBuf::from(p)];
+    }
     let mut v = platform::soffice_standard_paths();
     if let Some(path) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path) {

@@ -12,12 +12,15 @@
 //! * [`ui_services::AppServices`] — `sd_ui::UiServices` for the Qt UI (import, pages, save…).
 //! * [`shell::AppShell`] — `sd_ui::ShellServices`: settings, recent projects, new/open/demo
 //!   project, test tone, LibreOffice lookup (first-run wizard, welcome screen, File menu).
+//! * [`midi::MidiControl`] — MIDI controllers: settings applied live, value mappings that
+//!   read and persist project values.
 //! * [`demo`] — the demo project generator.
 //! * [`offline`] — offline audio rendering of a show (`sd-cli render-audio`, §19.1).
 
 pub mod control_out;
 pub mod demo;
 pub mod diagnostics;
+pub mod midi;
 pub mod null_video;
 pub mod offline;
 pub mod plugins;

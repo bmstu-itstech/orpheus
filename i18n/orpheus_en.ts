@@ -238,6 +238,10 @@
         <source>Active cue list</source>
         <translation>Active cue list</translation>
     </message>
+    <message>
+        <source>MIDI controllers…</source>
+        <translation>MIDI controllers…</translation>
+    </message>
 </context>
 <context>
     <name>CommandPalette</name>
@@ -899,6 +903,10 @@
         <source>New cue list</source>
         <translation>New cue list</translation>
     </message>
+    <message>
+        <source>MIDI controllers…</source>
+        <translation>MIDI controllers…</translation>
+    </message>
 </context>
 <context>
     <name>MainToolBar</name>
@@ -1239,6 +1247,13 @@
     <message>
         <source>Queue is empty. Right-click a track → “Play next”.</source>
         <translation>Queue is empty. Right-click a track → “Play next”.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n track(s)</source>
+        <translation>
+            <numerusform>%n track</numerusform>
+            <numerusform>%n tracks</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -2552,6 +2567,496 @@
     <message>
         <source>SHOW</source>
         <translation>SHOW</translation>
+    </message>
+</context>
+<context>
+    <name>MidiDialog</name>
+    <message>
+        <source>MIDI controllers</source>
+        <translation>MIDI controllers</translation>
+    </message>
+    <message>
+        <source>GO</source>
+        <translation>GO</translation>
+    </message>
+    <message>
+        <source>Back (standby to previous cue)</source>
+        <translation>Back (standby to previous cue)</translation>
+    </message>
+    <message>
+        <source>Standby to next cue</source>
+        <translation>Standby to next cue</translation>
+    </message>
+    <message>
+        <source>Stop all</source>
+        <translation>Stop all</translation>
+    </message>
+    <message>
+        <source>Pause all</source>
+        <translation>Pause all</translation>
+    </message>
+    <message>
+        <source>Resume all</source>
+        <translation>Resume all</translation>
+    </message>
+    <message>
+        <source>Pause / resume all</source>
+        <translation>Pause / resume all</translation>
+    </message>
+    <message>
+        <source>Panic</source>
+        <translation>Panic</translation>
+    </message>
+    <message>
+        <source>Next slide</source>
+        <translation>Next slide</translation>
+    </message>
+    <message>
+        <source>Previous slide</source>
+        <translation>Previous slide</translation>
+    </message>
+    <message>
+        <source>First slide</source>
+        <translation>First slide</translation>
+    </message>
+    <message>
+        <source>Black screen (presentation)</source>
+        <translation>Black screen (presentation)</translation>
+    </message>
+    <message>
+        <source>Fire a cue</source>
+        <translation>Fire a cue</translation>
+    </message>
+    <message>
+        <source>Launch Board column</source>
+        <translation>Launch Board column</translation>
+    </message>
+    <message>
+        <source>Player: play</source>
+        <translation>Player: play</translation>
+    </message>
+    <message>
+        <source>Player: pause</source>
+        <translation>Player: pause</translation>
+    </message>
+    <message>
+        <source>Player: resume</source>
+        <translation>Player: resume</translation>
+    </message>
+    <message>
+        <source>Player: stop</source>
+        <translation>Player: stop</translation>
+    </message>
+    <message>
+        <source>Player: next track</source>
+        <translation>Player: next track</translation>
+    </message>
+    <message>
+        <source>Player: previous track</source>
+        <translation>Player: previous track</translation>
+    </message>
+    <message>
+        <source>Mute bus</source>
+        <translation>Mute bus</translation>
+    </message>
+    <message>
+        <source>Screen blackout</source>
+        <translation>Screen blackout</translation>
+    </message>
+    <message>
+        <source>Clear layer</source>
+        <translation>Clear layer</translation>
+    </message>
+    <message>
+        <source>Fader: master volume</source>
+        <translation>Fader: master volume</translation>
+    </message>
+    <message>
+        <source>Fader: bus volume</source>
+        <translation>Fader: bus volume</translation>
+    </message>
+    <message>
+        <source>Fader: player volume</source>
+        <translation>Fader: player volume</translation>
+    </message>
+    <message>
+        <source>Fader: layer opacity</source>
+        <translation>Fader: layer opacity</translation>
+    </message>
+    <message>
+        <source>Everywhere</source>
+        <translation>Everywhere</translation>
+    </message>
+    <message>
+        <source>Cue list</source>
+        <translation>Cue list</translation>
+    </message>
+    <message>
+        <source>Presenter</source>
+        <translation>Presenter</translation>
+    </message>
+    <message>
+        <source>Player</source>
+        <translation>Player</translation>
+    </message>
+    <message>
+        <source>Press</source>
+        <translation>Press</translation>
+    </message>
+    <message>
+        <source>Toggle</source>
+        <translation>Toggle</translation>
+    </message>
+    <message>
+        <source>While held</source>
+        <translation>While held</translation>
+    </message>
+    <message>
+        <source>Absolute (fader)</source>
+        <translation>Absolute (fader)</translation>
+    </message>
+    <message>
+        <source>Encoder: 2's complement</source>
+        <translation>Encoder: 2's complement</translation>
+    </message>
+    <message>
+        <source>Encoder: offset 64</source>
+        <translation>Encoder: offset 64</translation>
+    </message>
+    <message>
+        <source>Encoder: sign bit</source>
+        <translation>Encoder: sign bit</translation>
+    </message>
+    <message>
+        <source>Note on</source>
+        <translation>Note on</translation>
+    </message>
+    <message>
+        <source>Note off</source>
+        <translation>Note off</translation>
+    </message>
+    <message>
+        <source>Program</source>
+        <translation>Program</translation>
+    </message>
+    <message>
+        <source>Pitch bend</source>
+        <translation>Pitch bend</translation>
+    </message>
+    <message>
+        <source>(learn)</source>
+        <translation>(learn)</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n mapping(s) added</source>
+        <translation>
+            <numerusform>%n mapping added</numerusform>
+            <numerusform>%n mappings added</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Learned: %1</source>
+        <translation>Learned: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n mapping(s) imported</source>
+        <translation>
+            <numerusform>%n mapping imported</numerusform>
+            <numerusform>%n mappings imported</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Saved to %1</source>
+        <translation>Saved to %1</translation>
+    </message>
+    <message>
+        <source>Mappings cannot be changed in Show mode — switch to Edit mode.</source>
+        <translation>Mappings cannot be changed in Show mode — switch to Edit mode.</translation>
+    </message>
+    <message>
+        <source>Export MIDI mappings</source>
+        <translation>Export MIDI mappings</translation>
+    </message>
+    <message>
+        <source>Controller profile (*.json)</source>
+        <translation>Controller profile (*.json)</translation>
+    </message>
+    <message>
+        <source>Import MIDI mappings</source>
+        <translation>Import MIDI mappings</translation>
+    </message>
+    <message>
+        <source>Mappings</source>
+        <translation>Mappings</translation>
+    </message>
+    <message>
+        <source>Devices</source>
+        <translation>Devices</translation>
+    </message>
+    <message>
+        <source>Monitor</source>
+        <translation>Monitor</translation>
+    </message>
+    <message>
+        <source>MIDI off</source>
+        <translation>MIDI off</translation>
+    </message>
+    <message numerus="yes">
+        <source>Listening: %n device(s)</source>
+        <translation>
+            <numerusform>Listening: %n device</numerusform>
+            <numerusform>Listening: %n devices</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>MIDI unavailable</source>
+        <translation>MIDI unavailable</translation>
+    </message>
+    <message>
+        <source>+ Button</source>
+        <translation>+ Button</translation>
+    </message>
+    <message>
+        <source>Map a button, pad or key to an action</source>
+        <translation>Map a button, pad or key to an action</translation>
+    </message>
+    <message>
+        <source>+ Fader / knob</source>
+        <translation>+ Fader / knob</translation>
+    </message>
+    <message>
+        <source>Map a fader or knob to a volume or opacity</source>
+        <translation>Map a fader or knob to a volume or opacity</translation>
+    </message>
+    <message>
+        <source>Transport buttons</source>
+        <translation>Transport buttons</translation>
+    </message>
+    <message>
+        <source>GO, Stop, Pause, Back, Next/Previous slide — then press Learn on each</source>
+        <translation>GO, Stop, Pause, Back, Next/Previous slide — then press Learn on each</translation>
+    </message>
+    <message>
+        <source>8 faders → buses</source>
+        <translation>8 faders → buses</translation>
+    </message>
+    <message>
+        <source>CC 0–7 on channel 1 → the first buses and the master (soft takeover on)</source>
+        <translation>CC 0–7 on channel 1 → the first buses and the master (soft takeover on)</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>Import…</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>Export…</translation>
+    </message>
+    <message>
+        <source>Learn from any device</source>
+        <translation>Learn from any device</translation>
+    </message>
+    <message>
+        <source>Waiting for the control to reach the current value (soft takeover)</source>
+        <translation>Waiting for the control to reach the current value (soft takeover)</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Move a fader or press a button…</source>
+        <translation>Move a fader or press a button…</translation>
+    </message>
+    <message>
+        <source>Not assigned — press Learn</source>
+        <translation>Not assigned — press Learn</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Learn</source>
+        <translation>Learn</translation>
+    </message>
+    <message>
+        <source>Assign the next MIDI control you touch</source>
+        <translation>Assign the next MIDI control you touch</translation>
+    </message>
+    <message>
+        <source>Test</source>
+        <translation>Test</translation>
+    </message>
+    <message>
+        <source>Run the action once</source>
+        <translation>Run the action once</translation>
+    </message>
+    <message>
+        <source>Delete mapping</source>
+        <translation>Delete mapping</translation>
+    </message>
+    <message>
+        <source>Column</source>
+        <translation>Column</translation>
+    </message>
+    <message>
+        <source>Current board</source>
+        <translation>Current board</translation>
+    </message>
+    <message>
+        <source>Range</source>
+        <translation>Range</translation>
+    </message>
+    <message>
+        <source>Invert</source>
+        <translation>Invert</translation>
+    </message>
+    <message>
+        <source>Soft takeover</source>
+        <translation>Soft takeover</translation>
+    </message>
+    <message>
+        <source>No MIDI mappings yet. Add a button or a fader, or start from a quick setup above — then press Learn and touch the control.</source>
+        <translation>No MIDI mappings yet. Add a button or a fader, or start from a quick setup above — then press Learn and touch the control.</translation>
+    </message>
+    <message>
+        <source>Listen to MIDI controllers</source>
+        <translation>Listen to MIDI controllers</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Refresh</translation>
+    </message>
+    <message>
+        <source>Inputs</source>
+        <translation>Inputs</translation>
+    </message>
+    <message>
+        <source>Use all</source>
+        <translation>Use all</translation>
+    </message>
+    <message>
+        <source>connected</source>
+        <translation>connected</translation>
+    </message>
+    <message>
+        <source>not connected</source>
+        <translation>not connected</translation>
+    </message>
+    <message>
+        <source>ignored</source>
+        <translation>ignored</translation>
+    </message>
+    <message>
+        <source>No MIDI inputs found. Plug in a controller or connect a Bluetooth / network device.</source>
+        <translation>No MIDI inputs found. Plug in a controller or connect a Bluetooth / network device.</translation>
+    </message>
+    <message>
+        <source>Filter and feedback</source>
+        <translation>Filter and feedback</translation>
+    </message>
+    <message>
+        <source>Channels</source>
+        <translation>Channels</translation>
+    </message>
+    <message>
+        <source>all (or e.g. 1, 10)</source>
+        <translation>all (or e.g. 1, 10)</translation>
+    </message>
+    <message>
+        <source>Feedback output</source>
+        <translation>Feedback output</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Off</translation>
+    </message>
+    <message>
+        <source>Feedback sends the current value of fader mappings back to the controller (motorised faders, LED rings) when it changes elsewhere.</source>
+        <translation>Feedback sends the current value of fader mappings back to the controller (motorised faders, LED rings) when it changes elsewhere.</translation>
+    </message>
+    <message>
+        <source>Wireless</source>
+        <translation>Wireless</translation>
+    </message>
+    <message>
+        <source>Bluetooth / Network MIDI…</source>
+        <translation>Bluetooth / Network MIDI…</translation>
+    </message>
+    <message>
+        <source>Windows: pair the Bluetooth MIDI device in Settings → Bluetooth &amp; devices; for network MIDI install rtpMIDI and connect a session. The device then appears in Inputs above.</source>
+        <translation>Windows: pair the Bluetooth MIDI device in Settings → Bluetooth &amp; devices; for network MIDI install rtpMIDI and connect a session. The device then appears in Inputs above.</translation>
+    </message>
+    <message>
+        <source>Linux: pair the Bluetooth MIDI device with bluetoothctl (BlueZ with MIDI support); network MIDI needs an RTP-MIDI daemon (e.g. rtpmidid). The device then appears in Inputs above.</source>
+        <translation>Linux: pair the Bluetooth MIDI device with bluetoothctl (BlueZ with MIDI support); network MIDI needs an RTP-MIDI daemon (e.g. rtpmidid). The device then appears in Inputs above.</translation>
+    </message>
+    <message>
+        <source>macOS: in Audio MIDI Setup choose Window → Show MIDI Studio. Bluetooth: click the Bluetooth icon (Configure Bluetooth), then Connect next to your device. Network: Window → Show MIDI Network Setup, create a session and connect. The device then appears in Inputs above within a second.</source>
+        <translation>macOS: in Audio MIDI Setup choose Window → Show MIDI Studio. Bluetooth: click the Bluetooth icon (Configure Bluetooth), then Connect next to your device. Network: Window → Show MIDI Network Setup, create a session and connect. The device then appears in Inputs above within a second.</translation>
+    </message>
+    <message>
+        <source>Outputs</source>
+        <translation>Outputs</translation>
+    </message>
+    <message>
+        <source>No MIDI outputs</source>
+        <translation>No MIDI outputs</translation>
+    </message>
+    <message>
+        <source>Last %1 messages · received %2 · errors %3</source>
+        <translation>Last %1 messages · received %2 · errors %3</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pause</translation>
+    </message>
+    <message>
+        <source>Device</source>
+        <translation>Device</translation>
+    </message>
+    <message>
+        <source>Ch</source>
+        <translation>Ch</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>No.</source>
+        <translation>No.</translation>
+    </message>
+    <message>
+        <source>Value</source>
+        <translation>Value</translation>
+    </message>
+    <message>
+        <source>Mapping</source>
+        <translation>Mapping</translation>
+    </message>
+    <message>
+        <source>Touch a control on your MIDI device…</source>
+        <translation>Touch a control on your MIDI device…</translation>
+    </message>
+    <message>
+        <source>MIDI input is off or unavailable (see Devices).</source>
+        <translation>MIDI input is off or unavailable (see Devices).</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+</context>
+<context>
+    <name>BoardView</name>
+    <message numerus="yes">
+        <source>%n column(s)</source>
+        <translation>
+            <numerusform>%n column</numerusform>
+            <numerusform>%n columns</numerusform>
+        </translation>
     </message>
 </context>
 </TS>

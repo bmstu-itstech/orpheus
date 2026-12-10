@@ -208,7 +208,7 @@ pub fn is_dir(path: &str) -> bool {
 }
 
 /// Recursively copy directory tree from `src` to `dst`.
-pub fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
+fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
@@ -218,13 +218,24 @@ pub fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
         if ty.is_dir() {
             copy_dir_all(&from, &to)?;
         } else if ty.is_file() {
-            std::fs::copy(&from, &to)?;
+            copy_new(&from, &to)?;
         }
     }
     Ok(())
 }
 
-/// Copies a file from `src` into `dest_dir`. Creates `dest_dir` if needed.
+fn copy_new(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let mut input = std::fs::File::open(src)?;
+    let mut output = std::fs::File::create_new(dst)?;
+    if let Err(e) = std::io::copy(&mut input, &mut output) {
+        drop(output);
+        let _ = std::fs::remove_file(dst);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// Import without overwriting an existing file in `dest_dir`.
 pub fn copy_file_to(src: &Path, dest_dir: &Path) -> Result<PathBuf, ListError> {
     if !src.is_file() {
         return Err(ListError {
@@ -238,10 +249,29 @@ pub fn copy_file_to(src: &Path, dest_dir: &Path) -> Result<PathBuf, ListError> {
         detail: "missing file name".into(),
     })?;
     let target = dest_dir.join(file_name);
-    if src != target {
-        std::fs::copy(src, &target).map_err(|e| error_of(&e))?;
+    if target
+        .canonicalize()
+        .is_ok_and(|t| src.canonicalize().is_ok_and(|s| s == t))
+    {
+        return Ok(target);
     }
-    Ok(target)
+    let mut candidate = target.clone();
+    for n in 2.. {
+        match copy_new(src, &candidate) {
+            Ok(()) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let mut name = target.file_stem().unwrap_or(file_name).to_os_string();
+                name.push(format!(" ({n})"));
+                if let Some(ext) = target.extension() {
+                    name.push(".");
+                    name.push(ext);
+                }
+                candidate = dest_dir.join(name);
+            }
+            Err(e) => return Err(error_of(&e)),
+        }
+    }
+    unreachable!()
 }
 
 /// Copies a directory recursively from `src` into `dest_dir/<dirname>`.
@@ -258,9 +288,22 @@ pub fn copy_dir_to(src: &Path, dest_dir: &Path) -> Result<PathBuf, ListError> {
         detail: "missing directory name".into(),
     })?;
     let target = dest_dir.join(dir_name);
-    if src != target {
-        copy_dir_all(src, &target).map_err(|e| error_of(&e))?;
+    let source = src.canonicalize().map_err(|e| error_of(&e))?;
+    if target.canonicalize().ok().as_ref() == Some(&source) {
+        return Ok(target);
     }
+    if dest_dir
+        .canonicalize()
+        .map_err(|e| error_of(&e))?
+        .starts_with(&source)
+    {
+        return Err(ListError {
+            code: "io",
+            detail: "destination is inside the source folder".into(),
+        });
+    }
+    std::fs::create_dir(&target).map_err(|e| error_of(&e))?;
+    copy_dir_all(src, &target).map_err(|e| error_of(&e))?;
     Ok(target)
 }
 
@@ -423,12 +466,18 @@ mod tests {
         let copied = copy_file_to(&src_file, &target_dir).unwrap();
         assert_eq!(copied, target_dir.join("sample.wav"));
         assert_eq!(fs::read(&copied).unwrap(), b"wavdata");
+        fs::write(&src_file, b"other").unwrap();
+        let second = copy_file_to(&src_file, &target_dir).unwrap();
+        assert_ne!(second, copied);
+        assert_eq!(fs::read(&copied).unwrap(), b"wavdata");
+        assert_eq!(fs::read(&second).unwrap(), b"other");
 
         // Copy directory
         let src_dir = d.join("album");
         fs::create_dir_all(src_dir.join("sub")).unwrap();
         fs::write(src_dir.join("song1.mp3"), b"song1").unwrap();
         fs::write(src_dir.join("sub").join("song2.mp3"), b"song2").unwrap();
+        assert!(copy_dir_to(&src_dir, &src_dir.join("sub")).is_err());
 
         let copied_dir = copy_dir_to(&src_dir, &target_dir).unwrap();
         assert_eq!(copied_dir, target_dir.join("album"));

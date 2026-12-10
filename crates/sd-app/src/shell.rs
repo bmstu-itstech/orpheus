@@ -30,7 +30,7 @@ pub fn load_settings() -> AppSettings {
         .unwrap_or_default()
 }
 
-fn save_settings(s: &AppSettings) -> Result<(), String> {
+pub(crate) fn save_settings(s: &AppSettings) -> Result<(), String> {
     let path = settings_path().ok_or("no settings folder on this system")?;
     s.save(&path).map_err(|e| e.to_string())
 }
@@ -41,6 +41,11 @@ pub fn ui_settings(s: &AppSettings) -> UiSettings {
         language: s.language.clone(),
         audio_device: s.audio.device.clone().unwrap_or_default(),
         sample_rate: s.audio.sample_rate,
+        poppler_path: s
+            .poppler_path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default(),
         buffer_size: s.audio.buffer_size,
         libreoffice_path: s
             .libreoffice_path
@@ -54,6 +59,7 @@ pub fn ui_settings(s: &AppSettings) -> UiSettings {
 pub fn store_ui_settings(ui: UiSettings) -> Result<(), String> {
     let mut s = load_settings();
     s.language = ui.language;
+    s.poppler_path = Some(PathBuf::from(ui.poppler_path)).filter(|p| !p.as_os_str().is_empty());
     s.audio.device = Some(ui.audio_device).filter(|d| !d.is_empty());
     if ui.sample_rate > 0 {
         s.audio.sample_rate = ui.sample_rate;
@@ -73,7 +79,9 @@ pub fn is_project(path: &Path) -> bool {
 
 /// `path` with the `.orpheus` extension (added when missing, preserves `.sdshow` / `.orpheusshow`).
 pub fn with_project_extension(path: &Path) -> PathBuf {
-    if path.extension().is_some_and(|e| e == PROJECT_EXTENSION || e == LEGACY_PROJECT_EXTENSION || e == "orpheusshow") {
+    if path.extension().is_some_and(|e| {
+        e == PROJECT_EXTENSION || e == LEGACY_PROJECT_EXTENSION || e == "orpheusshow"
+    }) {
         path.to_path_buf()
     } else {
         let mut s = path.as_os_str().to_owned();
@@ -105,6 +113,9 @@ pub fn note_recent(project: &Path) {
 
 /// `~/Documents/Orpheus` (or the current folder when there is no home directory).
 pub fn default_projects_folder() -> PathBuf {
+    if let Some(root) = std::env::var_os("ORPHEUS_PORTABLE_ROOT") {
+        return PathBuf::from(root).join("Shows");
+    }
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(|h| PathBuf::from(h).join("Documents").join("Orpheus"))
@@ -284,7 +295,9 @@ mod tests {
     fn ui_13_new_project_and_demo_and_check() {
         let d = tempfile::tempdir().unwrap();
         let p = create_project(&d.path().join("Concert")).unwrap();
-        assert!(p.ends_with("Concert.sdshow") && is_project(&p));
+        assert!(
+            (p.ends_with("Concert.orpheus") || p.ends_with("Concert.sdshow")) && is_project(&p)
+        );
         assert!(create_project(&p).is_err(), "never overwrite a project");
         let sh = AppShell;
         assert_eq!(sh.check_project(&p).unwrap(), p);
@@ -304,6 +317,10 @@ mod tests {
                 .modified()
                 .unwrap(),
             mtime
+        );
+        assert_eq!(
+            with_project_extension(Path::new("/a/b.orpheus")),
+            PathBuf::from("/a/b.orpheus")
         );
         assert_eq!(
             with_project_extension(Path::new("/a/b.sdshow")),

@@ -41,6 +41,32 @@ fn open(root: &Path) -> (Core, JournalWriter) {
 }
 
 #[test]
+fn edits_during_save_survive_recovery_once() {
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("Show.sdshow");
+    let mut loaded = create_project(&root, "Show").unwrap();
+    let (mut core, journal) = open(&root);
+    core.execute(insert_cue(&core, "saved")).unwrap();
+    let snapshot = core.document().clone();
+    let checkpoint = journal.checkpoint().unwrap();
+    core.execute(insert_cue(&core, "during save")).unwrap();
+    let report =
+        save_project(&root, &snapshot, &mut loaded.files, &SaveOptions::default()).unwrap();
+    journal
+        .rebase(&report.fingerprint, Some(checkpoint))
+        .unwrap();
+    let restored = recover(&root, &LoadOptions::new()).unwrap();
+    assert_eq!(restored.project.document, **core.document());
+    assert_eq!(
+        restored.source,
+        RecoverySource::Journal {
+            applied: 1,
+            failed: 0
+        }
+    );
+}
+
+#[test]
 fn nfr_06_crash_without_save_is_fully_recovered_from_journal() {
     let t = tempfile::tempdir().unwrap();
     let root = t.path().join("Show.sdshow");

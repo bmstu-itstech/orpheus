@@ -38,7 +38,7 @@ export class Plugin {
   }
 
   public cueFailed(cueId: string, error: string): void {
-    this.notify("cue.failed", { cue_id: cueId, error });
+    this.notify("cue.failed", { cue_id: cueId, reason: error });
   }
 
   public cueProgress(cueId: string, progress: number, message?: string): void {
@@ -88,7 +88,7 @@ export class Plugin {
         }
         return out;
       }
-      return { state: "finished" };
+      return { state: "failed", reason: `Unregistered cue kind: ${kind}` };
     }
 
     if (method === "cue.stop" || method === "cue.pause" || method === "cue.resume" || method === "cue.arm") {

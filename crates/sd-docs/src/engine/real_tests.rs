@@ -36,6 +36,133 @@ fn lit_share(img: &RgbaImage) -> f64 {
     n as f64 / (img.width as f64 * img.height as f64)
 }
 
+#[test]
+#[ignore = "requires ffmpeg, ffprobe, LibreOffice and Poppler"]
+fn embedded_movie_gif_and_audio_are_prepared_for_audience_only() {
+    use std::{
+        io::{Cursor, Read, Write},
+        process::Command,
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    for (name, src) in [
+        ("clip.mp4", "testsrc2=size=64x48:rate=10"),
+        ("anim.gif", "testsrc=size=32x32:rate=5"),
+        ("tone.wav", "sine=frequency=440"),
+    ] {
+        assert!(
+            Command::new("ffmpeg")
+                .current_dir(root)
+                .args([
+                    "-nostdin",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    src,
+                    "-t",
+                    "1",
+                    name
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let src = build_pptx(
+        &[
+            TestSlide::new("Movie and sound"),
+            TestSlide::new("GIF"),
+            TestSlide::new("Still"),
+        ],
+        false,
+    );
+    let mut orig = zip::ZipArchive::new(Cursor::new(src)).unwrap();
+    let path = root.join("embedded.pptx");
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for i in 0..orig.len() {
+        let mut f = orig.by_index(i).unwrap();
+        let mut xml = String::new();
+        f.read_to_string(&mut xml).unwrap();
+        let name = f.name();
+        for (page, id, media, tag, kind) in [
+            (1, 81, "clip.mp4", "a:videoFile r:link", "video"),
+            (1, 82, "tone.wav", "a:audioFile r:link", "audio"),
+            (2, 83, "anim.gif", "a:blip r:embed", "image"),
+        ] {
+            if name == format!("ppt/slides/slide{page}.xml") {
+                let tag = format!("<{tag}=\"rId{id}\"/>");
+                let (nv, fill) = if kind == "image" {
+                    ("".into(), tag)
+                } else {
+                    (tag, "".into())
+                };
+                let pic = format!(
+                    r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="media"/><p:cNvPicPr/><p:nvPr>{nv}</p:nvPr></p:nvPicPr><p:blipFill>{fill}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="3000000" cy="2000000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#
+                );
+                xml = xml.replace("</p:spTree>", &format!("{pic}</p:spTree>"));
+            } else if name == format!("ppt/slides/_rels/slide{page}.xml.rels") {
+                xml=xml.replace("</Relationships>",&format!(r#"<Relationship Id="rId{id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="../media/{media}"/></Relationships>"#));
+            }
+        }
+        if name == "[Content_Types].xml" {
+            xml=xml.replace("</Types>",r#"<Default Extension="mp4" ContentType="video/mp4"/><Default Extension="gif" ContentType="image/gif"/><Default Extension="wav" ContentType="audio/wav"/></Types>"#);
+        }
+        z.start_file(name, options).unwrap();
+        z.write_all(xml.as_bytes()).unwrap();
+    }
+    for name in ["clip.mp4", "anim.gif", "tone.wav"] {
+        z.start_file(format!("ppt/media/{name}"), options).unwrap();
+        z.write_all(&std::fs::read(root.join(name)).unwrap())
+            .unwrap();
+    }
+    z.finish().unwrap();
+    let mut e = DocsEngine::new(DocsConfig::new(root.join("cache"))).unwrap();
+    let a = AssetId::new();
+    e.open(&a, &path).unwrap();
+    let info = wait_event(&mut e, 180, |ev| match ev {
+        DocEvent::Opened { info, .. } => Some(info.clone()),
+        _ => None,
+    });
+    assert_eq!(info.pages, 3);
+    let (movie, false) = e.page_movie(&a, 1).expect(&format!("{:?}", info.warnings)) else {
+        panic!("video should play once")
+    };
+    let (gif, true) = e.page_movie(&a, 2).expect(&format!("{:?}", info.warnings)) else {
+        panic!("GIF should loop")
+    };
+    assert!(e.page_movie(&a, 3).is_none());
+    for path in [movie.as_path(), gif.as_path()] {
+        let frames = Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(path)
+            .args(["-map", "0:v", "-vf", "scale=64:36", "-f", "framemd5", "-"])
+            .output()
+            .unwrap();
+        assert!(frames.status.success());
+        let text = String::from_utf8(frames.stdout).unwrap();
+        assert!(
+            text.lines()
+                .filter(|l| !l.starts_with('#'))
+                .filter_map(|l| l.rsplit(',').next())
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                > 1,
+            "frames must change"
+        );
+    }
+    let pcm = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(movie)
+        .args(["-map", "0:a", "-f", "s16le", "-"])
+        .output()
+        .unwrap();
+    assert!(pcm.status.success() && pcm.stdout.iter().any(|b| *b != 0));
+    assert_eq!(e.render_page(&a, 2, 320, 180).unwrap().width, 320);
+}
+
 /// DOC-10 with the production engine (`DocsEngine::new` → PDFium or poppler): the first page
 /// is rendered on the render worker (not the caller's thread), the neighbours are prefetched
 /// in the background, and switching to the next slide is then a cache hit.

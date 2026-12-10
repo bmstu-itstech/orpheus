@@ -258,22 +258,15 @@ impl Graph {
             d
         };
         let mut order: Vec<usize> = (0..buses.len()).filter(|&i| i != master).collect();
-        order.sort_by(|&a, &b| {
-            let da = depth(a);
-            let db = depth(b);
-            if da != db {
-                db.cmp(&da)
-            } else {
-                let b_ducked_by_a = buses[b].ducking_source == Some(a);
-                let a_ducked_by_b = buses[a].ducking_source == Some(b);
-                if b_ducked_by_a {
-                    std::cmp::Ordering::Less
-                } else if a_ducked_by_b {
-                    std::cmp::Ordering::Greater
-                } else {
-                    a.cmp(&b)
-                }
-            }
+        // Children before parents; at the same depth, ducked buses after the others so a
+        // ducking source has normally been processed first. A plain key keeps the order total
+        // (a pairwise "a ducks b" comparator is not transitive and `sort` may panic on it).
+        order.sort_by_key(|&i| {
+            (
+                std::cmp::Reverse(depth(i)),
+                buses[i].ducking_source.is_some(),
+                i,
+            )
         });
         Self {
             buses,
@@ -374,5 +367,40 @@ impl Graph {
         if self.delay.frames() == old.delay.frames() {
             std::mem::swap(&mut self.delay, &mut old.delay);
         }
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+
+    fn bus(slot: u16, parent: Option<usize>, ducked_by: Option<usize>) -> BusRt {
+        BusRt::new(
+            slot,
+            parent,
+            ducked_by,
+            1.0,
+            0.0,
+            false,
+            false,
+            &[],
+            ducked_by.map(|_| (-30.0, -12.0, 10.0, 200.0)),
+            None,
+            48_000,
+            Arc::new(MeterTap::default()),
+        )
+    }
+
+    #[test]
+    fn processing_order_puts_ducking_sources_before_ducked_buses() {
+        // Master, Music (ducked by Voice), SFX, Voice — all children of Master.
+        let buses = vec![
+            bus(0, None, None),
+            bus(1, Some(0), Some(3)),
+            bus(2, Some(0), None),
+            bus(3, Some(0), None),
+        ];
+        let g = Graph::new(buses, 0, 0);
+        assert_eq!(g.order, vec![2, 3, 1]);
     }
 }

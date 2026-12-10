@@ -11,6 +11,8 @@ Item {
     property bool editable: true
 
     Rows { id: busRows; source: "buses" }
+    Rows { id: screenRows; source: "screens" }
+    Rows { id: assetRows; source: "assets" }
 
     function patch(o) { if (insp.cue) Backend.updateCue(insp.cue.id, JSON.stringify(o)) }
     function paramVal(k, defVal) {
@@ -21,8 +23,104 @@ Item {
         return defVal
     }
     readonly property bool isQuizTimer: insp.cue && (insp.cue.kind === "quiz.timer" || insp.cue.kind === "quiz_timer")
+    readonly property bool isDocument: insp.cue && (insp.cue.kind === "document")
+    // Screen of a quiz timer / document cue: its `screen` param, else the first screen (the
+    // engine's fallback). Layers are numbered from the bottom (1 = bottom), as in the Screens tab.
+    readonly property string cueScreen: {
+        const v = insp.paramVal("screen", "")
+        if (v !== "") return v
+        const rows = screenRows.items || []
+        return rows.length > 0 ? rows[0].name : ""
+    }
+    readonly property var screenOptions: {
+        const out = []
+        const rows = screenRows.items || []
+        for (let i = 0; i < rows.length; ++i) out.push({ value: rows[i].name, text: rows[i].name })
+        const cur = insp.cueScreen
+        if (cur !== "" && !out.some(o => o.value === cur || rows.some(r => r.uid === cur && r.name === o.value)))
+            out.push({ value: cur, text: cur + " " + qsTr("(missing)") })
+        return out
+    }
+    readonly property var layerOptions: {
+        const rows = screenRows.items || []
+        const cur = insp.cueScreen
+        let n = 0
+        for (let i = 0; i < rows.length; ++i) if (rows[i].name === cur || rows[i].uid === cur) n = rows[i].layers || 0
+        const out = []
+        for (let k = 1; k <= Math.max(n, 1); ++k)
+            out.push({ value: String(k), text: k === 1 ? qsTr("%1 (bottom)").arg(k) : (k === n ? qsTr("%1 (top)").arg(k) : String(k)) })
+        const lv = insp.paramVal("layer", "")
+        if (lv !== "" && !out.some(o => o.value === lv)) out.push({ value: lv, text: lv })
+        return out
+    }
+    function screenValue(v) {   // screen param shown by name even when stored as an id
+        const rows = screenRows.items || []
+        for (let i = 0; i < rows.length; ++i) if (rows[i].uid === v) return rows[i].name
+        return v
+    }
+    // Numbers stay numbers in the params (a string "2" would also be looked up as a layer name).
+    function patchLayer(v) {
+        insp.patch({ param: { key: "layer", type: /^[0-9]+$/.test(v) ? "number" : "string", value: v } })
+    }
+    readonly property var docAssetOptions: {
+        const out = []
+        const rows = assetRows.items || []
+        for (let i = 0; i < rows.length; ++i)
+            if (rows[i].kind === "pdf" || rows[i].kind === "pptx") out.push({ value: rows[i].uid, text: rows[i].name })
+        const cur = insp.paramVal("asset", "")
+        if (cur !== "" && !out.some(o => o.value === cur)) out.push({ value: cur, text: cur + " " + qsTr("(missing)") })
+        return out
+    }
+    readonly property string docTransition: {
+        const v = insp.paramVal("transition", "")
+        if (v === "" || v === "cut") return "cut"
+        if (v === "dissolve") return "dissolve"
+        try { return JSON.parse(v).kind || "cut" } catch (e) { return "cut" }
+    }
+    // Readable labels for the generic parameter rows (unknown keys stay as they are).
+    function paramLabel(k) {
+        switch (k) {
+        case "asset": return qsTr("File")
+        case "bus": return qsTr("Bus")
+        case "screen": return qsTr("Screen")
+        case "layer": return qsTr("Layer")
+        case "loop": return qsTr("Loop")
+        case "volume_db": return qsTr("Volume, dB")
+        case "gain_db": return qsTr("Gain, dB")
+        case "fade_in_us": return qsTr("Fade in, µs")
+        case "fade_out_us": return qsTr("Fade out, µs")
+        case "in_us": return qsTr("Start, µs")
+        case "out_us": return qsTr("End, µs")
+        case "on_end": return qsTr("At the end")
+        case "transition": return qsTr("Transition")
+        case "player": return qsTr("Player")
+        case "playlist": return qsTr("Playlist")
+        case "action": return qsTr("Action")
+        case "target": return qsTr("Target")
+        case "duration_us": return qsTr("Duration, µs")
+        case "level": return qsTr("Level")
+        case "mode": return qsTr("Mode")
+        default: return k
+        }
+    }
+    // Library files a cue of this kind can play (asset picker of the generic form).
+    function assetOptions(kind, cur) {
+        const kinds = kind === "audio" ? ["audio"] : (kind === "media" ? ["video", "image"] : [])
+        const out = []
+        const rows = assetRows.items || []
+        for (let i = 0; i < rows.length; ++i)
+            if (kinds.length === 0 || kinds.indexOf(rows[i].kind) >= 0) out.push({ value: rows[i].uid, text: rows[i].name })
+        if (cur && !out.some(o => o.value === cur)) out.push({ value: cur, text: cur + " " + qsTr("(missing)") })
+        return out
+    }
     readonly property var swatches: ["", "#e5484d", "#f5a524", "#46a758", "#3e9cf0", "#8e4ec6", "#d6409f"]
 
+    // Diagnostics: `--screenshot-view inspector-end:<kind>` scrolls to the kind-specific part.
+    Timer {
+        interval: 1000
+        running: Backend.option("screenshotView").indexOf("inspector-end:") === 0
+        onTriggered: sv.contentY = Math.max(0, sv.contentHeight - sv.height)
+    }
     Label {
         anchors.centerIn: parent
         width: parent.width - 2 * Theme.sp.xl
@@ -189,7 +287,7 @@ Item {
                                 delegate: Btn {
                                     required property int modelData
                                     Layout.fillWidth: true
-                                    text: modelData + "s"
+                                    text: qsTr("%1 s").arg(modelData)
                                     fontSize: Theme.f.xs
                                     kind: insp.paramVal("duration_sec", "30") === String(modelData) ? "primary" : "ghost"
                                     onClicked: insp.patch({ param: { key: "duration_sec", type: "number", value: String(modelData) } })
@@ -200,25 +298,21 @@ Item {
                 }
 
                 FormRow {
-                    label: qsTr("Screen & Layer")
-                    RowLayout {
+                    label: qsTr("Screen")
+                    Select {
                         width: parent.width
-                        spacing: Theme.sp.xs
-                        Field {
-                            Layout.preferredWidth: 90
-                            placeholderText: "Main"
-                            text: insp.paramVal("screen", "Main")
-                            onEditingFinished: if (text !== insp.paramVal("screen", "Main"))
-                                insp.patch({ param: { key: "screen", type: "string", value: text } })
-                        }
-                        Label { text: qsTr("Layer:"); font.pixelSize: Theme.f.xs; dim: true }
-                        Field {
-                            Layout.fillWidth: true
-                            placeholderText: "2"
-                            text: insp.paramVal("layer", "2")
-                            onEditingFinished: if (text !== insp.paramVal("layer", "2"))
-                                insp.patch({ param: { key: "layer", type: "string", value: text } })
-                        }
+                        value: insp.screenValue(insp.cueScreen)
+                        model: insp.screenOptions
+                        onPicked: (v) => insp.patch({ param: { key: "screen", type: "string", value: v } })
+                    }
+                }
+                FormRow {
+                    label: qsTr("Layer")
+                    Select {
+                        width: parent.width
+                        value: insp.paramVal("layer", "2")
+                        model: insp.layerOptions
+                        onPicked: (v) => insp.patchLayer(v)
                     }
                 }
 
@@ -306,45 +400,234 @@ Item {
                 }
 
                 FormRow {
+                    label: qsTr("Trigger on Slide")
+                    ColumnLayout {
+                        width: parent.width
+                        spacing: Theme.sp.xs
+                        Field {
+                            Layout.fillWidth: true
+                            placeholderText: qsTr("e.g. 5 (leave empty for manual/GO)")
+                            text: insp.paramVal("trigger_slide", "")
+                            inputMethodHints: Qt.ImhDigitsOnly
+                            onEditingFinished: if (text.trim() !== insp.paramVal("trigger_slide", ""))
+                                insp.patch({ param: { key: "trigger_slide", type: text.trim() === "" ? "null" : "number", value: text.trim() } })
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Auto-starts when this presentation slide is shown.")
+                            font.pixelSize: Theme.f.xs
+                            faint: true
+                            wrapMode: Text.WordWrap
+                            elide: Text.ElideNone
+                        }
+                    }
+                }
+
+                FormRow {
                     label: qsTr("Live Test")
-                    RowLayout {
+                    ColumnLayout {
                         width: parent.width
                         spacing: Theme.sp.xs
                         Btn {
                             Layout.fillWidth: true
                             text: qsTr("▶ Start Countdown")
                             fontSize: Theme.f.xs
-                            onClicked: {
-                                const scr = insp.paramVal("screen", "Main")
-                                const lay = insp.paramVal("layer", "2")
-                                const sec = parseInt(insp.paramVal("duration_sec", "30")) || 30
-                                Backend.startQuickTimer(scr, lay, sec)
-                            }
+                            // Runs the cue itself: its colours, font and layer, as GO would.
+                            onClicked: if (insp.cue) Backend.send(JSON.stringify({ kind: "cue.start", cue: { id: insp.cue.id } }))
                         }
                         Btn {
+                            Layout.fillWidth: true
                             kind: "ghost"
                             text: qsTr("⏹ Stop / Clear")
                             fontSize: Theme.f.xs
-                            onClicked: {
-                                const scr = insp.paramVal("screen", "Main")
-                                const lay = insp.paramVal("layer", "2")
-                                Backend.clearLayer(scr, lay)
-                            }
+                            onClicked: if (insp.cue) Backend.send(JSON.stringify({ kind: "cue.stop", cue: { id: insp.cue.id }, fade_us: null, hard: true }))
                         }
                     }
                 }
             }
 
-            SectionHeader { title: qsTr("Parameters"); Layout.topMargin: Theme.sp.sm; visible: !insp.isQuizTimer && insp.cue && insp.cue.params.length > 0 }
+            // Presentation (Document) Settings
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: insp.isDocument
+                spacing: Theme.sp.sm
+
+                SectionHeader { title: qsTr("Presentation Settings"); Layout.topMargin: Theme.sp.sm }
+
+                FormRow {
+                    label: qsTr("Presentation File")
+                    Select {
+                        width: parent.width
+                        value: insp.paramVal("asset", "")
+                        model: insp.docAssetOptions
+                        displayText: currentIndex < 0 ? qsTr("Import a PDF or PPTX into the library") : currentText
+                        onPicked: (v) => insp.patch({ param: { key: "asset", type: "string", value: v } })
+                    }
+                }
+
+                FormRow {
+                    label: qsTr("Action")
+                    Select {
+                        width: parent.width
+                        value: insp.paramVal("action", "open")
+                        model: [
+                            { value: "open", text: qsTr("Open at slide") },
+                            { value: "goto", text: qsTr("Go to slide") },
+                            { value: "next", text: qsTr("Next slide") },
+                            { value: "prev", text: qsTr("Previous slide") },
+                            { value: "close", text: qsTr("Close presentation") }
+                        ]
+                        onPicked: (v) => insp.patch({ param: { key: "action", type: "string", value: v } })
+                    }
+                }
+
+                FormRow {
+                    label: qsTr("Slide / Page")
+                    visible: insp.paramVal("action", "open") === "open" || insp.paramVal("action", "open") === "goto"
+                    ColumnLayout {
+                        width: parent.width
+                        spacing: Theme.sp.xs
+                        Field {
+                            Layout.fillWidth: true
+                            placeholderText: "1"
+                            inputMethodHints: Qt.ImhDigitsOnly
+                            text: insp.paramVal("page", "1")
+                            onEditingFinished: if (text !== insp.paramVal("page", "1"))
+                                insp.patch({ param: { key: "page", type: "number", value: text } })
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.sp.xs
+                            Btn {
+                                text: qsTr("First")
+                                fontSize: Theme.f.xs
+                                onClicked: insp.patch({ param: { key: "page", type: "number", value: "1" } })
+                            }
+                            Btn {
+                                text: "-1"
+                                fontSize: Theme.f.xs
+                                onClicked: {
+                                    const cur = parseInt(insp.paramVal("page", "1")) || 1
+                                    const next = Math.max(1, cur - 1)
+                                    insp.patch({ param: { key: "page", type: "number", value: String(next) } })
+                                }
+                            }
+                            Btn {
+                                text: "+1"
+                                fontSize: Theme.f.xs
+                                onClicked: {
+                                    const cur = parseInt(insp.paramVal("page", "1")) || 1
+                                    insp.patch({ param: { key: "page", type: "number", value: String(cur + 1) } })
+                                }
+                            }
+                        }
+                    }
+                }
+
+                FormRow {
+                    label: qsTr("Screen")
+                    Select {
+                        width: parent.width
+                        value: insp.screenValue(insp.cueScreen)
+                        model: insp.screenOptions
+                        onPicked: (v) => insp.patch({ param: { key: "screen", type: "string", value: v } })
+                    }
+                }
+                FormRow {
+                    label: qsTr("Layer")
+                    Select {
+                        width: parent.width
+                        value: insp.paramVal("layer", "1")
+                        model: insp.layerOptions
+                        onPicked: (v) => insp.patchLayer(v)
+                    }
+                }
+
+                FormRow {
+                    label: qsTr("On End Action")
+                    Select {
+                        width: parent.width
+                        value: insp.paramVal("on_end", "hold")
+                        model: [
+                            { value: "hold", text: qsTr("Hold last slide") },
+                            { value: "loop", text: qsTr("Loop from beginning") },
+                            { value: "stop", text: qsTr("Stop / Clear layer") },
+                            { value: "next_cue", text: qsTr("Trigger next cue") }
+                        ]
+                        onPicked: (v) => insp.patch({ param: { key: "on_end", type: "string", value: v } })
+                    }
+                }
+
+                FormRow {
+                    label: qsTr("Transition")
+                    Select {
+                        width: parent.width
+                        value: insp.docTransition
+                        model: [
+                            { value: "cut", text: qsTr("Cut (Instant)") },
+                            { value: "dissolve", text: qsTr("Dissolve (Fade)") }
+                        ]
+                        // The engine reads a transition object ({kind, duration_us}), not a bare word.
+                        onPicked: (v) => insp.patch({ param: { key: "transition", type: "json",
+                            value: JSON.stringify(v === "dissolve" ? { kind: "dissolve", duration_us: 500000 } : { kind: "cut" }) } })
+                    }
+                }
+
+                FormRow {
+                    label: qsTr("Live Test")
+                    ColumnLayout {
+                        width: parent.width
+                        spacing: Theme.sp.xs
+                        Btn {
+                            Layout.fillWidth: true
+                            text: qsTr("▶ Show Slide Now")
+                            fontSize: Theme.f.xs
+                            onClicked: {
+                                if (insp.cue) Backend.send(JSON.stringify({ kind: "cue.start", cue: { id: insp.cue.id } }))
+                            }
+                        }
+                        Btn {
+                            Layout.fillWidth: true
+                            kind: "ghost"
+                            text: qsTr("⏹ Close")
+                            fontSize: Theme.f.xs
+                            onClicked: if (insp.cue) Backend.send(JSON.stringify({ kind: "cue.stop", cue: { id: insp.cue.id }, fade_us: null, hard: true }))
+                        }
+                    }
+                }
+            }
+
+            SectionHeader { title: qsTr("Parameters"); Layout.topMargin: Theme.sp.sm; visible: !insp.isQuizTimer && !insp.isDocument && insp.cue && insp.cue.params.length > 0 }
             Repeater {
-                model: (!insp.isQuizTimer && insp.cue) ? insp.cue.params : []
+                model: (!insp.isQuizTimer && !insp.isDocument && insp.cue) ? insp.cue.params : []
                 delegate: FormRow {
                     id: pr
                     required property var modelData
-                    label: modelData.key
+                    label: insp.paramLabel(modelData.key)
                     Loader {
                         width: parent.width
-                        sourceComponent: pr.modelData.key === "bus" ? busEd : (pr.modelData.type === "bool" ? boolEd : textEd)
+                        sourceComponent: pr.modelData.key === "bus" ? busEd
+                                         : (pr.modelData.key === "screen" && pr.modelData.type !== "json" ? screenEd
+                                         : (pr.modelData.key === "asset" && pr.modelData.type === "string" ? assetEd
+                                         : (pr.modelData.type === "bool" ? boolEd : textEd)))
+                        Component {
+                            id: screenEd
+                            Select {
+                                width: parent.width
+                                value: insp.screenValue(insp.cueScreen)
+                                model: insp.screenOptions
+                                onPicked: (v) => insp.patch({ param: { key: "screen", type: "string", value: v } })
+                            }
+                        }
+                        Component {
+                            id: assetEd
+                            Select {
+                                width: parent.width
+                                value: pr.modelData.value
+                                model: insp.assetOptions(insp.cue ? insp.cue.kind : "", pr.modelData.value)
+                                onPicked: (v) => insp.patch({ param: { key: "asset", type: "string", value: v } })
+                            }
+                        }
                         Component {
                             id: busEd
                             Select {
@@ -352,12 +635,11 @@ Item {
                                 value: pr.modelData.value || "Music"
                                 model: {
                                     const out = []
-                                    if (busRows.model) {
-                                        for (let i = 0; i < busRows.model.length; ++i) {
-                                            const b = busRows.model[i]
-                                            if (b && b.name) out.push({ value: b.name, text: b.name })
-                                        }
-                                    }
+                                    const rows = busRows.items || []
+                                    for (let i = 0; i < rows.length; ++i)
+                                        if (rows[i] && rows[i].name) out.push({ value: rows[i].name, text: rows[i].name })
+                                    const cur = pr.modelData.value
+                                    if (cur && !out.some(o => o.value === cur)) out.push({ value: cur, text: cur + " " + qsTr("(missing)") })
                                     return out.length > 0 ? out : [
                                         { value: "Music", text: qsTr("Music") },
                                         { value: "Speech", text: qsTr("Speech") },

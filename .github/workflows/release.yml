@@ -1,6 +1,5 @@
 # Release (BLD-11): on tag vX.Y.Z build + package per OS, SHA-256 checksums, CycloneDX SBOM,
-# third-party notices, draft GitHub Release. Platform installers (windeployqt/macdeployqt/
-# linuxdeploy) are TODO in `cargo xtask package` and will be added here when they exist.
+# third-party notices, draft GitHub Release. Runtime archive contract: packaging/portable/README.md.
 name: Release
 
 on:
@@ -45,11 +44,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: windows-x64, os: windows-latest }
-          - { name: macos-arm64, os: macos-14 }
-          - { name: macos-x64, os: macos-15-intel }
+          - { name: windows-x64, os: windows-latest, runtime: WINDOWS_X64, suffix: '.exe' }
+          - { name: macos-arm64, os: macos-14, runtime: MACOS_ARM64 }
+          - { name: macos-x64, os: macos-15-intel, runtime: MACOS_X64 }
           # AppImage/deb are built on the oldest supported Ubuntu LTS (glibc compatibility).
-          - { name: linux-x64, os: ubuntu-22.04 }
+          - { name: linux-x64, os: ubuntu-22.04, runtime: LINUX_X64 }
     steps:
       - uses: actions/checkout@v5
       - uses: actions-rust-lang/setup-rust-toolchain@v1
@@ -63,27 +62,60 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
-      - name: cargo xtask package
-        run: cargo xtask package
-      - name: Archive
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          modules: 'qtshadertools'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Fetch pinned redistributable runtime
         shell: bash
+        env:
+          RUNTIME_URL: ${{ vars[format('ORPHEUS_RUNTIME_URL_{0}', matrix.runtime)] }}
+          RUNTIME_SHA: ${{ vars[format('ORPHEUS_RUNTIME_SHA256_{0}', matrix.runtime)] }}
         run: |
-          cd dist
-          dir="$(ls -d orpheus-*/ | head -n1)"; dir="${dir%/}"
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            7z a -tzip "$dir.zip" "$dir"
-          else
-            tar -czf "$dir.tar.gz" "$dir"
-          fi
-          ls -l
+          python packaging/portable/runtime_archive.py
+          echo "$PWD/runtime/build-tools" >> "$GITHUB_PATH"
+      - name: Deploy Qt and build the single-file launcher
+        shell: bash
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          mkdir -p dist
+          cargo xtask portable-stage stage
+          cp -R runtime/payload/. stage/
+          cp LICENSE THIRD_PARTY_NOTICES.md stage/
+          python packaging/portable/pack.py stage "dist/Orpheus-${{ matrix.name }}${{ matrix.suffix }}"
+          "dist/Orpheus-${{ matrix.name }}${{ matrix.suffix }}" --help
       - uses: actions/upload-artifact@v4
         with:
           name: package-${{ matrix.name }}
-          path: |
-            dist/*.zip
-            dist/*.tar.gz
+          path: dist/Orpheus-*
           if-no-files-found: error
 
+  universal-mac:
+    needs: package
+    runs-on: macos-14
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-macos-*
+          merge-multiple: true
+          path: inputs
+      - run: |
+          lipo -create inputs/Orpheus-macos-arm64 inputs/Orpheus-macos-x64 -output Orpheus-macOS
+          chmod +x Orpheus-macOS
+          codesign -f -s - Orpheus-macOS
+          codesign --verify --strict Orpheus-macOS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: universal-mac
+          path: Orpheus-macOS
   sbom:
     name: SBOM (CycloneDX)
     runs-on: ubuntu-24.04
@@ -108,7 +140,7 @@ jobs:
 
   release:
     name: Draft GitHub Release
-    needs: [package, sbom]
+    needs: [universal-mac, sbom]
     runs-on: ubuntu-24.04
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
@@ -121,6 +153,7 @@ jobs:
           merge-multiple: true
       - name: Collect files and checksums
         run: |
+          rm out/Orpheus-macos-arm64 out/Orpheus-macos-x64
           cp THIRD_PARTY_NOTICES.md LICENSE out/
           (cd out && zip -q "orpheus-${GITHUB_REF_NAME#v}-sbom.zip" *.cdx.json && rm -f *.cdx.json)
           (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)

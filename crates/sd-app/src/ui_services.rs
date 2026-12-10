@@ -9,14 +9,16 @@ use std::time::{Duration, Instant};
 use sd_core::engines::{DocEvent, DocumentEngine, RgbaImage};
 use sd_engine::MediaResolver;
 use sd_model::CommandPayload;
-use sd_model::entities::{Asset, AssetKind, MappingContext, Probe};
+use sd_model::entities::{Asset, AssetKind, ControlSource, MappingContext, Probe};
 use sd_model::ids::AssetId;
-use sd_storage::{AppSettings, MediaRoots};
+use sd_storage::{AppSettings, MediaRoots, MidiSettings};
 use sd_ui::{
-    ActionRow, CheckRow, DisplayFact, DocSummary, PluginRow, RecoveryInfo, UiServices, UiSettings,
+    ActionRow, CheckRow, DisplayFact, DocSummary, MidiActivityRow, MidiMonitorRow, MidiPortRow,
+    MidiSettingsUi, MidiStatus, PluginRow, RecoveryInfo, UiServices, UiSettings,
 };
 
 use crate::AppRuntime;
+use crate::midi::MidiControl;
 use crate::resolver::ProjectResolver;
 
 /// Owns the running [`AppRuntime`] for the lifetime of the UI.
@@ -31,6 +33,7 @@ pub struct AppServices {
     /// Second document engine for Presenter View pages (shares the project cache).
     docs: Mutex<Option<sd_docs::DocsEngine>>,
     debounce: Mutex<sd_io_control::keyboard::Debouncer>,
+    midi: Arc<MidiControl>,
 }
 
 impl std::fmt::Debug for AppServices {
@@ -69,6 +72,7 @@ impl AppServices {
             debounce: Mutex::new(sd_io_control::keyboard::Debouncer::new(
                 Duration::from_micros(debounce_us),
             )),
+            midi: Arc::clone(&rt.midi),
             rt: Mutex::new(Some(rt)),
         }
     }
@@ -171,7 +175,7 @@ fn collect_files_recursive(p: &std::path::Path, out: &mut Vec<PathBuf>) {
             sub_entries.sort();
             for sub in sub_entries {
                 let name = sub.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-                if name.starts_with('.') {
+                if name.starts_with('.') || sub.is_symlink() {
                     continue;
                 }
                 if sub.is_dir() {
@@ -250,10 +254,24 @@ impl UiServices for AppServices {
         let doc = self.core.snapshot();
         let settings = Self::load_settings();
         let profile = self.root.join(".cache").join("lo-profile");
-        let libreoffice =
-            sd_docs::libreoffice::locate(settings.libreoffice_path.as_deref(), &profile)
-                .ok()
-                .map(|i| i.version_line);
+        let office_info =
+            sd_docs::libreoffice::locate(settings.libreoffice_path.as_deref(), &profile).ok();
+        let cached = doc
+            .library
+            .assets
+            .iter()
+            .filter(|a| a.kind == AssetKind::Pptx)
+            .filter(|a| {
+                self.resolver().resolve(a).is_some_and(|p| {
+                    sd_docs::pptx_cached(
+                        &self.root.join(".cache/docs"),
+                        &p,
+                        office_info.as_ref().map(|i| i.version.as_str()),
+                    )
+                })
+            })
+            .map(|a| a.id.clone())
+            .collect();
         let env = sd_engine::preshow::Environment {
             audio_device_ok: self.audio_ok,
             audio_device_name: settings
@@ -272,8 +290,8 @@ impl UiServices for AppServices {
                 })
                 .collect(),
             windowed_outputs,
-            libreoffice,
-            converted_pptx: Vec::new(),
+            libreoffice: office_info.map(|i| i.version_line),
+            converted_pptx: cached,
             plugins: self
                 .plugins
                 .as_ref()
@@ -287,7 +305,13 @@ impl UiServices for AppServices {
                         .collect()
                 })
                 .unwrap_or_default(),
-            known_cue_kind: None,
+            known_cue_kinds: self
+                .registries
+                .cue_kinds
+                .entries()
+                .into_iter()
+                .map(|(id, _, _)| id)
+                .collect(),
         };
         let mut rows: Vec<CheckRow> = sd_engine::preshow::run(&doc, &self.resolver(), &env)
             .into_iter()
@@ -305,6 +329,16 @@ impl UiServices for AppServices {
             })
             .collect();
         rows.extend(pdf_renderer_row(&doc, &settings, &self.root));
+        for issue in crate::resolver::media_issues(&doc, &self.resolver()) {
+            rows.retain(|r| !(r.id == "PRE-01" && r.status == "ok"));
+            rows.push(CheckRow {
+                id: "PRE-01".into(),
+                status: "error".into(),
+                title: issue.location,
+                detail: issue.message,
+                fix: None,
+            });
+        }
         rows
     }
 
@@ -397,6 +431,14 @@ impl UiServices for AppServices {
         rt.recover_now().map(|_| ()).map_err(|e| format!("{e:#}"))
     }
 
+    fn cover_art(&self, path: &Path) -> Option<(String, Vec<u8>)> {
+        let cover = sd_audio::probe(path).ok()?.cover?;
+        let mime = cover
+            .media_type
+            .clone()
+            .unwrap_or_else(|| "image/jpeg".to_owned());
+        Some((mime, cover.data))
+    }
     fn actions(&self) -> Vec<ActionRow> {
         self.registries
             .actions
@@ -407,6 +449,175 @@ impl UiServices for AppServices {
                 title: info.title.clone(),
             })
             .collect()
+    }
+
+    fn midi_status(&self, ports: bool) -> MidiStatus {
+        midi_status(&self.midi, ports)
+    }
+
+    fn set_midi_settings(&self, ui: MidiSettingsUi) -> Result<(), String> {
+        let s = midi_settings_from_ui(ui);
+        let mut all = crate::shell::load_settings();
+        all.midi = s.clone();
+        let saved = crate::shell::save_settings(&all);
+        // Applied even if saving failed (read-only config folder): the show goes on.
+        let applied = self.midi.set_settings(s);
+        saved.and(applied)
+    }
+
+    fn midi_learn(&self, timeout_ms: u64) -> Option<ControlSource> {
+        self.midi
+            .learn(Duration::from_millis(timeout_ms.min(120_000)))
+    }
+
+    fn midi_cancel_learn(&self) {
+        self.midi.cancel_learn();
+    }
+
+    fn set_control_context(&self, context: MappingContext) {
+        self.midi.mappings().set_context(context);
+    }
+
+    fn open_midi_setup(&self) -> Result<String, String> {
+        open_midi_setup()
+    }
+}
+
+/// Settings dialog values → stored settings.
+pub fn midi_settings_from_ui(ui: MidiSettingsUi) -> MidiSettings {
+    let mut channels: Vec<u8> = ui
+        .channels
+        .into_iter()
+        .filter(|c| (1..=16).contains(c))
+        .collect();
+    channels.sort_unstable();
+    channels.dedup();
+    MidiSettings {
+        enabled: ui.enabled,
+        devices: ui
+            .devices
+            .into_iter()
+            .map(|d| d.trim().to_owned())
+            .filter(|d| !d.is_empty())
+            .collect(),
+        channels,
+        feedback_output: Some(ui.feedback_output.trim().to_owned()).filter(|p| !p.is_empty()),
+    }
+}
+
+fn midi_settings_to_ui(s: &MidiSettings) -> MidiSettingsUi {
+    MidiSettingsUi {
+        enabled: s.enabled,
+        devices: s.devices.clone(),
+        channels: s.channels.clone(),
+        feedback_output: s.feedback_output.clone().unwrap_or_default(),
+    }
+}
+
+fn kind_name(k: sd_model::entities::MidiMessageKind) -> String {
+    serde_json::to_value(k)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// What the MIDI dialog shows (CTL-44).
+pub fn midi_status(midi: &MidiControl, ports: bool) -> MidiStatus {
+    let settings = midi.settings();
+    let filter = crate::midi::config_for(&settings).filter;
+    let mut st = MidiStatus {
+        settings: midi_settings_to_ui(&settings),
+        error: midi.last_error().unwrap_or_default(),
+        ..MidiStatus::default()
+    };
+    let surface = midi.with_surface(|s| {
+        use sd_io_control::ControlSurface;
+        let status = s.status();
+        let monitor: Vec<MidiMonitorRow> = s
+            .monitor()
+            .entries()
+            .into_iter()
+            .map(|e| MidiMonitorRow {
+                seq: e.seq,
+                device: e.device,
+                channel: e.channel,
+                kind: kind_name(e.kind),
+                number: e.number,
+                value: e.value,
+                mapping: e.mapping,
+                age_ms: e.age_ms,
+            })
+            .collect();
+        let activity: Vec<MidiActivityRow> = s
+            .monitor()
+            .activity()
+            .into_iter()
+            .map(|a| MidiActivityRow {
+                id: a.id,
+                value: a.value,
+                age_ms: a.age_ms,
+                waiting: a.waiting,
+            })
+            .collect();
+        (status, s.devices(), s.available_inputs(), monitor, activity)
+    });
+    let (connected, available) = match surface {
+        Some((status, connected, available, monitor, activity)) => {
+            st.running = status.running;
+            st.received = status.received;
+            st.errors = status.errors;
+            if st.error.is_empty() {
+                st.error = status.last_error.unwrap_or_default();
+            }
+            st.monitor = monitor;
+            st.activity = activity;
+            (connected, available)
+        }
+        None => (Vec::new(), Vec::new()),
+    };
+    st.connected = connected.clone();
+    st.ports = ports;
+    if ports {
+        let mut names = if st.running {
+            available
+        } else {
+            sd_io_control::midi::input_port_names("Orpheus").unwrap_or_default()
+        };
+        // Configured devices that are not plugged in are listed too (they reconnect).
+        for d in &settings.devices {
+            if !names.iter().any(|n| n == d) {
+                names.push(d.clone());
+            }
+        }
+        st.inputs = names
+            .into_iter()
+            .map(|name| MidiPortRow {
+                connected: connected.contains(&name),
+                enabled: filter.device_allowed(&name),
+                name,
+            })
+            .collect();
+        st.outputs = sd_io_control::midi::output_port_names("Orpheus")
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|n| !n.starts_with("Orpheus"))
+            .collect();
+    }
+    st
+}
+
+/// "Bluetooth / Network MIDI…": macOS opens Audio MIDI Setup; elsewhere a hint.
+pub fn open_midi_setup() -> Result<String, String> {
+    if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+            .args(["-a", "Audio MIDI Setup"])
+            .spawn()
+            .map(|_| "macos".to_owned())
+            .map_err(|e| format!("cannot open Audio MIDI Setup: {e}"))
+    } else if cfg!(target_os = "windows") {
+        Ok("windows".to_owned())
+    } else {
+        Ok("linux".to_owned())
     }
 }
 

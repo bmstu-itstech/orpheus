@@ -17,10 +17,107 @@ ColumnLayout {
     property DragGhost ghost
     property string selected: ""
     property var status: ({})
+    // Reorder by dragging a row: the row follows the pointer, the rows in between slide aside.
+    // Rows are shown top layer first; `dragGap` is the insertion gap among view rows (0…count).
     property int dragSrcViewIdx: -1
-    property int dragTargetViewIdx: -1
+    property int dragGap: -1
     property string dragLayerId: ""
     property bool isDraggingLayer: false
+    property bool dragVisual: false
+    property real dragRowH: 52
+    property real dragDy: 0
+    property real dragPressContentY: 0
+    property real dragViewY: 0
+    function dragShift(r) {
+        if (!dragVisual || r === dragSrcViewIdx) return 0
+        if (dragGap > dragSrcViewIdx + 1 && r > dragSrcViewIdx && r < dragGap) return -dragRowH
+        if (dragGap < dragSrcViewIdx && r >= dragGap && r < dragSrcViewIdx) return dragRowH
+        return 0
+    }
+    function dragUpdate() {
+        const cy = dragViewY + list.contentY
+        dragDy = cy - dragPressContentY
+        const n = list.count
+        const idx = list.indexAt(1, cy)
+        let gap
+        if (idx < 0) gap = cy < 0 ? 0 : n
+        else {
+            const d = list.itemAtIndex(idx)
+            gap = (d && cy >= d.y + d.height / 2) ? idx + 1 : idx
+        }
+        dragGap = Math.max(0, Math.min(n, gap))
+    }
+    function dragClear() {
+        layerSettle.stop()
+        dragVisual = false
+        dragSrcViewIdx = -1
+        dragGap = -1
+        dragLayerId = ""
+        dragDy = 0
+    }
+    function dragEnd(commit) {
+        const from = dragSrcViewIdx, gap = dragGap, uid = dragLayerId, n = list.count
+        isDraggingLayer = false
+        if (!commit || from < 0 || gap < 0 || gap === from || gap === from + 1 || !lp.screen) {
+            dragClear()
+            return
+        }
+        // Final view row of the dragged layer, then the model index (bottom layer = 0).
+        const finalView = gap > from ? gap - 1 : gap
+        layerSettle.restart()
+        lp.edit("layer.move", { screen: lp.screen.uid, layer: uid, index: (n - 1) - finalView })
+    }
+    Timer { id: layerSettle; interval: 600; onTriggered: lp.dragClear() }
+    // Diagnostics: `--screenshot-view layers-drop` drags the bottom row to the top and logs
+    // the order before/after (top layer first).
+    Timer {
+        interval: 900
+        running: Backend.option("screenshotView").split("@")[0] === "layers-drop"
+        onTriggered: {
+            if (!lp.layers || lp.layers.count < 2) { Backend.log("layers-drag: too few layers"); return }
+            const order = () => { const r = []; for (let i = 0; i < lp.layers.count; ++i) r.push(lp.layers.get(i).name); return r.join(" | ") }
+            Backend.log("layers-drag: before " + order())
+            const n = lp.layers.count
+            lp.dragRowH = 52
+            lp.dragSrcViewIdx = n - 1
+            lp.dragLayerId = lp.layers.get(n - 1).uid
+            lp.dragPressContentY = (n - 1) * 52 + 26
+            lp.isDraggingLayer = true
+            lp.dragVisual = true
+            lp.dragViewY = 5 - list.contentY
+            lp.dragUpdate()
+            Backend.log("layers-drag: gap " + lp.dragGap)
+            lp.dragEnd(true)
+            layersAfter.start()
+        }
+    }
+    Timer {
+        id: layersAfter
+        interval: 400
+        onTriggered: { const r = []; for (let i = 0; i < lp.layers.count; ++i) r.push(lp.layers.get(i).name); Backend.log("layers-drag: after " + r.join(" | ")) }
+    }
+    Connections {
+        target: lp.layers
+        function onItemsChanged() { if (lp.dragVisual && !lp.isDraggingLayer) lp.dragClear() }
+    }
+    Timer {   // auto-scroll near the edges while dragging
+        interval: 30
+        repeat: true
+        running: lp.isDraggingLayer
+        onTriggered: {
+            const edge = 28
+            let v = 0
+            if (lp.dragViewY < edge) v = -Math.ceil((edge - lp.dragViewY) / 3)
+            else if (lp.dragViewY > list.height - edge) v = Math.ceil((lp.dragViewY - list.height + edge) / 3)
+            if (v === 0) return
+            const maxY = Math.max(0, list.contentHeight - list.height)
+            const ny = Math.max(0, Math.min(maxY, list.contentY + v))
+            if (ny !== list.contentY) {
+                list.contentY = ny
+                lp.dragUpdate()
+            }
+        }
+    }
     // Anchor of the selected layer (0…1 of its content) and whether it shows something
     // (from the transform editor).
     property real anchorX: 0.5
@@ -74,104 +171,78 @@ ColumnLayout {
             readonly property bool sel: l.uid === lp.selected
             width: ListView.view.width
             height: 52
-            color: (lp.isDraggingLayer && l.uid === lp.dragLayerId)
+            readonly property bool dragged: lp.dragVisual && l.uid === lp.dragLayerId
+            z: dragged ? 10 : 0
+            color: dragged
                    ? Theme.c.accentDim
                    : (drop.containsDrag ? Theme.c.accentDim : (l.sel ? Theme.c.selection : (lma.containsMouse ? Theme.c.hover : "transparent")))
-            opacity: (lp.isDraggingLayer && l.uid === lp.dragLayerId) ? 0.35 : 1.0
+            border.color: dragged ? Theme.c.accent : "transparent"
+            border.width: dragged ? 1 : 0
+            opacity: dragged ? 0.92 : 1.0
 
             transform: Translate {
-                y: {
-                    if (!lp.isDraggingLayer || l.uid === lp.dragLayerId) return 0
-                    const layerH = 52
-                    if (lp.dragSrcViewIdx < lp.dragTargetViewIdx) {
-                        if (l.row > lp.dragSrcViewIdx && l.row <= lp.dragTargetViewIdx) return -layerH
-                    } else if (lp.dragSrcViewIdx > lp.dragTargetViewIdx) {
-                        if (l.row >= lp.dragTargetViewIdx && l.row < lp.dragSrcViewIdx) return layerH
-                    }
-                    return 0
-                }
+                y: l.dragged ? lp.dragDy : lp.dragShift(l.row)
                 Behavior on y {
-                    NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                    enabled: lp.isDraggingLayer && !l.dragged
+                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
                 }
             }
 
-            Rectangle {   // insertion line for reorder
-                visible: (lp.isDraggingLayer && l.row === lp.dragTargetViewIdx && l.row !== lp.dragSrcViewIdx)
-                         || (drop.containsDrag && !!drop.drag.source && drop.drag.source.kindKey === "layer")
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: (lp.dragSrcViewIdx > lp.dragTargetViewIdx) ? parent.top : undefined
-                anchors.bottom: (lp.dragSrcViewIdx < lp.dragTargetViewIdx) ? parent.bottom : undefined
-                height: 3
-                color: Theme.c.accent
-                radius: 1.5
-                z: 20
-            }
             MouseArea {
                 id: lma
                 anchors.fill: parent
                 hoverEnabled: true
+                preventStealing: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 property real startX: 0
                 property real startY: 0
                 property bool dragging: false
+                property bool wasDrag: false
                 onPressed: (mouse) => {
                     startX = mouse.x
                     startY = mouse.y
                     dragging = false
+                    wasDrag = false
                 }
                 onPositionChanged: (mouse) => {
-                    if (!pressed || !lp.ghost) return
-                    const dist = Math.hypot(mouse.x - startX, mouse.y - startY)
-                    if (!dragging && dist > 5) {
+                    if (!pressed || !(mouse.buttons & Qt.LeftButton) || !lp.screen) return
+                    const p = mapToItem(list, mouse.x, mouse.y)
+                    if (!dragging && Math.hypot(mouse.x - startX, mouse.y - startY) > 5) {
                         dragging = true
-                        lp.isDraggingLayer = true
+                        wasDrag = true
+                        const p0 = mapToItem(list, startX, startY)
+                        lp.dragRowH = l.height
+                        lp.dragPressContentY = p0.y + list.contentY
                         lp.dragSrcViewIdx = l.row
-                        lp.dragTargetViewIdx = l.row
+                        lp.dragGap = l.row
                         lp.dragLayerId = l.uid
-                        lp.ghost.start(lma, mouse.x, mouse.y, "layer", l.uid, l.name)
+                        lp.isDraggingLayer = true
+                        lp.dragVisual = true
                     }
                     if (dragging) {
-                        const p = mapToItem(lp.ghost.parent, mouse.x, mouse.y)
-                        lp.ghost.x = p.x - 10
-                        lp.ghost.y = p.y - 14
-
-                        const ptInList = mapToItem(list, mouse.x, mouse.y)
-                        const targetY = ptInList.y + list.contentY
-                        let target = list.indexAt(10, targetY)
-                        if (target < 0) {
-                            if (targetY <= 0) target = 0
-                            else target = Math.min(list.count - 1, Math.max(0, Math.floor(targetY / 52)))
-                        }
-                        if (target >= 0 && target < list.count && target !== lp.dragTargetViewIdx) {
-                            lp.dragTargetViewIdx = target
-                        }
+                        lp.dragViewY = p.y
+                        lp.dragUpdate()
                     }
                 }
                 onReleased: {
                     if (dragging) {
-                        const fromViewIdx = lp.dragSrcViewIdx
-                        const toViewIdx = lp.dragTargetViewIdx
-                        const uid = lp.dragLayerId
                         dragging = false
-                        lp.isDraggingLayer = false
-                        lp.dragSrcViewIdx = -1
-                        lp.dragTargetViewIdx = -1
-                        lp.dragLayerId = ""
-                        if (lp.ghost) lp.ghost.finish()
-                        if (fromViewIdx >= 0 && toViewIdx >= 0 && fromViewIdx !== toViewIdx && lp.screen && lp.layers) {
-                            const targetIndex = (lp.layers.count - 1) - toViewIdx
-                            lp.edit("layer.move", { screen: lp.screen.uid, layer: uid, index: targetIndex })
-                        }
+                        lp.dragEnd(true)
+                    }
+                }
+                onCanceled: {
+                    if (dragging) {
+                        dragging = false
+                        lp.dragEnd(false)
                     }
                 }
                 onClicked: (mouse) => {
-                    if (dragging) return
+                    if (wasDrag) return
                     lp.select(l.uid)
                     if (mouse.button === Qt.RightButton) {
                         layerMenu.layerId = l.uid
                         layerMenu.layerName = l.name
-                        layerMenu.layerIndex = l.index
+                        layerMenu.layerIndex = (lp.layers ? lp.layers.count - 1 : 0) - l.row
                         layerMenu.layerNumber = l.number
                         layerMenu.popup()
                     }
@@ -198,7 +269,7 @@ ColumnLayout {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: l.st.kind === "timer" ? ("⏱ " + l.st.name + " (" + (l.st.page || 0) + "с)") : (l.st.asset ? (l.st.kind === "video" ? (l.st.paused ? "⏸ " : "▶ ") : (l.st.kind === "document" ? "📄 " : "▣ ")) + l.st.name + (l.st.kind === "document" && l.st.pages ? " (" + (l.st.page || 1) + "/" + l.st.pages + ")" : "") : qsTr("empty"))
+                        text: l.st.kind === "timer" ? ("⏱ " + l.st.name + " (" + qsTr("%1 s").arg(l.st.page || 0) + ")") : (l.st.asset ? (l.st.kind === "video" ? (l.st.paused ? "⏸ " : "▶ ") : (l.st.kind === "document" ? "📄 " : "▣ ")) + l.st.name + (l.st.kind === "document" && l.st.pages ? " (" + (l.st.page || 1) + "/" + l.st.pages + ")" : "") : qsTr("empty"))
                         faint: !l.st.asset && l.st.kind !== "timer"
                         font.pixelSize: Theme.f.sm
                     }
@@ -253,15 +324,15 @@ ColumnLayout {
         AppMenuSeparator { }
         AppMenuItem {
             text: qsTr("Add Quiz Timer (30s)")
-            onTriggered: if (lp.screen) Backend.startQuickTimer(lp.screen.uid, String(layerMenu.layerNumber || layerMenu.layerIndex + 1), 30)
+            onTriggered: if (lp.screen) Backend.startQuickTimer(lp.screen.uid, layerMenu.layerId, 30)
         }
         AppMenuItem {
             text: qsTr("Add Quiz Timer (60s)")
-            onTriggered: if (lp.screen) Backend.startQuickTimer(lp.screen.uid, String(layerMenu.layerNumber || layerMenu.layerIndex + 1), 60)
+            onTriggered: if (lp.screen) Backend.startQuickTimer(lp.screen.uid, layerMenu.layerId, 60)
         }
         AppMenuItem {
             text: qsTr("Clear Layer")
-            onTriggered: if (lp.screen) Backend.clearLayer(lp.screen.uid, String(layerMenu.layerNumber || layerMenu.layerIndex + 1))
+            onTriggered: if (lp.screen) Backend.clearLayer(lp.screen.uid, layerMenu.layerId)
         }
         AppMenuSeparator { }
         AppMenuItem {
@@ -451,24 +522,24 @@ ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Theme.sp.xs
                 Btn {
-                    text: "⏱ 30s"
+                    text: "⏱ " + qsTr("%1 s").arg(30)
                     fontSize: Theme.f.xs
                     tip: qsTr("Start 30-second countdown on this layer")
                     enabled: !!lp.cur
                     onClicked: {
                         if (lp.screen && lp.cur) {
-                            Backend.startQuickTimer(lp.screen.uid, String(lp.cur.number), 30)
+                            Backend.startQuickTimer(lp.screen.uid, lp.cur.uid, 30)
                         }
                     }
                 }
                 Btn {
-                    text: "⏱ 60s"
+                    text: "⏱ " + qsTr("%1 s").arg(60)
                     fontSize: Theme.f.xs
                     tip: qsTr("Start 60-second countdown on this layer")
                     enabled: !!lp.cur
                     onClicked: {
                         if (lp.screen && lp.cur) {
-                            Backend.startQuickTimer(lp.screen.uid, String(lp.cur.number), 60)
+                            Backend.startQuickTimer(lp.screen.uid, lp.cur.uid, 60)
                         }
                     }
                 }
@@ -480,7 +551,7 @@ ColumnLayout {
                     enabled: !!lp.cur
                     onClicked: {
                         if (lp.screen && lp.cur) {
-                            Backend.clearLayer(lp.screen.uid, String(lp.cur.number))
+                            Backend.clearLayer(lp.screen.uid, lp.cur.uid)
                         }
                     }
                 }

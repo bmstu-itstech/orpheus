@@ -49,7 +49,7 @@ class Plugin:
 
     def send_command(self, payload: Dict[str, Any]) -> None:
         """Sends a command to the core bus (requires project.write or runtime.control capability)."""
-        self.notify("command.send", {"payload": payload})
+        self.notify("command.send", payload)
 
     def cue_finished(self, cue_id: str) -> None:
         """Notifies the host that an asynchronous running cue has finished."""
@@ -57,7 +57,7 @@ class Plugin:
 
     def cue_failed(self, cue_id: str, error: str) -> None:
         """Notifies the host that a cue execution failed."""
-        self.notify("cue.failed", {"cue_id": cue_id, "error": error})
+        self.notify("cue.failed", {"cue_id": cue_id, "reason": error})
 
     def cue_progress(self, cue_id: str, progress: float, message: Optional[str] = None) -> None:
         """Reports execution progress (0.0 to 1.0) for a running cue."""
@@ -104,7 +104,7 @@ class Plugin:
                     val = result.value if isinstance(result, CueState) else result
                     return {"state": val}
                 return {"state": "finished"}
-            return {"state": "finished"}
+            return {"state": "failed", "reason": f"Unregistered cue kind: {kind}"}
 
         if method == "cue.stop":
             cue_id = params.get("cue_id", "")

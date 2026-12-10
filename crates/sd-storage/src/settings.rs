@@ -38,7 +38,34 @@ impl Default for AudioSettings {
         Self {
             device: None,
             sample_rate: 48_000,
-            buffer_size: 256,
+            buffer_size: 512,
+        }
+    }
+}
+
+/// MIDI controllers (CTL-20/22/44): app-level because devices differ per computer; the
+/// mappings themselves live in the project (`mappings.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MidiSettings {
+    /// Listen to MIDI inputs while the UI runs.
+    pub enabled: bool,
+    /// Input ports to listen to (exact port names or case-insensitive substrings); empty = all.
+    pub devices: Vec<String>,
+    /// MIDI channels 1…16 to accept; empty = all.
+    pub channels: Vec<u8>,
+    /// Output port for value feedback (motorised faders / LED rings); `None` = off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feedback_output: Option<String>,
+}
+
+impl Default for MidiSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            devices: Vec::new(),
+            channels: Vec::new(),
+            feedback_output: None,
         }
     }
 }
@@ -69,6 +96,7 @@ pub struct AppSettings {
     /// UI-13: the first-run wizard was completed or skipped.
     pub first_run_done: bool,
     pub audio: AudioSettings,
+    pub midi: MidiSettings,
     /// Unknown keys (forward compatibility).
     #[serde(flatten)]
     pub extra: BTreeMap<String, toml::Value>,
@@ -87,6 +115,7 @@ impl Default for AppSettings {
             recent_projects: Vec::new(),
             first_run_done: false,
             audio: AudioSettings::default(),
+            midi: MidiSettings::default(),
             extra: BTreeMap::new(),
         }
     }
@@ -95,6 +124,9 @@ impl Default for AppSettings {
 impl AppSettings {
     /// `<OS config dir>/settings.toml`, or `None` if the OS has no home directory.
     pub fn default_path() -> Option<PathBuf> {
+        if let Some(root) = std::env::var_os("ORPHEUS_PORTABLE_ROOT") {
+            return Some(PathBuf::from(root).join("config").join(SETTINGS_FILE));
+        }
         directories::ProjectDirs::from("org", "orpheus-show", "Orpheus")
             .map(|d| d.config_dir().join(SETTINGS_FILE))
     }
@@ -103,6 +135,9 @@ impl AppSettings {
     /// `$XDG_STATE_HOME/orpheus/logs` (Linux), `%LOCALAPPDATA%\orpheus-show\Orpheus\data\logs`
     /// (Windows). `None` without a home directory.
     pub fn default_log_dir() -> Option<PathBuf> {
+        if let Some(root) = std::env::var_os("ORPHEUS_PORTABLE_ROOT") {
+            return Some(PathBuf::from(root).join("logs"));
+        }
         if cfg!(target_os = "macos") {
             return directories::BaseDirs::new()
                 .map(|b| b.home_dir().join("Library").join("Logs").join("Orpheus"));
@@ -225,6 +260,30 @@ mod tests {
             Some(42)
         );
         assert_eq!(back.media_roots().roots, vec![PathBuf::from("/data/media")]);
+    }
+
+    #[test]
+    fn ctl_44_midi_settings_round_trip_and_defaults() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join(SETTINGS_FILE);
+        // Older files without a [midi] table: MIDI is on, all devices, all channels.
+        std::fs::write(&p, "language = \"ru\"\n[audio]\nbuffer_size = 512\n").unwrap();
+        let mut s = AppSettings::load(&p).unwrap();
+        assert_eq!(s.midi, MidiSettings::default());
+        assert!(s.midi.enabled && s.midi.devices.is_empty() && s.midi.channels.is_empty());
+        s.midi.enabled = false;
+        s.midi.devices = vec!["nanoKONTROL2".into(), "Bluetooth".into()];
+        s.midi.channels = vec![1, 10];
+        s.midi.feedback_output = Some("X-Touch".into());
+        s.save(&p).unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.contains("[midi]"), "{text}");
+        assert_eq!(AppSettings::load(&p).unwrap(), s);
+        // A partial table keeps the other defaults.
+        std::fs::write(&p, "[midi]\nchannels = [2]\n").unwrap();
+        let s = AppSettings::load(&p).unwrap();
+        assert!(s.midi.enabled);
+        assert_eq!(s.midi.channels, vec![2]);
     }
 
     #[test]

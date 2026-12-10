@@ -16,28 +16,41 @@ Rectangle {
         onTriggered: mixer.meters = JSON.parse(Backend.meters())
     }
 
-    C.Dialog {
+    Sheet {
         id: newBusDialog
         title: qsTr("Add Mixer Bus")
-        anchors.centerIn: parent
-        modal: true
-        standardButtons: C.Dialog.Ok | C.Dialog.Cancel
-        contentItem: ColumnLayout {
+        width: 420
+        function accept() {
+            const name = busNameField.text.trim()
+            if (name === "") return
+            Backend.createBus(name)
+            busNameField.text = ""
+            close()
+        }
+        onOpened: busNameField.forceActiveFocus()
+        ColumnLayout {
+            width: parent.width
             spacing: Theme.sp.sm
             Label { text: qsTr("Bus name:") }
             Field {
                 id: busNameField
-                Layout.preferredWidth: 220
+                Layout.fillWidth: true
                 placeholderText: qsTr("e.g. Ambient, Click, SFX 2")
                 onAccepted: newBusDialog.accept()
             }
-        }
-        onAccepted: {
-            if (busNameField.text.trim() !== "") {
-                Backend.createBus(busNameField.text.trim())
-                busNameField.text = ""
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("The new bus is routed to the master. Cues and players pick it by name.")
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+                faint: true
+                font.pixelSize: Theme.f.sm
             }
         }
+        footer: [
+            Btn { text: qsTr("Cancel"); kind: "ghost"; onClicked: newBusDialog.close() },
+            Btn { text: qsTr("Add"); kind: "primary"; enabled: busNameField.text.trim() !== ""; onClicked: newBusDialog.accept() }
+        ]
     }
 
     RowLayout {

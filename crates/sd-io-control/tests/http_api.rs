@@ -57,6 +57,9 @@ fn fixture(cfg: HttpConfig) -> Fixture {
         },
         context: MappingContext::Global,
         command: Box::new(CommandPayload::StandbyNext),
+        name: String::new(),
+        mode: Default::default(),
+        value: None,
         extra: Default::default(),
     }]));
     let deps = HttpDeps {
@@ -573,6 +576,9 @@ async fn doc_34_document_actions_over_http_osc_and_midi() {
         command: Box::new(CommandPayload::DocNext {
             target: "presenter".into(),
         }),
+        name: String::new(),
+        mode: Default::default(),
+        value: None,
         extra: Default::default(),
     }]);
     assert!(matches!(

@@ -224,15 +224,11 @@ mod tests {
     use super::*;
     use crate::testutil::build_pdf;
 
-    fn available() -> Option<PdfiumBackend> {
+    fn required_backend() -> PdfiumBackend {
         let b = PdfiumBackend::new(None);
-        match b.probe() {
-            Ok(()) => Some(b),
-            Err(e) => {
-                eprintln!("NOTE: PDFium not available, skipping real rendering test ({e})");
-                None
-            }
-        }
+        b.probe()
+            .expect("real PDFium tests require a loadable PDFium library");
+        b
     }
 
     #[test]
@@ -249,8 +245,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires PDFium; run real_pdfium -- --ignored on the PDFium release rig"]
     fn doc_10_real_pdfium_renders_mixed_page_sizes() {
-        let Some(b) = available() else { return };
+        let b = required_backend();
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("t.pdf");
         std::fs::write(&p, build_pdf(&[(960.0, 540.0), (595.0, 842.0)])).unwrap();
@@ -264,8 +261,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires PDFium; run real_pdfium -- --ignored on the PDFium release rig"]
     fn doc_41_real_pdfium_rejects_corrupt_file() {
-        let Some(b) = available() else { return };
+        let b = required_backend();
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("bad.pdf");
         std::fs::write(&p, b"%PDF-1.4\n garbage garbage").unwrap();

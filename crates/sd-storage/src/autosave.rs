@@ -19,7 +19,7 @@
 //! tens of ms on slow disks; enable [`JournalWriter::set_fsync`] for power-loss durability.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
@@ -153,6 +153,19 @@ impl JournalWriter {
 
     /// Truncates the journal after a full save.
     pub fn reset(&self, base_fingerprint: &str) -> Result<()> {
+        self.rebase(base_fingerprint, None)
+    }
+
+    /// Capture together with the document on the core thread.
+    pub fn checkpoint(&self) -> Result<u64> {
+        let g = self.lock();
+        fs::metadata(&g.path)
+            .map(|m| m.len())
+            .map_err(|e| StorageError::io(&g.path, e))
+    }
+
+    /// Keep edits appended while save_project was writing its immutable snapshot.
+    pub fn rebase(&self, base_fingerprint: &str, checkpoint: Option<u64>) -> Result<()> {
         let mut g = self.lock();
         let header = JournalHeader {
             orpheus_journal: JOURNAL_FORMAT,
@@ -161,13 +174,24 @@ impl JournalWriter {
         };
         let mut line = serde_json::to_vec(&header).map_err(|e| StorageError::json(&g.path, e))?;
         line.push(b'\n');
+        if let Some(offset) = checkpoint {
+            let mut reader = File::open(&g.path).map_err(|e| StorageError::io(&g.path, e))?;
+            reader
+                .seek(SeekFrom::Start(offset))
+                .and_then(|_| reader.read_to_end(&mut line))
+                .map_err(|e| StorageError::io(&g.path, e))?;
+        }
         write_atomic(&g.path, &line)?;
         let f = OpenOptions::new()
             .append(true)
             .open(&g.path)
             .map_err(|e| StorageError::io(&g.path, e))?;
         g.file = Some(f);
-        g.lines = 0;
+        g.lines = line
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count()
+            .saturating_sub(1);
         g.last_error = None;
         Ok(())
     }

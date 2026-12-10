@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use sd_core::engines::RgbaImage;
 use sd_model::CommandPayload;
-use sd_model::entities::{Asset, MappingContext};
+use sd_model::entities::{Asset, ControlSource, MappingContext};
 use sd_model::ids::AssetId;
 
 /// A physical display as seen by Qt (for the pre-show checklist, PRE-03).
@@ -51,6 +51,8 @@ pub struct PluginRow {
 /// Application settings editable in the Settings dialog.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct UiSettings {
+    #[serde(default)]
+    pub poppler_path: String,
     /// `ru` | `en` | empty = follow the OS.
     pub language: String,
     /// Output device name; empty = system default.
@@ -59,6 +61,87 @@ pub struct UiSettings {
     pub buffer_size: u32,
     /// Path to `soffice`; empty = auto-detect.
     pub libreoffice_path: String,
+}
+
+/// App-level MIDI settings as edited in the MIDI controllers dialog (CTL-44).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MidiSettingsUi {
+    pub enabled: bool,
+    /// Input ports to listen to; empty = all.
+    pub devices: Vec<String>,
+    /// Channels 1…16; empty = all.
+    pub channels: Vec<u8>,
+    /// Feedback output port; empty = off.
+    pub feedback_output: String,
+}
+
+impl Default for MidiSettingsUi {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            devices: Vec::new(),
+            channels: Vec::new(),
+            feedback_output: String::new(),
+        }
+    }
+}
+
+/// A MIDI input port and whether Orpheus listens to it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MidiPortRow {
+    pub name: String,
+    /// Connected right now (hot-plug).
+    pub connected: bool,
+    /// Passes the device filter.
+    pub enabled: bool,
+}
+
+/// One received MIDI message (monitor).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MidiMonitorRow {
+    pub seq: u64,
+    pub device: String,
+    pub channel: u8,
+    /// `note_on` | `note_off` | `control_change` | `program_change` | `pitch_bend`
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub number: u8,
+    pub value: u16,
+    /// Mapping id it triggered, `learn`, or empty.
+    pub mapping: String,
+    pub age_ms: u64,
+}
+
+/// Last input of a mapping (activity column).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MidiActivityRow {
+    pub id: String,
+    pub value: u16,
+    pub age_ms: u64,
+    /// Soft takeover is waiting for the control.
+    pub waiting: bool,
+}
+
+/// Everything the MIDI controllers dialog shows about the MIDI subsystem.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MidiStatus {
+    pub settings: MidiSettingsUi,
+    /// The MIDI surface runs (OS MIDI available).
+    pub running: bool,
+    /// Last error (subsystem unavailable, port failed…); empty = none.
+    pub error: String,
+    /// Inputs connected right now (always filled).
+    pub connected: Vec<String>,
+    /// `inputs` / `outputs` were enumerated in this answer.
+    pub ports: bool,
+    /// Input ports (only filled when ports were asked for).
+    pub inputs: Vec<MidiPortRow>,
+    pub outputs: Vec<String>,
+    pub monitor: Vec<MidiMonitorRow>,
+    pub activity: Vec<MidiActivityRow>,
+    pub received: u64,
+    pub errors: u64,
 }
 
 /// Page count and speaker notes of a document (DOC-21).
@@ -161,6 +244,35 @@ pub trait UiServices: Send + Sync {
     /// Named actions registered by built-ins and plugins (command palette).
     fn actions(&self) -> Vec<ActionRow> {
         Vec::new()
+    }
+    /// Embedded cover art of an audio file: `(mime type, bytes)` (player view).
+    fn cover_art(&self, _path: &Path) -> Option<(String, Vec<u8>)> {
+        None
+    }
+    /// MIDI subsystem state (CTL-44); `ports` = also enumerate the OS ports (slower).
+    fn midi_status(&self, _ports: bool) -> MidiStatus {
+        MidiStatus {
+            error: "MIDI is not available".into(),
+            ..MidiStatus::default()
+        }
+    }
+    /// Save the MIDI settings and apply them live (restarts the MIDI inputs).
+    fn set_midi_settings(&self, _settings: MidiSettingsUi) -> Result<(), String> {
+        Err("MIDI is not available".into())
+    }
+    /// Learn: the next MIDI control received (Note On, CC, Program Change, pitch bend);
+    /// `None` after `timeout_ms` or when cancelled. Blocks.
+    fn midi_learn(&self, _timeout_ms: u64) -> Option<ControlSource> {
+        None
+    }
+    fn midi_cancel_learn(&self) {}
+    /// Which panel has the user's attention: context-specific mappings of external surfaces
+    /// (MIDI) follow it (CTL-40).
+    fn set_control_context(&self, _context: MappingContext) {}
+    /// Open the OS tool that pairs Bluetooth LE MIDI / network MIDI devices; `Ok` = a hint
+    /// what to do there.
+    fn open_midi_setup(&self) -> Result<String, String> {
+        Err("not available".into())
     }
 }
 

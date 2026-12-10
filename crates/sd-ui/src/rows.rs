@@ -255,7 +255,7 @@ pub fn current_player<'a>(
         .map(|p| &**p)
 }
 
-fn current_playlist<'a>(
+pub(crate) fn current_playlist<'a>(
     player: &'a sd_model::entities::Player,
     view: &ViewParams,
 ) -> Option<&'a sd_model::entities::Playlist> {
@@ -651,7 +651,13 @@ pub fn inspector_cue(doc: &Document, view: &ViewParams) -> Value {
     let Some(id) = &view.selected_cue else {
         return Value::Null;
     };
-    let Some(c) = doc.cue_lists().find_map(|s| s.find(id)) else {
+    // Cue List cues and Board cells / columns alike (the Board edits through the Inspector).
+    let Some(c) = doc
+        .sequences
+        .iter()
+        .filter(|s| matches!(s.kind, SequenceKind::CueList | SequenceKind::Board))
+        .find_map(|s| s.find(id))
+    else {
         return Value::Null;
     };
     let params: Vec<Value> = c
@@ -705,13 +711,19 @@ pub fn board_rows(doc: &Document, rt: &RuntimeView) -> Vec<Value> {
         return Vec::new();
     };
 
+    // A row is one (screen, layer) slot; cells are matched to it the way the engine resolves
+    // their `screen` / `layer` params (`Document::layer_slot_of`).
+    let mut slots = Vec::new();
     let mut row_defs = Vec::new();
-    for screen in &doc.screens {
+    for (s_idx, screen) in doc.screens.iter().enumerate() {
         for (l_idx, layer) in screen.layers.iter().enumerate() {
+            slots.push((s_idx, l_idx));
             row_defs.push(json!({
                 "screen_id": screen.id.as_str(),
                 "screen_name": screen.name,
+                "screen_index": s_idx,
                 "layer_index": l_idx,
+                "layer_num": (l_idx + 1).to_string(),
                 "layer_id": layer.id.as_str(),
                 "layer_name": layer.name,
                 "independent": layer.independent,
@@ -730,10 +742,10 @@ pub fn board_rows(doc: &Document, rt: &RuntimeView) -> Vec<Value> {
             let is_standby = standby_id == Some(&col.id);
 
             let mut cells = Vec::new();
-            for r in &row_defs {
-                let l_idx = r["layer_index"].as_u64().unwrap_or(0);
-                let l_num_str = (l_idx + 1).to_string();
-                let effective = board.board_effective_cell(col_idx, &l_num_str);
+            for slot in &slots {
+                let effective = board.board_effective_cell_where(col_idx, |c| {
+                    doc.layer_slot_of(&c.params) == Some(*slot)
+                });
                 let cell_json = match effective {
                     Some((cell, is_inherited)) => {
                         let st = rt.cue_state(&cell.id);
@@ -761,6 +773,7 @@ pub fn board_rows(doc: &Document, rt: &RuntimeView) -> Vec<Value> {
                 "is_standby": is_standby,
                 "enabled": col.enabled,
                 "duration": fmt_dur(col.timing.duration_us),
+                "cellCount": col.children.len(),
                 "cells": cells,
             })
         })
@@ -956,6 +969,84 @@ mod tests {
         let insp = inspector_cue(&d, &view);
         assert_eq!(insp["name"], "Music");
         assert_eq!(insp["params"][0]["key"], "asset");
+    }
+
+    /// BRD multi-screen: rows are (screen, layer) slots; a cell shows only on the row its
+    /// `screen` / `layer` params resolve to (no screen = first screen; layer by number, numeric
+    /// string or name); inheritance (BRD-04) is per slot. Board cells open in the Inspector.
+    #[test]
+    fn brd_board_rows_are_keyed_by_screen_and_layer() {
+        let mut d = Document::new_default("T", "2026-01-01T00:00:00Z", "0");
+        let mut side = sd_model::entities::Screen::new("Side", 1280, 720, 30);
+        side.layers.push(sd_model::entities::Layer::new("Back"));
+        side.layers.push(sd_model::entities::Layer::new("Front"));
+        let side_id = side.id.as_str().to_owned();
+        d.screens.push(Arc::new(side));
+        let mut board = sd_model::Sequence::new("Board", SequenceKind::Board);
+        let cell = |name: &str, p: Value| {
+            let mut c = Cue::new(sd_model::cue::kinds::MEDIA, name).with_params(p);
+            c.id = CueId::from_raw(name);
+            c
+        };
+        let mut c1 = Cue::new(sd_model::cue::kinds::BOARD_COLUMN, "A");
+        c1.children.push(cell("main1", json!({"layer": 1})));
+        c1.children
+            .push(cell("side1", json!({"layer": "1", "screen": "Side"})));
+        c1.children
+            .push(cell("front", json!({"layer": "Front", "screen": side_id})));
+        let mut c2 = Cue::new(sd_model::cue::kinds::BOARD_COLUMN, "B");
+        c2.children
+            .push(cell("side1b", json!({"layer": 1, "screen": "Side"})));
+        c2.children
+            .push(cell("ghost", json!({"layer": 1, "screen": "Nope"})));
+        board.children.push(c1);
+        board.children.push(c2);
+        d.sequences.push(Arc::new(board));
+
+        let rows = board_rows(&d, &RuntimeView::default());
+        let b = &rows[0];
+        let row_keys: Vec<(String, String)> = b["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    r["screen_name"].as_str().unwrap().to_owned(),
+                    r["layer_num"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        let k = |s: &str, l: &str| (s.to_owned(), l.to_owned());
+        assert_eq!(
+            row_keys,
+            [
+                k("Main", "1"),
+                k("Main", "2"),
+                k("Side", "1"),
+                k("Side", "2")
+            ]
+        );
+        assert_eq!(b["rows"][2]["screen_id"], side_id.as_str());
+        let cell_at = |col: usize, row: usize| b["columns"][col]["cells"][row].clone();
+        // Column A: Main/1, Side/1, Side/2 (by layer name, screen by id); Main/2 empty.
+        assert_eq!(cell_at(0, 0)["id"], "main1");
+        assert!(cell_at(0, 1).is_null());
+        assert_eq!(cell_at(0, 2)["id"], "side1");
+        assert_eq!(cell_at(0, 3)["id"], "front");
+        // Column B: its own Side/1; Main/1 and Side/2 inherited per (screen, layer); the cell
+        // on an unknown screen shows nowhere.
+        assert_eq!(cell_at(1, 0)["id"], "main1");
+        assert_eq!(cell_at(1, 0)["is_inherited"], true);
+        assert_eq!(cell_at(1, 2)["id"], "side1b");
+        assert_eq!(cell_at(1, 2)["is_inherited"], false);
+        assert_eq!(cell_at(1, 3)["id"], "front");
+        assert!(cell_at(1, 1).is_null());
+
+        let view = ViewParams {
+            selected_cue: Some(CueId::from_raw("side1b")),
+            ..Default::default()
+        };
+        assert_eq!(inspector_cue(&d, &view)["name"], "side1b");
     }
 
     #[test]

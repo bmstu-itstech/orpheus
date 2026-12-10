@@ -7,4 +7,6 @@
 *.sdshow/.lock
 /third_party/
 /dist/
+/sdk/typescript/node_modules/
+/sdk/typescript/dist/
 /docs/book/book/

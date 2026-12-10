@@ -278,7 +278,9 @@ fn s5_projector_and_sound_card_fail_and_return_the_show_goes_on() {
         .unwrap()
         .iter()
         .find_map(|e| match e {
-            Event::Alert(a) if a.code == "audio.device" => Some(a.clone()),
+            Event::Alert(a) if a.code == "audio.device" && a.level == AlertLevel::Error => {
+                Some(a.clone())
+            }
             _ => None,
         })
         .unwrap();

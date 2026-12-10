@@ -238,6 +238,38 @@
         <source>Active cue list</source>
         <translation>Активный список сигналов</translation>
     </message>
+    <message>
+        <source>Cut</source>
+        <translation>Вырезать</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Копировать</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Вставить</translation>
+    </message>
+    <message>
+        <source>Duplicate</source>
+        <translation>Дублировать</translation>
+    </message>
+    <message>
+        <source>Reset show timer</source>
+        <translation>Сбросить таймер шоу</translation>
+    </message>
+    <message>
+        <source>Board</source>
+        <translation>Сетка сцен</translation>
+    </message>
+    <message>
+        <source>Equalizer…</source>
+        <translation>Эквалайзер…</translation>
+    </message>
+    <message>
+        <source>MIDI controllers…</source>
+        <translation>MIDI-контроллеры…</translation>
+    </message>
 </context>
 <context>
     <name>CommandPalette</name>
@@ -404,6 +436,26 @@
         <source>The Cue List is empty. Drag media from the library here or press “+ Cue”.</source>
         <translation>Список сигналов пуст. Перетащите сюда медиа из библиотеки или нажмите «+ Сигнал».</translation>
     </message>
+    <message>
+        <source>Duplicate</source>
+        <translation>Дублировать</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Копировать</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Вставить</translation>
+    </message>
+    <message>
+        <source>Presentation (Document)</source>
+        <translation>Презентация (документ)</translation>
+    </message>
+    <message>
+        <source>Quiz timer</source>
+        <translation>Таймер викторины</translation>
+    </message>
 </context>
 <context>
     <name>GoButton</name>
@@ -477,6 +529,258 @@
     <message>
         <source>Parameters</source>
         <translation>Параметры</translation>
+    </message>
+    <message>
+        <source>(missing)</source>
+        <translation>(не найден)</translation>
+    </message>
+    <message>
+        <source>%1 (bottom)</source>
+        <translation>%1 (нижний)</translation>
+    </message>
+    <message>
+        <source>%1 (top)</source>
+        <translation>%1 (верхний)</translation>
+    </message>
+    <message>
+        <source>Quiz Timer Settings</source>
+        <translation>Таймер викторины</translation>
+    </message>
+    <message>
+        <source>Duration (sec)</source>
+        <translation>Длительность, с</translation>
+    </message>
+    <message>
+        <source>%1 s</source>
+        <translation>%1 с</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <translation>Экран</translation>
+    </message>
+    <message>
+        <source>Layer</source>
+        <translation>Слой</translation>
+    </message>
+    <message>
+        <source>Font Style</source>
+        <translation>Шрифт</translation>
+    </message>
+    <message>
+        <source>Digital LED (7-Segment)</source>
+        <translation>Цифровой (7-сегментный)</translation>
+    </message>
+    <message>
+        <source>Modern Sans-Serif</source>
+        <translation>Современный без засечек</translation>
+    </message>
+    <message>
+        <source>Classic Serif</source>
+        <translation>Классический с засечками</translation>
+    </message>
+    <message>
+        <source>Text Color</source>
+        <translation>Цвет цифр</translation>
+    </message>
+    <message>
+        <source>Color Swatches</source>
+        <translation>Палитра</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Фон</translation>
+    </message>
+    <message>
+        <source>Show Card Background</source>
+        <translation>Показывать подложку</translation>
+    </message>
+    <message>
+        <source>Trigger on Slide</source>
+        <translation>Запуск по слайду</translation>
+    </message>
+    <message>
+        <source>e.g. 5 (leave empty for manual/GO)</source>
+        <translation>напр. 5 (пусто — вручную / GO)</translation>
+    </message>
+    <message>
+        <source>Auto-starts when this presentation slide is shown.</source>
+        <translation>Запускается сам, когда показан этот слайд презентации.</translation>
+    </message>
+    <message>
+        <source>Live Test</source>
+        <translation>Проверка</translation>
+    </message>
+    <message>
+        <source>▶ Start Countdown</source>
+        <translation>▶ Запустить отсчёт</translation>
+    </message>
+    <message>
+        <source>⏹ Stop / Clear</source>
+        <translation>⏹ Стоп / очистить</translation>
+    </message>
+    <message>
+        <source>Presentation Settings</source>
+        <translation>Презентация</translation>
+    </message>
+    <message>
+        <source>Presentation File</source>
+        <translation>Файл</translation>
+    </message>
+    <message>
+        <source>Import a PDF or PPTX into the library</source>
+        <translation>Импортируйте PDF или PPTX в библиотеку</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <translation>Действие</translation>
+    </message>
+    <message>
+        <source>Open at slide</source>
+        <translation>Открыть на слайде</translation>
+    </message>
+    <message>
+        <source>Go to slide</source>
+        <translation>Перейти к слайду</translation>
+    </message>
+    <message>
+        <source>Next slide</source>
+        <translation>Следующий слайд</translation>
+    </message>
+    <message>
+        <source>Previous slide</source>
+        <translation>Предыдущий слайд</translation>
+    </message>
+    <message>
+        <source>Close presentation</source>
+        <translation>Закрыть презентацию</translation>
+    </message>
+    <message>
+        <source>Slide / Page</source>
+        <translation>Слайд / страница</translation>
+    </message>
+    <message>
+        <source>First</source>
+        <translation>Первый</translation>
+    </message>
+    <message>
+        <source>On End Action</source>
+        <translation>В конце</translation>
+    </message>
+    <message>
+        <source>Hold last slide</source>
+        <translation>Держать последний слайд</translation>
+    </message>
+    <message>
+        <source>Loop from beginning</source>
+        <translation>С начала по кругу</translation>
+    </message>
+    <message>
+        <source>Stop / Clear layer</source>
+        <translation>Остановить / очистить слой</translation>
+    </message>
+    <message>
+        <source>Trigger next cue</source>
+        <translation>Запустить следующий сигнал</translation>
+    </message>
+    <message>
+        <source>Transition</source>
+        <translation>Переход</translation>
+    </message>
+    <message>
+        <source>Cut (Instant)</source>
+        <translation>Склейка (мгновенно)</translation>
+    </message>
+    <message>
+        <source>Dissolve (Fade)</source>
+        <translation>Растворение</translation>
+    </message>
+    <message>
+        <source>▶ Show Slide Now</source>
+        <translation>▶ Показать сейчас</translation>
+    </message>
+    <message>
+        <source>⏹ Close</source>
+        <translation>⏹ Закрыть</translation>
+    </message>
+    <message>
+        <source>Music</source>
+        <translation>Музыка</translation>
+    </message>
+    <message>
+        <source>Speech</source>
+        <translation>Речь</translation>
+    </message>
+    <message>
+        <source>SFX</source>
+        <translation>Эффекты</translation>
+    </message>
+    <message>
+        <source>Master</source>
+        <translation>Мастер</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>Файл</translation>
+    </message>
+    <message>
+        <source>Bus</source>
+        <translation>Шина</translation>
+    </message>
+    <message>
+        <source>Loop</source>
+        <translation>Повтор</translation>
+    </message>
+    <message>
+        <source>Volume, dB</source>
+        <translation>Громкость, дБ</translation>
+    </message>
+    <message>
+        <source>Gain, dB</source>
+        <translation>Усиление, дБ</translation>
+    </message>
+    <message>
+        <source>Fade in, µs</source>
+        <translation>Нарастание, мкс</translation>
+    </message>
+    <message>
+        <source>Fade out, µs</source>
+        <translation>Затухание, мкс</translation>
+    </message>
+    <message>
+        <source>Start, µs</source>
+        <translation>Начало, мкс</translation>
+    </message>
+    <message>
+        <source>End, µs</source>
+        <translation>Конец, мкс</translation>
+    </message>
+    <message>
+        <source>At the end</source>
+        <translation>В конце</translation>
+    </message>
+    <message>
+        <source>Player</source>
+        <translation>Плеер</translation>
+    </message>
+    <message>
+        <source>Playlist</source>
+        <translation>Плейлист</translation>
+    </message>
+    <message>
+        <source>Target</source>
+        <translation>Цель</translation>
+    </message>
+    <message>
+        <source>Duration, µs</source>
+        <translation>Длительность, мкс</translation>
+    </message>
+    <message>
+        <source>Level</source>
+        <translation>Уровень</translation>
+    </message>
+    <message>
+        <source>Mode</source>
+        <translation>Режим</translation>
     </message>
 </context>
 <context>
@@ -604,6 +908,10 @@
     <message>
         <source>Space</source>
         <translation>Пробел</translation>
+    </message>
+    <message>
+        <source>Quiz Timer</source>
+        <translation>Таймер викторины</translation>
     </message>
 </context>
 <context>
@@ -755,6 +1063,50 @@
         <source>Add folder to the library</source>
         <translation>Добавить папку в библиотеку</translation>
     </message>
+    <message>
+        <source>Project</source>
+        <translation>Проект</translation>
+    </message>
+    <message>
+        <source>Add folder to panel</source>
+        <translation>Добавить папку в панель</translation>
+    </message>
+    <message>
+        <source>Import media files into project</source>
+        <translation>Импорт медиафайлов в проект</translation>
+    </message>
+    <message>
+        <source>Import files…</source>
+        <translation>Импортировать файлы…</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Файлы</translation>
+    </message>
+    <message>
+        <source>Add files or folder…</source>
+        <translation>Добавить файлы или папку…</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <source>Search files…</source>
+        <translation>Поиск файлов…</translation>
+    </message>
+    <message>
+        <source>Remove folder from panel (files stay on disk)</source>
+        <translation>Убрать папку из панели (файлы останутся на диске)</translation>
+    </message>
+    <message>
+        <source>Drag and drop files or folders here.
+Files will be saved in the project;
+folders can be browsed as trees.</source>
+        <translation>Перетащите сюда файлы или папки.
+Файлы сохранятся в проекте,
+папки можно просматривать деревом.</translation>
+    </message>
 </context>
 <context>
     <name>Main</name>
@@ -899,6 +1251,26 @@
         <source>New cue list</source>
         <translation>Новый список сигналов</translation>
     </message>
+    <message>
+        <source>Board</source>
+        <translation>Сетка сцен</translation>
+    </message>
+    <message>
+        <source>Graphic Equalizer (10 bands)</source>
+        <translation>Графический эквалайзер (10 полос)</translation>
+    </message>
+    <message>
+        <source>Reset show timer to 00:00:00</source>
+        <translation>Сбросить таймер шоу в 00:00:00</translation>
+    </message>
+    <message>
+        <source>Master</source>
+        <translation>Мастер</translation>
+    </message>
+    <message>
+        <source>MIDI controllers…</source>
+        <translation>MIDI-контроллеры…</translation>
+    </message>
 </context>
 <context>
     <name>MainToolBar</name>
@@ -989,6 +1361,38 @@
         <source>MIXER</source>
         <translation>МИКШЕР</translation>
     </message>
+    <message>
+        <source>Add Mixer Bus</source>
+        <translation>Новая шина микшера</translation>
+    </message>
+    <message>
+        <source>Bus name:</source>
+        <translation>Название шины:</translation>
+    </message>
+    <message>
+        <source>e.g. Ambient, Click, SFX 2</source>
+        <translation>напр. Фон, Клик, Эффекты 2</translation>
+    </message>
+    <message>
+        <source>The new bus is routed to the master. Cues and players pick it by name.</source>
+        <translation>Новая шина идёт в мастер. Сигналы и плееры выбирают её по названию.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Добавить</translation>
+    </message>
+    <message>
+        <source>Open Equalizer</source>
+        <translation>Открыть эквалайзер</translation>
+    </message>
+    <message>
+        <source>Master</source>
+        <translation>Мастер</translation>
+    </message>
 </context>
 <context>
     <name>MixerStrip</name>
@@ -1003,6 +1407,18 @@
     <message>
         <source>Solo</source>
         <translation>Соло</translation>
+    </message>
+    <message>
+        <source>Equalizer</source>
+        <translation>Эквалайзер</translation>
+    </message>
+    <message>
+        <source>Open Equalizer</source>
+        <translation>Открыть эквалайзер</translation>
+    </message>
+    <message>
+        <source>Delete Bus</source>
+        <translation>Удалить шину</translation>
     </message>
 </context>
 <context>
@@ -1076,6 +1492,11 @@
 </context>
 <context>
     <name>PlayerView</name>
+    <message><source>Sort playlist</source><translation>Сортировка</translation></message>
+    <message><source>File name ↑</source><translation>Имя файла ↑</translation></message>
+    <message><source>File name ↓</source><translation>Имя файла ↓</translation></message>
+    <message><source>Track title ↑</source><translation>Название трека ↑</translation></message>
+    <message><source>Track title ↓</source><translation>Название трека ↓</translation></message>
     <message>
         <source>New playlist name:</source>
         <translation>Новое имя плейлиста:</translation>
@@ -1224,6 +1645,46 @@
         <source>Queue is empty. Right-click a track → “Play next”.</source>
         <translation>Очередь пуста. Правый клик по треку → «Играть следующим».</translation>
     </message>
+    <message>
+        <source>Rename Playlist</source>
+        <translation>Переименовать плейлист</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Переименовать</translation>
+    </message>
+    <message>
+        <source>Music</source>
+        <translation>Музыка</translation>
+    </message>
+    <message>
+        <source>Speech</source>
+        <translation>Речь</translation>
+    </message>
+    <message>
+        <source>SFX</source>
+        <translation>Эффекты</translation>
+    </message>
+    <message>
+        <source>Equalizer (10 bands)</source>
+        <translation>Эквалайзер (10 полос)</translation>
+    </message>
+    <message>
+        <source>Playlist %1</source>
+        <translation>Плейлист %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n track(s)</source>
+        <translation>
+            <numerusform>%n трек</numerusform>
+            <numerusform>%n трека</numerusform>
+            <numerusform>%n треков</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>PluginsDialog</name>
@@ -1274,6 +1735,10 @@
     <message>
         <source>Close</source>
         <translation>Закрыть</translation>
+    </message>
+    <message>
+        <source>Security notice (PLG-03): process plugins run with your operating system user rights. Install and enable only plugins from authors you trust.</source>
+        <translation>Безопасность (PLG-03): процессные плагины работают с правами вашего пользователя ОС. Устанавливайте и включайте только плагины от авторов, которым доверяете.</translation>
     </message>
 </context>
 <context>
@@ -1407,6 +1872,10 @@
         <source>No recent projects yet</source>
         <translation>Недавних проектов пока нет</translation>
     </message>
+    <message>
+        <source>Open project (the .orpheus / .sdshow folder)</source>
+        <translation>Открыть проект (папка .orpheus / .sdshow)</translation>
+    </message>
 </context>
 <context>
     <name>ProjectSwitch</name>
@@ -1441,6 +1910,10 @@
     <message>
         <source>Save</source>
         <translation>Сохранить</translation>
+    </message>
+    <message>
+        <source>Open project (the .orpheus / .sdshow folder)</source>
+        <translation>Открыть проект (папка .orpheus / .sdshow)</translation>
     </message>
 </context>
 <context>
@@ -1588,6 +2061,46 @@
     <message>
         <source>Stretch</source>
         <translation>Растянуть</translation>
+    </message>
+    <message>
+        <source>%1 s</source>
+        <translation>%1 с</translation>
+    </message>
+    <message>
+        <source>Add Quiz Timer (30s)</source>
+        <translation>Таймер викторины (30 с)</translation>
+    </message>
+    <message>
+        <source>Add Quiz Timer (60s)</source>
+        <translation>Таймер викторины (60 с)</translation>
+    </message>
+    <message>
+        <source>Clear Layer</source>
+        <translation>Очистить слой</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Сброс</translation>
+    </message>
+    <message>
+        <source>⏱ Timer Extension</source>
+        <translation>⏱ Таймер викторины</translation>
+    </message>
+    <message>
+        <source>Start 30-second countdown on this layer</source>
+        <translation>Запустить отсчёт 30 секунд на этом слое</translation>
+    </message>
+    <message>
+        <source>Start 60-second countdown on this layer</source>
+        <translation>Запустить отсчёт 60 секунд на этом слое</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Очистить</translation>
+    </message>
+    <message>
+        <source>Clear layer content / stop timer</source>
+        <translation>Очистить слой / остановить таймер</translation>
     </message>
 </context>
 <context>
@@ -1776,6 +2289,14 @@
     <message>
         <source>Save</source>
         <translation>Сохранить</translation>
+    </message>
+    <message>
+        <source>Poppler (PDF)</source>
+        <translation>Poppler (PDF)</translation>
+    </message>
+    <message>
+        <source>auto (PATH, /opt/homebrew/bin…)</source>
+        <translation>авто (PATH, /opt/homebrew/bin…)</translation>
     </message>
 </context>
 <context>
@@ -2128,6 +2649,10 @@
     <message>
         <source>Next</source>
         <translation>Далее</translation>
+    </message>
+    <message>
+        <source>A project is a folder (.orpheus) with the show, its media and settings. Try the demo project to see how it works.</source>
+        <translation>Проект — это папка (.orpheus) с шоу, его медиа и настройками. Откройте демо-проект, чтобы посмотреть, как всё устроено.</translation>
     </message>
 </context>
 <context>
@@ -2540,6 +3065,695 @@
     <message>
         <source>SHOW</source>
         <translation>SHOW</translation>
+    </message>
+    <message>
+        <source>Show elapsed timer. Click to reset to 00:00:00.</source>
+        <translation>Время шоу. Нажмите, чтобы сбросить в 00:00:00.</translation>
+    </message>
+</context>
+<context>
+    <name>BoardView</name>
+    <message>
+        <source>Main Board</source>
+        <translation>Основная сетка</translation>
+    </message>
+    <message>
+        <source>Column %1</source>
+        <translation>Сцена %1</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Остановить</translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation>Запустить</translation>
+    </message>
+    <message>
+        <source>Presentation</source>
+        <translation>Презентация</translation>
+    </message>
+    <message>
+        <source>Video / image</source>
+        <translation>Видео / изображение</translation>
+    </message>
+    <message>
+        <source>Audio</source>
+        <translation>Аудио</translation>
+    </message>
+    <message>
+        <source>⏱ Add Quiz Timer (30s)</source>
+        <translation>⏱ Таймер викторины (30 с)</translation>
+    </message>
+    <message>
+        <source>⏱ Add Quiz Timer (60s)</source>
+        <translation>⏱ Таймер викторины (60 с)</translation>
+    </message>
+    <message>
+        <source>Clear cell</source>
+        <translation>Очистить ячейку</translation>
+    </message>
+    <message>
+        <source>Board</source>
+        <translation>Сетка сцен</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n column(s)</source>
+        <translation>
+            <numerusform>%n сцена</numerusform>
+            <numerusform>%n сцены</numerusform>
+            <numerusform>%n сцен</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>+ Add Column</source>
+        <translation>+ Добавить сцену</translation>
+    </message>
+    <message>
+        <source>The board has no columns</source>
+        <translation>В сетке нет сцен</translation>
+    </message>
+    <message>
+        <source>No Board Sequence</source>
+        <translation>Сетка сцен не создана</translation>
+    </message>
+    <message>
+        <source>Create a Board to organise scenes in a 2D column grid (Millumin-style dashboard).</source>
+        <translation>Создайте сетку сцен: столбцы — моменты шоу, строки — слои экранов (как в Millumin).</translation>
+    </message>
+    <message>
+        <source>+ Create Board Sequence</source>
+        <translation>+ Создать сетку сцен</translation>
+    </message>
+    <message>
+        <source>Layers / Moments</source>
+        <translation>Слои / сцены</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>Пропуск</translation>
+    </message>
+    <message>
+        <source>Independent</source>
+        <translation>Независимый</translation>
+    </message>
+    <message>
+        <source>Inherited</source>
+        <translation>Унаследовано</translation>
+    </message>
+    <message>
+        <source>Edit in Inspector</source>
+        <translation>Изменить в инспекторе</translation>
+    </message>
+    <message>
+        <source>Launch column</source>
+        <translation>Запустить сцену</translation>
+    </message>
+    <message>
+        <source>Rename column…</source>
+        <translation>Переименовать сцену…</translation>
+    </message>
+    <message>
+        <source>Delete column…</source>
+        <translation>Удалить сцену…</translation>
+    </message>
+    <message>
+        <source>Rename Column</source>
+        <translation>Переименование сцены</translation>
+    </message>
+    <message>
+        <source>New column name:</source>
+        <translation>Новое имя сцены:</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Переименовать</translation>
+    </message>
+    <message>
+        <source>Delete the column?</source>
+        <translation>Удалить сцену?</translation>
+    </message>
+    <message>
+        <source>“%1” will be deleted together with its cells (%2). Running cues keep playing. This can be undone (⌘/Ctrl+Z).</source>
+        <translation>«%1» будет удалена вместе с ячейками (%2). Запущенные кью продолжат играть. Это можно отменить (⌘/Ctrl+Z).</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Удалить</translation>
+    </message>
+</context>
+<context>
+    <name>EqualizerDialog</name>
+    <message>
+        <source>Graphic Equalizer</source>
+        <translation>Графический эквалайзер</translation>
+    </message>
+    <message>
+        <source>Master</source>
+        <translation>Мастер</translation>
+    </message>
+    <message>
+        <source>Bus:</source>
+        <translation>Шина:</translation>
+    </message>
+    <message>
+        <source>On</source>
+        <translation>Вкл.</translation>
+    </message>
+    <message>
+        <source>Preset:</source>
+        <translation>Пресет:</translation>
+    </message>
+    <message>
+        <source>Preset…</source>
+        <translation>Пресет…</translation>
+    </message>
+    <message>
+        <source>Flat (Reset)</source>
+        <translation>Ровный (сброс)</translation>
+    </message>
+    <message>
+        <source>Bass Boost</source>
+        <translation>Усиление басов</translation>
+    </message>
+    <message>
+        <source>Treble Boost</source>
+        <translation>Усиление верхов</translation>
+    </message>
+    <message>
+        <source>Rock</source>
+        <translation>Рок</translation>
+    </message>
+    <message>
+        <source>Vocal</source>
+        <translation>Вокал</translation>
+    </message>
+    <message>
+        <source>Club</source>
+        <translation>Клуб</translation>
+    </message>
+    <message>
+        <source>Pop</source>
+        <translation>Поп</translation>
+    </message>
+    <message>
+        <source>Acoustic</source>
+        <translation>Акустика</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Сброс</translation>
+    </message>
+    <message>
+        <source>Reset all bands to 0 dB</source>
+        <translation>Сбросить все полосы в 0 дБ</translation>
+    </message>
+</context>
+<context>
+    <name>MidiDialog</name>
+    <message>
+        <source>MIDI controllers</source>
+        <translation>MIDI-контроллеры</translation>
+    </message>
+    <message>
+        <source>GO</source>
+        <translation>GO</translation>
+    </message>
+    <message>
+        <source>Back (standby to previous cue)</source>
+        <translation>Назад (ожидание на предыдущий сигнал)</translation>
+    </message>
+    <message>
+        <source>Standby to next cue</source>
+        <translation>Ожидание на следующий сигнал</translation>
+    </message>
+    <message>
+        <source>Stop all</source>
+        <translation>Остановить всё</translation>
+    </message>
+    <message>
+        <source>Pause all</source>
+        <translation>Пауза всего</translation>
+    </message>
+    <message>
+        <source>Resume all</source>
+        <translation>Продолжить всё</translation>
+    </message>
+    <message>
+        <source>Pause / resume all</source>
+        <translation>Пауза / продолжить всё</translation>
+    </message>
+    <message>
+        <source>Panic</source>
+        <translation>Паника</translation>
+    </message>
+    <message>
+        <source>Next slide</source>
+        <translation>Следующий слайд</translation>
+    </message>
+    <message>
+        <source>Previous slide</source>
+        <translation>Предыдущий слайд</translation>
+    </message>
+    <message>
+        <source>First slide</source>
+        <translation>Первый слайд</translation>
+    </message>
+    <message>
+        <source>Black screen (presentation)</source>
+        <translation>Чёрный экран (презентация)</translation>
+    </message>
+    <message>
+        <source>Fire a cue</source>
+        <translation>Запустить сигнал</translation>
+    </message>
+    <message>
+        <source>Launch Board column</source>
+        <translation>Запустить колонку Board</translation>
+    </message>
+    <message>
+        <source>Player: play</source>
+        <translation>Плеер: воспроизвести</translation>
+    </message>
+    <message>
+        <source>Player: pause</source>
+        <translation>Плеер: пауза</translation>
+    </message>
+    <message>
+        <source>Player: resume</source>
+        <translation>Плеер: продолжить</translation>
+    </message>
+    <message>
+        <source>Player: stop</source>
+        <translation>Плеер: стоп</translation>
+    </message>
+    <message>
+        <source>Player: next track</source>
+        <translation>Плеер: следующий трек</translation>
+    </message>
+    <message>
+        <source>Player: previous track</source>
+        <translation>Плеер: предыдущий трек</translation>
+    </message>
+    <message>
+        <source>Mute bus</source>
+        <translation>Заглушить шину</translation>
+    </message>
+    <message>
+        <source>Screen blackout</source>
+        <translation>Затемнение экрана</translation>
+    </message>
+    <message>
+        <source>Clear layer</source>
+        <translation>Очистить слой</translation>
+    </message>
+    <message>
+        <source>Fader: master volume</source>
+        <translation>Фейдер: громкость мастера</translation>
+    </message>
+    <message>
+        <source>Fader: bus volume</source>
+        <translation>Фейдер: громкость шины</translation>
+    </message>
+    <message>
+        <source>Fader: player volume</source>
+        <translation>Фейдер: громкость плеера</translation>
+    </message>
+    <message>
+        <source>Fader: layer opacity</source>
+        <translation>Фейдер: прозрачность слоя</translation>
+    </message>
+    <message>
+        <source>Everywhere</source>
+        <translation>Везде</translation>
+    </message>
+    <message>
+        <source>Cue list</source>
+        <translation>Список сигналов</translation>
+    </message>
+    <message>
+        <source>Presenter</source>
+        <translation>Презентер</translation>
+    </message>
+    <message>
+        <source>Player</source>
+        <translation>Плеер</translation>
+    </message>
+    <message>
+        <source>Press</source>
+        <translation>Нажатие</translation>
+    </message>
+    <message>
+        <source>Toggle</source>
+        <translation>Переключатель</translation>
+    </message>
+    <message>
+        <source>While held</source>
+        <translation>Пока нажата</translation>
+    </message>
+    <message>
+        <source>Absolute (fader)</source>
+        <translation>Абсолютный (фейдер)</translation>
+    </message>
+    <message>
+        <source>Encoder: 2's complement</source>
+        <translation>Энкодер: доп. код</translation>
+    </message>
+    <message>
+        <source>Encoder: offset 64</source>
+        <translation>Энкодер: смещение 64</translation>
+    </message>
+    <message>
+        <source>Encoder: sign bit</source>
+        <translation>Энкодер: знаковый бит</translation>
+    </message>
+    <message>
+        <source>Note on</source>
+        <translation>Нота вкл.</translation>
+    </message>
+    <message>
+        <source>Note off</source>
+        <translation>Нота выкл.</translation>
+    </message>
+    <message>
+        <source>Program</source>
+        <translation>Программа</translation>
+    </message>
+    <message>
+        <source>Pitch bend</source>
+        <translation>Pitch bend</translation>
+    </message>
+    <message>
+        <source>(learn)</source>
+        <translation>(обучение)</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n mapping(s) added</source>
+        <translation>
+            <numerusform>Добавлено %n назначение</numerusform>
+            <numerusform>Добавлено %n назначения</numerusform>
+            <numerusform>Добавлено %n назначений</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Learned: %1</source>
+        <translation>Назначено: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n mapping(s) imported</source>
+        <translation>
+            <numerusform>Импортировано %n назначение</numerusform>
+            <numerusform>Импортировано %n назначения</numerusform>
+            <numerusform>Импортировано %n назначений</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Saved to %1</source>
+        <translation>Сохранено в %1</translation>
+    </message>
+    <message>
+        <source>Mappings cannot be changed in Show mode — switch to Edit mode.</source>
+        <translation>В режиме шоу назначения менять нельзя — переключитесь в режим редактирования.</translation>
+    </message>
+    <message>
+        <source>Export MIDI mappings</source>
+        <translation>Экспорт MIDI-назначений</translation>
+    </message>
+    <message>
+        <source>Controller profile (*.json)</source>
+        <translation>Профиль контроллера (*.json)</translation>
+    </message>
+    <message>
+        <source>Import MIDI mappings</source>
+        <translation>Импорт MIDI-назначений</translation>
+    </message>
+    <message>
+        <source>Mappings</source>
+        <translation>Назначения</translation>
+    </message>
+    <message>
+        <source>Devices</source>
+        <translation>Устройства</translation>
+    </message>
+    <message>
+        <source>Monitor</source>
+        <translation>Монитор</translation>
+    </message>
+    <message>
+        <source>MIDI off</source>
+        <translation>MIDI выключен</translation>
+    </message>
+    <message numerus="yes">
+        <source>Listening: %n device(s)</source>
+        <translation>
+            <numerusform>Слушаю: %n устройство</numerusform>
+            <numerusform>Слушаю: %n устройства</numerusform>
+            <numerusform>Слушаю: %n устройств</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>MIDI unavailable</source>
+        <translation>MIDI недоступен</translation>
+    </message>
+    <message>
+        <source>+ Button</source>
+        <translation>+ Кнопка</translation>
+    </message>
+    <message>
+        <source>Map a button, pad or key to an action</source>
+        <translation>Назначить кнопку, пэд или клавишу на действие</translation>
+    </message>
+    <message>
+        <source>+ Fader / knob</source>
+        <translation>+ Фейдер / ручка</translation>
+    </message>
+    <message>
+        <source>Map a fader or knob to a volume or opacity</source>
+        <translation>Назначить фейдер или ручку на громкость или прозрачность</translation>
+    </message>
+    <message>
+        <source>Transport buttons</source>
+        <translation>Кнопки транспорта</translation>
+    </message>
+    <message>
+        <source>GO, Stop, Pause, Back, Next/Previous slide — then press Learn on each</source>
+        <translation>GO, Стоп, Пауза, Назад, Следующий/предыдущий слайд — затем нажмите «Обучить» у каждого</translation>
+    </message>
+    <message>
+        <source>8 faders → buses</source>
+        <translation>8 фейдеров → шины</translation>
+    </message>
+    <message>
+        <source>CC 0–7 on channel 1 → the first buses and the master (soft takeover on)</source>
+        <translation>CC 0–7 на канале 1 → первые шины и мастер (мягкий захват включён)</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>Импорт…</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>Экспорт…</translation>
+    </message>
+    <message>
+        <source>Learn from any device</source>
+        <translation>Обучать с любого устройства</translation>
+    </message>
+    <message>
+        <source>Waiting for the control to reach the current value (soft takeover)</source>
+        <translation>Ждём, пока регулятор дойдёт до текущего значения (мягкий захват)</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Название</translation>
+    </message>
+    <message>
+        <source>Move a fader or press a button…</source>
+        <translation>Подвигайте фейдер или нажмите кнопку…</translation>
+    </message>
+    <message>
+        <source>Not assigned — press Learn</source>
+        <translation>Не назначено — нажмите «Обучить»</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Learn</source>
+        <translation>Обучить</translation>
+    </message>
+    <message>
+        <source>Assign the next MIDI control you touch</source>
+        <translation>Назначить следующий MIDI-регулятор, которого вы коснётесь</translation>
+    </message>
+    <message>
+        <source>Test</source>
+        <translation>Проверить</translation>
+    </message>
+    <message>
+        <source>Run the action once</source>
+        <translation>Выполнить действие один раз</translation>
+    </message>
+    <message>
+        <source>Delete mapping</source>
+        <translation>Удалить назначение</translation>
+    </message>
+    <message>
+        <source>Column</source>
+        <translation>Колонка</translation>
+    </message>
+    <message>
+        <source>Current board</source>
+        <translation>Текущий Board</translation>
+    </message>
+    <message>
+        <source>Range</source>
+        <translation>Диапазон</translation>
+    </message>
+    <message>
+        <source>Invert</source>
+        <translation>Инвертировать</translation>
+    </message>
+    <message>
+        <source>Soft takeover</source>
+        <translation>Мягкий захват</translation>
+    </message>
+    <message>
+        <source>No MIDI mappings yet. Add a button or a fader, or start from a quick setup above — then press Learn and touch the control.</source>
+        <translation>MIDI-назначений пока нет. Добавьте кнопку или фейдер либо начните с быстрой настройки выше — затем нажмите «Обучить» и коснитесь регулятора.</translation>
+    </message>
+    <message>
+        <source>Listen to MIDI controllers</source>
+        <translation>Принимать MIDI-контроллеры</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <source>Inputs</source>
+        <translation>Входы</translation>
+    </message>
+    <message>
+        <source>Use all</source>
+        <translation>Все</translation>
+    </message>
+    <message>
+        <source>connected</source>
+        <translation>подключено</translation>
+    </message>
+    <message>
+        <source>not connected</source>
+        <translation>не подключено</translation>
+    </message>
+    <message>
+        <source>ignored</source>
+        <translation>игнорируется</translation>
+    </message>
+    <message>
+        <source>No MIDI inputs found. Plug in a controller or connect a Bluetooth / network device.</source>
+        <translation>MIDI-входы не найдены. Подключите контроллер или Bluetooth / сетевое устройство.</translation>
+    </message>
+    <message>
+        <source>Filter and feedback</source>
+        <translation>Фильтр и обратная связь</translation>
+    </message>
+    <message>
+        <source>Channels</source>
+        <translation>Каналы</translation>
+    </message>
+    <message>
+        <source>all (or e.g. 1, 10)</source>
+        <translation>все (или, например, 1, 10)</translation>
+    </message>
+    <message>
+        <source>Feedback output</source>
+        <translation>Выход обратной связи</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Выкл.</translation>
+    </message>
+    <message>
+        <source>Feedback sends the current value of fader mappings back to the controller (motorised faders, LED rings) when it changes elsewhere.</source>
+        <translation>Обратная связь отправляет текущее значение фейдерных назначений обратно в контроллер (моторизованные фейдеры, LED-кольца), когда оно меняется из другого места.</translation>
+    </message>
+    <message>
+        <source>Wireless</source>
+        <translation>Беспроводные</translation>
+    </message>
+    <message>
+        <source>Bluetooth / Network MIDI…</source>
+        <translation>Bluetooth / сетевой MIDI…</translation>
+    </message>
+    <message>
+        <source>Windows: pair the Bluetooth MIDI device in Settings → Bluetooth &amp; devices; for network MIDI install rtpMIDI and connect a session. The device then appears in Inputs above.</source>
+        <translation>Windows: подключите Bluetooth MIDI-устройство в «Параметры → Bluetooth и устройства»; для сетевого MIDI установите rtpMIDI и подключите сессию. После этого устройство появится во «Входах» выше.</translation>
+    </message>
+    <message>
+        <source>Linux: pair the Bluetooth MIDI device with bluetoothctl (BlueZ with MIDI support); network MIDI needs an RTP-MIDI daemon (e.g. rtpmidid). The device then appears in Inputs above.</source>
+        <translation>Linux: подключите Bluetooth MIDI-устройство через bluetoothctl (BlueZ с поддержкой MIDI); для сетевого MIDI нужен демон RTP-MIDI (например, rtpmidid). После этого устройство появится во «Входах» выше.</translation>
+    </message>
+    <message>
+        <source>macOS: in Audio MIDI Setup choose Window → Show MIDI Studio. Bluetooth: click the Bluetooth icon (Configure Bluetooth), then Connect next to your device. Network: Window → Show MIDI Network Setup, create a session and connect. The device then appears in Inputs above within a second.</source>
+        <translation>macOS: в «Настройке Audio-MIDI» выберите «Окно → Показать MIDI-студию». Bluetooth: нажмите значок Bluetooth («Настроить Bluetooth»), затем «Подключить» рядом с устройством. Сеть: «Окно → Показать настройку MIDI-сети», создайте сессию и подключитесь. Через секунду устройство появится во «Входах» выше.</translation>
+    </message>
+    <message>
+        <source>Outputs</source>
+        <translation>Выходы</translation>
+    </message>
+    <message>
+        <source>No MIDI outputs</source>
+        <translation>Нет MIDI-выходов</translation>
+    </message>
+    <message>
+        <source>Last %1 messages · received %2 · errors %3</source>
+        <translation>Последние %1 сообщений · принято %2 · ошибок %3</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Пауза</translation>
+    </message>
+    <message>
+        <source>Device</source>
+        <translation>Устройство</translation>
+    </message>
+    <message>
+        <source>Ch</source>
+        <translation>Кан.</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Тип</translation>
+    </message>
+    <message>
+        <source>No.</source>
+        <translation>№</translation>
+    </message>
+    <message>
+        <source>Value</source>
+        <translation>Значение</translation>
+    </message>
+    <message>
+        <source>Mapping</source>
+        <translation>Назначение</translation>
+    </message>
+    <message>
+        <source>Touch a control on your MIDI device…</source>
+        <translation>Коснитесь регулятора на MIDI-устройстве…</translation>
+    </message>
+    <message>
+        <source>MIDI input is off or unavailable (see Devices).</source>
+        <translation>MIDI-вход выключен или недоступен (см. «Устройства»).</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрыть</translation>
     </message>
 </context>
 </TS>

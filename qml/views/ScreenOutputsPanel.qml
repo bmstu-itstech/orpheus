@@ -43,8 +43,9 @@ ColumnLayout {
     SectionHeader {
         title: qsTr("Outputs")
         Layout.fillWidth: true
-        Btn { text: qsTr("Display output"); icon: "+"; fontSize: Theme.f.sm; height: 26; onClicked: op.edit("output.add", {}) }
-        Btn { text: qsTr("Show monitor numbers"); icon: "⧉"; fontSize: Theme.f.sm; height: 26; onClicked: op.identifyRequested() }
+        // Narrow column: icon-only buttons (tooltips keep the meaning).
+        Btn { text: op.width < 560 ? "" : qsTr("Display output"); tip: qsTr("Display output"); icon: "+"; fontSize: Theme.f.sm; height: 26; onClicked: op.edit("output.add", {}) }
+        Btn { text: op.width < 560 ? "" : qsTr("Show monitor numbers"); tip: qsTr("Show monitor numbers"); icon: "⧉"; fontSize: Theme.f.sm; height: 26; onClicked: op.identifyRequested() }
     }
     ListView {
         id: list

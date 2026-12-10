@@ -9,7 +9,7 @@ C.ComboBox {
     signal picked(string value)
     textRole: "text"
     valueRole: "value"
-    focusPolicy: Qt.NoFocus
+    focusPolicy: Qt.TabFocus
     implicitHeight: Theme.s.control
     font.pixelSize: Theme.f.md
     currentIndex: {

@@ -889,6 +889,15 @@ pub enum ControlSource {
     Http {
         path: String,
     },
+    /// Not assigned yet (templates: "learn" fills it). Never matches any input.
+    #[serde(rename = "none")]
+    Unassigned,
+}
+
+impl ControlSource {
+    pub fn is_unassigned(&self) -> bool {
+        matches!(self, Self::Unassigned)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -898,6 +907,87 @@ pub enum MidiMessageKind {
     NoteOff,
     ControlChange,
     ProgramChange,
+    /// 14-bit pitch bend (motorised faders); value 0…16383. Matched by channel only.
+    PitchBend,
+}
+
+/// How a trigger mapping reacts to its input (CTL-42). Ignored for value mappings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TriggerMode {
+    /// Fire the command on press (Note On, CC rising through 64, Program Change).
+    #[default]
+    Press,
+    /// On/off commands (mute, blackout, pause…): each press flips the state.
+    Toggle,
+    /// On/off commands: on while held, off on release (Note Off / CC below 64).
+    Momentary,
+}
+
+impl TriggerMode {
+    fn is_press(&self) -> bool {
+        *self == Self::Press
+    }
+}
+
+/// How an incoming CC / pitch-bend value is read (CTL-43).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ValueEncoding {
+    /// 0…127 (CC, velocity) or 0…16383 (pitch bend).
+    #[default]
+    Absolute,
+    /// Endless encoder, two's complement: 1…63 = +n, 65…127 = −(128 − n).
+    RelativeTwos,
+    /// Endless encoder, binary offset: 64 = no change, 65 = +1, 63 = −1.
+    RelativeOffset,
+    /// Endless encoder, sign bit: 1…63 = +n, 65…127 = −(n − 64).
+    RelativeSign,
+}
+
+impl ValueEncoding {
+    fn is_absolute(&self) -> bool {
+        *self == Self::Absolute
+    }
+}
+
+fn one_f32() -> f32 {
+    1.0
+}
+fn is_one_f32(v: &f32) -> bool {
+    *v == 1.0
+}
+
+/// Continuous ("fader") mapping (CTL-43): the input value drives the value of the mapping's
+/// command (`bus.gain` → volume along the mixer fader law, `layer.opacity` → opacity).
+/// `min` / `max` are positions of the target's travel, `0.0…1.0` (fader position for
+/// volume — the same travel as the on-screen mixer fader; opacity for layers).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ValueParams {
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub min: f32,
+    #[serde(default = "one_f32", skip_serializing_if = "is_one_f32")]
+    pub max: f32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub invert: bool,
+    /// Soft takeover: ignore the control until it reaches the current value of the target
+    /// (no jumps when the target was changed elsewhere).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pickup: bool,
+    #[serde(default, skip_serializing_if = "ValueEncoding::is_absolute")]
+    pub encoding: ValueEncoding,
+}
+
+impl Default for ValueParams {
+    fn default() -> Self {
+        Self {
+            min: 0.0,
+            max: 1.0,
+            invert: false,
+            pickup: false,
+            encoding: ValueEncoding::Absolute,
+        }
+    }
 }
 
 /// CTL-40 contexts.
@@ -917,9 +1007,40 @@ pub struct Mapping {
     pub source: ControlSource,
     #[serde(default)]
     pub context: MappingContext,
+    /// What to run. For value mappings this is the *target* (its value field is replaced by
+    /// the control's value).
     pub command: Box<CommandPayload>,
+    /// User label (optional).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "TriggerMode::is_press")]
+    pub mode: TriggerMode,
+    /// `Some` = continuous (fader / knob) mapping (CTL-43).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<ValueParams>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+impl Mapping {
+    /// A trigger mapping (press, no label).
+    pub fn new(
+        id: MappingId,
+        source: ControlSource,
+        context: MappingContext,
+        command: CommandPayload,
+    ) -> Self {
+        Self {
+            id,
+            source,
+            context,
+            command: Box::new(command),
+            name: String::new(),
+            mode: TriggerMode::Press,
+            value: None,
+            extra: Extra::new(),
+        }
+    }
 }
 
 /// Slug used for OSC/HTTP addressing: lowercase latin letters, digits and dashes.
@@ -954,6 +1075,67 @@ mod tests {
         b.layers.remove(0); // C A
         assert_eq!(a.layer_moves(&b), vec![Some(1), None, Some(0)]);
         assert_eq!(a.layer_moves(&a), vec![Some(0), Some(1), Some(2)]);
+    }
+
+    #[test]
+    fn ctl_43_old_mappings_load_and_new_fields_roundtrip() {
+        // A mappings.json written before value mappings existed.
+        let old = r#"{"mappings":[{"id":"m1","source":{"kind":"midi","type":"note_on","channel":1,"note":60},"command":{"kind":"transport.go"}}]}"#;
+        let m: Mappings = serde_json::from_str(old).unwrap();
+        let m1 = &m.mappings[0];
+        assert_eq!(m1.mode, TriggerMode::Press);
+        assert_eq!(m1.value, None);
+        assert!(m1.name.is_empty());
+        // The new defaults are not written back.
+        let back = serde_json::to_value(&m).unwrap();
+        for k in ["name", "mode", "value"] {
+            assert!(back["mappings"][0].get(k).is_none(), "{k}");
+        }
+
+        let mut v = Mapping::new(
+            MappingId::from_raw("f1"),
+            ControlSource::Midi {
+                msg: MidiMessageKind::PitchBend,
+                channel: Some(1),
+                note: None,
+                controller: None,
+                program: None,
+                device: None,
+            },
+            MappingContext::Global,
+            CommandPayload::BusGain {
+                target: "music".into(),
+                db: 0.0,
+                ramp_us: None,
+            },
+        );
+        v.name = "Fader 1".into();
+        v.value = Some(ValueParams {
+            min: 0.1,
+            invert: true,
+            pickup: true,
+            encoding: ValueEncoding::RelativeTwos,
+            ..ValueParams::default()
+        });
+        let j = serde_json::to_value(&v).unwrap();
+        assert_eq!(j["source"]["type"], "pitch_bend");
+        assert_eq!(j["value"]["encoding"], "relative_twos");
+        assert!(j["value"].get("max").is_none(), "default max not written");
+        let back: Mapping = serde_json::from_value(j).unwrap();
+        assert_eq!(back, v);
+        assert_eq!(back.value.unwrap().max, 1.0);
+
+        let mut t = Mapping::new(
+            MappingId::from_raw("t"),
+            ControlSource::Unassigned,
+            MappingContext::CueList,
+            CommandPayload::Go,
+        );
+        t.mode = TriggerMode::Toggle;
+        let j = serde_json::to_value(&t).unwrap();
+        assert_eq!(j["source"]["kind"], "none");
+        assert_eq!(j["mode"], "toggle");
+        assert_eq!(serde_json::from_value::<Mapping>(j).unwrap(), t);
     }
 
     #[test]

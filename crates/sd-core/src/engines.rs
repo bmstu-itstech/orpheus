@@ -365,6 +365,11 @@ pub trait DocumentEngine: Send {
     ) -> Result<Option<DocInfo>, EngineError>;
     fn close(&mut self, asset: &AssetId);
     fn info(&self, asset: &AssetId) -> Option<DocInfo>;
+    /// Prepared audience movie for an embedded-media slide; previews remain still.
+    /// The flag means repeat (GIF-only slide).
+    fn page_movie(&self, _asset: &AssetId, _page: u32) -> Option<(PathBuf, bool)> {
+        None
+    }
     /// Render (or fetch from cache) a page fitted inside `max_w × max_h` pixels.
     fn render_page(
         &mut self,

@@ -52,7 +52,7 @@ pub struct Environment {
     pub converted_pptx: Vec<sd_model::ids::AssetId>,
     /// (plugin id, loaded & compatible, reason)
     pub plugins: Vec<(String, bool, String)>,
-    pub known_cue_kind: Option<fn(&str) -> bool>,
+    pub known_cue_kinds: Vec<String>,
 }
 
 fn item(
@@ -131,14 +131,15 @@ pub fn run(doc: &Document, resolver: &dyn MediaResolver, env: &Environment) -> V
         kinds::GROUP,
         kinds::WAIT,
         kinds::MEMO,
+        kinds::BOARD_COLUMN,
+        kinds::TIMELINE,
+        kinds::QUIZ_TIMER,
     ];
     let unknown: Vec<String> = doc
         .sequences
         .iter()
         .flat_map(|s| s.all_cues())
-        .filter(|c| {
-            !builtin.contains(&c.kind.as_str()) && !env.known_cue_kind.is_some_and(|f| f(&c.kind))
-        })
+        .filter(|c| !builtin.contains(&c.kind.as_str()) && !env.known_cue_kinds.contains(&c.kind))
         .map(|c| format!("{} «{}» ({})", c.number, c.name, c.kind))
         .collect();
     if !unknown.is_empty() {

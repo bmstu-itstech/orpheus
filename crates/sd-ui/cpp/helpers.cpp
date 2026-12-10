@@ -3,6 +3,7 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QLocale>
 #include <QtCore/QTranslator>
+#include <QtCore/QSettings>
 
 bool orpheus_install_translation(rust::Slice<const uint8_t> data)
 {
@@ -27,6 +28,11 @@ bool orpheus_install_translation(rust::Slice<const uint8_t> data)
 
 void orpheus_prepare_application()
 {
+    const auto portable = qEnvironmentVariable("ORPHEUS_PORTABLE_ROOT");
+    if (!portable.isEmpty()) {
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, portable + "/config");
+    }
     QCoreApplication::setOrganizationName(QStringLiteral("Orpheus"));
     QCoreApplication::setApplicationName(QStringLiteral("Orpheus"));
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");

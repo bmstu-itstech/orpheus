@@ -6,6 +6,8 @@ pub mod backend;
 #[allow(unsafe_code)]
 pub mod fsbrowse;
 #[allow(unsafe_code)]
+pub mod midi;
+#[allow(unsafe_code)]
 pub mod native;
 #[allow(unsafe_code)]
 pub mod screen_transform;

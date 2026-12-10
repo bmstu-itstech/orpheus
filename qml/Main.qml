@@ -111,7 +111,7 @@ C.ApplicationWindow {
     // ── keyboard (UI-10): everything unhandled by controls goes to Rust (keys.rs) ──
     function handleKey(e) {
         if (e.isAutoRepeat && (e.key === Qt.Key_Space || e.key === Qt.Key_Escape)) { e.accepted = true; return }
-        const area = win.showMode ? "show" : (win.centerTab === 1 ? "player" : "main")
+        const area = win.showMode ? "show" : (win.centerTab === 2 ? "player" : "main")
         const r = Backend.keyPressed(e.key, e.modifiers, area)
         if (r === "") return
         e.accepted = true
@@ -169,6 +169,7 @@ C.ApplicationWindow {
                 st: win.st
                 clock: win.clock
                 elapsed: win.elapsed
+                onModePicked: (mode) => win.runCommand("runmode:" + mode)
             }
             // Resizable areas: drag the thin borders; sizes persist per machine (QtCore Settings,
             // not in screenshot mode). Outer split = work area above | mixer below.
@@ -217,9 +218,10 @@ C.ApplicationWindow {
                         StackLayout {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
+                            clip: true   // a wide view never draws under the inspector
                             currentIndex: win.centerTab
                             CueListView { ghost: ghost; editable: win.editable; selectedId: win.st.selectedId || "" }
-                            BoardView { ghost: ghost; editable: win.editable }
+                            BoardView { ghost: ghost; editable: win.editable; onEditRequested: { win.inspectorVisible = true; rightTabs.current = 0 } }
                             PlayerView { st: win.st; ghost: ghost; editable: win.editable }
                             ScreensView { st: win.st; ghost: ghost; onIdentifyRequested: win.identifyMonitors() }
                             TimelineView { id: timelineView; ghost: ghost; editable: win.editable }
@@ -240,6 +242,7 @@ C.ApplicationWindow {
                                 color: Theme.c.panel
                                 TabStrip {
                                     id: rightTabs
+                                    onPicked: (i) => current = i
                                     anchors.left: parent.left
                                     anchors.leftMargin: Theme.sp.sm
                                     anchors.bottom: parent.bottom
@@ -289,11 +292,22 @@ C.ApplicationWindow {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: menuBar.bottom
-            anchors.bottom: parent.bottom
+            anchors.bottom: showStatus.top
             visible: win.showMode
             st: win.st
             clock: win.clock
             elapsed: win.elapsed
+            onAlertsRequested: notifications.open()
+        }
+        StatusBar {
+            id: showStatus
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: implicitHeight
+            visible: win.showMode
+            st: win.st
+            audioWarning: win.audioWarning
             onAlertsRequested: notifications.open()
         }
 
@@ -307,13 +321,19 @@ C.ApplicationWindow {
         }
     }
 
-    PreshowDialog { id: preshow }
+    PreshowDialog { id: preshow; onAutoApproved: win.send({ kind: "show.mode", mode: "auto" }) }
     PluginsDialog { id: plugins }
     SettingsDialog { id: settings }
     ShortcutsDialog { id: shortcuts }
     AboutDialog { id: about }
     RecoveryDialog { id: recovery }
     EqualizerDialog { id: eqDialog }
+    MidiDialog { id: midiDialog }
+    // MIDI mappings bound to a context (cue list / player / presenter) follow the panel in use.
+    readonly property string midiContext: presenterWin.active ? "presenter"
+                                         : (win.showMode || win.centerTab === 0) ? "cue_list"
+                                         : win.centerTab === 2 ? "player" : "global"
+    onMidiContextChanged: MidiControl.setContext(win.midiContext)
     NotificationCenter { id: notifications }
     ProjectSwitch { id: projectSwitch; dirty: !!win.st.dirty }
     CommandPalette {
@@ -345,6 +365,7 @@ C.ApplicationWindow {
             { id: "demo", title: qsTr("Open demo project") },
             { id: "preshow", title: qsTr("Pre-show check…") },
             { id: "equalizer", title: qsTr("Graphic Equalizer (10 bands)") },
+            { id: "midi", title: qsTr("MIDI controllers…") },
             { id: "show.timer.reset", title: qsTr("Reset show timer to 00:00:00") },
             { id: "presenter", title: qsTr("Presenter View window") },
             { id: "monitors", title: qsTr("Show monitor numbers") },
@@ -371,11 +392,12 @@ C.ApplicationWindow {
         if (win.showMode && (editOnly.indexOf(id) >= 0 || id.indexOf("recent:") === 0
                              || id.indexOf("cue.add:") === 0 || id.indexOf("tab:") === 0)) return
         if (id.indexOf("recent:") === 0) return projectSwitch.openRecent(id.substring(7))
-        if (id.indexOf("cue.add:") === 0) { const k = id.substring(8); Backend.addCue(k, Labels.kind(k), ""); return }
+        if (id.indexOf("cue.add:") === 0) { const k = id.substring(8); Backend.addCue(k, k === "document" ? "" : Labels.kind(k), ""); return }
         // Cue lists: new (Edit mode) / switch (allowed in Show mode, runtime `transport.list`)
         if (id === "cuelist.new") { win.centerTab = 0; Backend.cueListEdit("new", JSON.stringify({ name: qsTr("Cue List", "new list name") })); return }
         if (id.indexOf("cuelist:") === 0) { win.send({ kind: "transport.list", sequence: id.substring(8) }); Backend.setView("selectedCue", ""); return }
         if (id.indexOf("tab:") === 0) { win.centerTab = Number(id.substring(4)); return }
+        if (id === "runmode:auto") { preshow.checkAuto(); return }
         if (id.indexOf("runmode:") === 0) { win.send({ kind: "show.mode", mode: id.substring(8) }); return }
         if (id.indexOf("lang:") === 0) { Backend.setUiLanguage(id.substring(5), true); return }
         switch (id) {
@@ -392,6 +414,7 @@ C.ApplicationWindow {
         case "demo": projectSwitch.openDemo(); break
         case "preshow": preshow.open(); break
         case "equalizer": win.openEqualizer("Master", qsTr("Master")); break
+        case "midi": midiDialog.open(); break
         case "show.timer.reset": win.resetShowTimer(); break
         case "presenter": presenterWin.visible = true; break
         case "monitors": win.identifyMonitors(); break
@@ -472,6 +495,7 @@ C.ApplicationWindow {
         }
     }
     Component.onCompleted: {
+        MidiControl.setContext(win.midiContext)
         win.restoreLayout()
         Backend.request("warnings", "")
         if (Backend.option("screenshot") === "") Backend.request("recovery", "")
@@ -509,23 +533,38 @@ C.ApplicationWindow {
                 Backend.log("presenter-doc: started " + (docCue ? docCue.id : "no document cue"))
                 presenterWin.visible = true
             }
-            if (view === "player") win.centerTab = 1
-            if (view === "timeline") win.centerTab = 3
-            if (view === "timelineperf") { win.centerTab = 3; timelineView.runPerf() }
-            if (view === "screens-media") win.centerTab = 2
+            if (view === "board" || view.indexOf("board-") === 0) win.centerTab = 1
+            if (view === "player" || view.indexOf("player-") === 0) win.centerTab = 2
+            if (view === "timeline") win.centerTab = 4
+            if (view === "timelineperf") { win.centerTab = 4; timelineView.runPerf() }
+            if (view === "screens-media" || view === "layers-drop") win.centerTab = 3
             if (view === "screens") {
-                win.centerTab = 2
+                win.centerTab = 3
                 if (win.st.screenId) win.send({ kind: "screen.test_pattern", target: win.st.screenId, on: true })
             }
             if (view === "inspector" || view === "drop") {
                 const rows = JSON.parse(Backend.rowsOf("cues"))
                 if (rows.length > 2) Backend.setView("selectedCue", rows[2].id)
             }
+            // "inspector:<kind>" selects the first cue of that kind (quiz.timer, document, audio…)
+            if (view.indexOf("inspector:") === 0 || view.indexOf("inspector-end:") === 0) {
+                const k = view.substring(view.indexOf(":") + 1)
+                const c = JSON.parse(Backend.rowsOf("cues")).find(r => r.kind === k)
+                if (c) Backend.setView("selectedCue", c.id)
+                else Backend.log("inspector: no cue of kind " + k)
+            }
+            if (view === "eq") win.openEqualizer("Master", qsTr("Master"))
+            if (view === "settings") settings.open()
+            if (view === "shortcuts") shortcuts.open()
+            if (view === "plugins") plugins.open()
             if (view === "alerts") notifications.open()
-            if (view === "perf") { win.centerTab = 2; win.send({ kind: "transport.go" }) }
+            if (view === "perf") { win.centerTab = 3; win.send({ kind: "transport.go" }) }
             if (view === "preshow") preshow.open()
             if (view === "palette") palette.open()
             if (view === "about") about.open()
+            if (view === "midi") midiDialog.open()
+            if (view === "midi-devices") { midiDialog.tab = 1; midiDialog.open() }
+            if (view === "midi-monitor") { midiDialog.tab = 2; midiDialog.open() }
             // "menu" opens File; "menu:N" opens the N-th menu (0 File … 5 Help); "overflow"
             // opens the toolbar's » menu (narrow windows)
             if (view === "menu") menuBar.openMenu(0)

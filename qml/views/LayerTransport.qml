@@ -56,7 +56,7 @@ Rectangle {
                 dim: !lt.hasMedia
                 font.pixelSize: Theme.f.sm
             }
-            Label { text: qsTr("Transition"); dim: true; font.pixelSize: Theme.f.sm }
+            Label { visible: lt.width >= 560; text: qsTr("Transition"); dim: true; font.pixelSize: Theme.f.sm }
             Segmented {
                 segHeight: 22
                 value: String(lt.fadeUs)
@@ -105,7 +105,7 @@ Rectangle {
                 onToggled: (v) => lt.command("layer.loop", { on: v })
             }
             Btn {
-                text: qsTr("Create cue")
+                text: lt.width < 560 ? "" : qsTr("Create cue")   // narrow: icon + tooltip
                 icon: "+"
                 fontSize: Theme.f.sm
                 tip: qsTr("Add a media cue to the Cue List that plays this on this layer")

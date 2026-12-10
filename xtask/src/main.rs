@@ -44,6 +44,7 @@ COMMANDS:
     install [--user] [--no-deploy] Package, then install: macOS → /Applications (--user:
                                    ~/Applications), Linux → ~/.local (app menu entry),
                                    Windows → per-user installer
+    portable-stage DIR             Deploy the release GUI with Qt into a new staging folder
     icons                          Regenerate PNG sizes, orpheus.ico, orpheus.icns from
                                    assets/icons/orpheus-1024.png
     help                           Show this message
@@ -69,6 +70,7 @@ fn dispatch(args: &[String]) -> Result<()> {
         }
         "gen-schemas" => tasks::gen_schemas(rest),
         "package" => tasks::package_dist(rest),
+        "portable-stage" => tasks::portable_stage(rest),
         "install" => tasks::install(rest),
         "icons" => icons::regenerate(rest),
         "help" | "-h" | "--help" => {

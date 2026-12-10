@@ -1,27 +1,26 @@
-//! Pure MIDI parsing, filtering, routing and output encoding (CTL-20/21).
-
-use std::collections::HashMap;
+//! Pure MIDI parsing, filtering and output encoding (CTL-20/21). Routing is in
+//! [`super::route`].
 
 use serde::{Deserialize, Serialize};
 
-use sd_model::CommandPayload;
-use sd_model::entities::{ControlSource, MappingContext, MidiMessageKind};
-
-use crate::mapping::MappingResolver;
+use sd_model::entities::{ControlSource, MidiMessageKind};
 
 /// A channel voice message we care about. `channel` is 1-based (1..=16) like in mappings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MidiEvent {
     pub kind: MidiMessageKind,
     pub channel: u8,
-    /// Note / controller / program number.
+    /// Note / controller / program number (0 for pitch bend).
     pub number: u8,
-    /// Velocity / CC value (0 for program change).
-    pub value: u8,
+    /// Velocity / CC value 0…127 (0 for program change); pitch bend 0…16383 (8192 = centre).
+    pub value: u16,
 }
 
+/// Largest value of a pitch-bend message.
+pub const PITCH_BEND_MAX: u16 = 16383;
+
 /// Parses one complete MIDI message (as delivered by midir). Note On with velocity 0 is
-/// reported as Note Off. Everything else (SysEx, clock, aftertouch, pitch bend…) → `None`.
+/// reported as Note Off. Everything else (SysEx, clock, aftertouch…) → `None`.
 pub fn parse(bytes: &[u8]) -> Option<MidiEvent> {
     let status = *bytes.first()?;
     if !(0x80..0xF0).contains(&status) {
@@ -31,17 +30,23 @@ pub fn parse(bytes: &[u8]) -> Option<MidiEvent> {
     let d1 = bytes.get(1).copied().filter(|b| *b < 0x80);
     let d2 = bytes.get(2).copied().filter(|b| *b < 0x80);
     let (kind, number, value) = match status & 0xF0 {
-        0x80 => (MidiMessageKind::NoteOff, d1?, d2?),
+        0x80 => (MidiMessageKind::NoteOff, d1?, u16::from(d2?)),
         0x90 => {
             let (n, v) = (d1?, d2?);
             if v == 0 {
                 (MidiMessageKind::NoteOff, n, 0)
             } else {
-                (MidiMessageKind::NoteOn, n, v)
+                (MidiMessageKind::NoteOn, n, u16::from(v))
             }
         }
-        0xB0 => (MidiMessageKind::ControlChange, d1?, d2?),
+        0xB0 => (MidiMessageKind::ControlChange, d1?, u16::from(d2?)),
         0xC0 => (MidiMessageKind::ProgramChange, d1?, 0),
+        // LSB first, then MSB (14 bits).
+        0xE0 => (
+            MidiMessageKind::PitchBend,
+            0,
+            u16::from(d1?) | (u16::from(d2?) << 7),
+        ),
         _ => return None,
     };
     Some(MidiEvent {
@@ -60,6 +65,7 @@ impl MidiEvent {
             MidiMessageKind::NoteOn | MidiMessageKind::NoteOff => (n, None, None),
             MidiMessageKind::ControlChange => (None, n, None),
             MidiMessageKind::ProgramChange => (None, None, n),
+            MidiMessageKind::PitchBend => (None, None, None),
         };
         ControlSource::Midi {
             msg: self.kind,
@@ -69,6 +75,16 @@ impl MidiEvent {
             program,
             device: device.map(str::to_owned),
         }
+    }
+
+    /// Value scaled to `0.0…1.0` (7-bit or 14-bit).
+    pub fn unit_value(&self) -> f64 {
+        let max = if self.kind == MidiMessageKind::PitchBend {
+            f64::from(PITCH_BEND_MAX)
+        } else {
+            127.0
+        };
+        (f64::from(self.value) / max).clamp(0.0, 1.0)
     }
 }
 
@@ -96,57 +112,6 @@ impl MidiFilter {
     }
 }
 
-/// CC value from which a controller counts as "pressed".
-pub const CC_ON_THRESHOLD: u8 = 64;
-
-/// What to do with an incoming event.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Route {
-    Command(Box<CommandPayload>),
-    /// No mapping, or not a trigger edge.
-    Ignore,
-}
-
-/// Stateful but pure router: CC mappings fire on the rising edge through
-/// [`CC_ON_THRESHOLD`] (so a fader sweeping up fires once, a button fires on press only);
-/// Note On / Note Off / Program Change mappings fire on every message.
-#[derive(Debug, Default)]
-pub struct MidiRouter {
-    cc_on: HashMap<(String, u8, u8), bool>,
-}
-
-impl MidiRouter {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn route(
-        &mut self,
-        ev: &MidiEvent,
-        device: &str,
-        resolver: &MappingResolver,
-        ctx: MappingContext,
-    ) -> Route {
-        if ev.kind == MidiMessageKind::ControlChange {
-            let on = ev.value >= CC_ON_THRESHOLD;
-            if self.cc_on.len() > 4096 {
-                self.cc_on.clear();
-            }
-            let was = self
-                .cc_on
-                .insert((device.to_owned(), ev.channel, ev.number), on)
-                .unwrap_or(false);
-            if !on || was {
-                return Route::Ignore;
-            }
-        }
-        match resolver.resolve(&ev.to_source(Some(device)), ctx) {
-            Some(c) => Route::Command(Box::new(c.clone())),
-            None => Route::Ignore,
-        }
-    }
-}
-
 /// Outgoing message for `control` cues (CTL-21). Channels are 1-based.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -170,6 +135,11 @@ pub enum MidiOut {
     ProgramChange {
         channel: u8,
         program: u8,
+    },
+    /// 14-bit value 0…16383 (motorised fader feedback).
+    PitchBend {
+        channel: u8,
+        value: u16,
     },
 }
 
@@ -200,6 +170,16 @@ impl MidiOut {
                 value,
             } => (0xB0, channel, vec![controller, value]),
             MidiOut::ProgramChange { channel, program } => (0xC0, channel, vec![program]),
+            MidiOut::PitchBend { channel, value } => {
+                if value > PITCH_BEND_MAX {
+                    return Err(MidiOutError::Data(u8::MAX));
+                }
+                (
+                    0xE0,
+                    channel,
+                    vec![(value & 0x7F) as u8, ((value >> 7) & 0x7F) as u8],
+                )
+            }
         };
         if !(1..=16).contains(&ch) {
             return Err(MidiOutError::Channel(ch));
@@ -217,9 +197,6 @@ impl MidiOut {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mapping::midi_source;
-    use sd_model::entities::Mapping;
-    use sd_model::ids::MappingId;
 
     #[test]
     fn ctl_20_parse_voice_messages() {
@@ -237,6 +214,23 @@ mod tests {
         assert_eq!(parse(&[0x81, 61, 64]), ev(NoteOff, 2, 61, 64));
         assert_eq!(parse(&[0xB0, 7, 127]), ev(ControlChange, 1, 7, 127));
         assert_eq!(parse(&[0xC3, 5]), ev(ProgramChange, 4, 5, 0));
+        // Pitch bend: LSB, MSB → 14 bits.
+        assert_eq!(parse(&[0xE0, 0, 64]), ev(PitchBend, 1, 0, 8192));
+        assert_eq!(parse(&[0xE5, 0x7F, 0x7F]), ev(PitchBend, 6, 0, 16383));
+        assert_eq!(parse(&[0xE0, 0, 0]), ev(PitchBend, 1, 0, 0));
+        assert!((parse(&[0xE0, 0x7F, 0x7F]).unwrap().unit_value() - 1.0).abs() < 1e-12);
+        assert!((parse(&[0xB0, 7, 127]).unwrap().unit_value() - 1.0).abs() < 1e-12);
+        assert_eq!(
+            parse(&[0xE1, 1, 2]).unwrap().to_source(None),
+            ControlSource::Midi {
+                msg: PitchBend,
+                channel: Some(2),
+                note: None,
+                controller: None,
+                program: None,
+                device: None
+            }
+        );
         for junk in [
             &[][..],
             &[0x40],
@@ -244,7 +238,8 @@ mod tests {
             &[0xF0, 1, 2, 0xF7],
             &[0x90, 60],
             &[0x90, 0x80, 1],
-            &[0xE0, 0, 64],
+            &[0xE0, 0],
+            &[0xE0, 0, 0x80],
             &[0xA0, 1, 1],
         ] {
             assert_eq!(parse(junk), None, "{junk:?}");
@@ -262,72 +257,6 @@ mod tests {
         assert!(f.channel_allowed(10));
         assert!(!f.channel_allowed(2));
         assert!(MidiFilter::default().device_allowed("x"));
-    }
-
-    fn resolver() -> MappingResolver {
-        let m = |id: &str, src, cmd| Mapping {
-            id: MappingId::from_raw(id),
-            source: src,
-            context: MappingContext::Global,
-            command: Box::new(cmd),
-            extra: Default::default(),
-        };
-        MappingResolver::new(vec![
-            m(
-                "go",
-                midi_source(MidiMessageKind::NoteOn, Some(1), Some(60)),
-                CommandPayload::Go,
-            ),
-            m(
-                "stop",
-                midi_source(MidiMessageKind::ControlChange, None, Some(20)),
-                CommandPayload::StopAll { fade_us: None },
-            ),
-            m(
-                "pc",
-                midi_source(MidiMessageKind::ProgramChange, None, Some(3)),
-                CommandPayload::StandbyNext,
-            ),
-        ])
-    }
-
-    #[test]
-    fn ctl_20_route_notes_cc_edges_pc() {
-        let r = resolver();
-        let mut router = MidiRouter::new();
-        let g = MappingContext::Global;
-        let go = parse(&[0x90, 60, 100]).unwrap();
-        assert_eq!(
-            router.route(&go, "dev", &r, g),
-            Route::Command(Box::new(CommandPayload::Go))
-        );
-        let other_ch = parse(&[0x91, 60, 100]).unwrap();
-        assert_eq!(router.route(&other_ch, "dev", &r, g), Route::Ignore);
-        let off = parse(&[0x80, 60, 0]).unwrap();
-        assert_eq!(router.route(&off, "dev", &r, g), Route::Ignore);
-        // CC: fires once on the rising edge.
-        let cc = |v| parse(&[0xB5, 20, v]).unwrap();
-        assert_eq!(router.route(&cc(10), "dev", &r, g), Route::Ignore);
-        assert!(matches!(
-            router.route(&cc(100), "dev", &r, g),
-            Route::Command(_)
-        ));
-        assert_eq!(router.route(&cc(127), "dev", &r, g), Route::Ignore);
-        assert_eq!(router.route(&cc(0), "dev", &r, g), Route::Ignore);
-        assert!(matches!(
-            router.route(&cc(127), "dev", &r, g),
-            Route::Command(_)
-        ));
-        // other device keeps its own edge state
-        assert!(matches!(
-            router.route(&cc(127), "dev2", &r, g),
-            Route::Command(_)
-        ));
-        let pc = parse(&[0xC0, 3]).unwrap();
-        assert_eq!(
-            router.route(&pc, "dev", &r, g),
-            Route::Command(Box::new(CommandPayload::StandbyNext))
-        );
     }
 
     #[test]
@@ -384,6 +313,22 @@ mod tests {
             .to_bytes(),
             Err(MidiOutError::Data(128))
         );
+        assert_eq!(
+            MidiOut::PitchBend {
+                channel: 1,
+                value: 8192
+            }
+            .to_bytes(),
+            Ok(vec![0xE0, 0, 64])
+        );
+        assert!(
+            MidiOut::PitchBend {
+                channel: 1,
+                value: 16384
+            }
+            .to_bytes()
+            .is_err()
+        );
         let j: MidiOut = serde_json::from_str(
             r#"{"type":"control_change","channel":1,"controller":7,"value":1}"#,
         )
@@ -400,27 +345,36 @@ mod tests {
 
     #[test]
     fn parsed_event_roundtrips_through_output_encoding() {
-        for bytes in [[0x90u8, 1, 2], [0xB3, 4, 5], [0x8A, 6, 7]] {
+        for bytes in [
+            [0x90u8, 1, 2],
+            [0xB3, 4, 5],
+            [0x8A, 6, 7],
+            [0xE2, 0x11, 0x55],
+        ] {
             let ev = parse(&bytes).unwrap();
             let out = match ev.kind {
                 MidiMessageKind::NoteOn => MidiOut::NoteOn {
                     channel: ev.channel,
                     note: ev.number,
-                    velocity: ev.value,
+                    velocity: ev.value as u8,
                 },
                 MidiMessageKind::NoteOff => MidiOut::NoteOff {
                     channel: ev.channel,
                     note: ev.number,
-                    velocity: ev.value,
+                    velocity: ev.value as u8,
                 },
                 MidiMessageKind::ControlChange => MidiOut::ControlChange {
                     channel: ev.channel,
                     controller: ev.number,
-                    value: ev.value,
+                    value: ev.value as u8,
                 },
                 MidiMessageKind::ProgramChange => MidiOut::ProgramChange {
                     channel: ev.channel,
                     program: ev.number,
+                },
+                MidiMessageKind::PitchBend => MidiOut::PitchBend {
+                    channel: ev.channel,
+                    value: ev.value,
                 },
             };
             assert_eq!(out.to_bytes().unwrap(), bytes.to_vec());

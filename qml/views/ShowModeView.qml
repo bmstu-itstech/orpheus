@@ -11,6 +11,8 @@ Rectangle {
     property string elapsed: ""
     signal alertsRequested()
     color: Theme.c.bg
+    // Short windows (laptop at 1024×640…): smaller blocks so Pause / Stop / PANIC stay on screen.
+    readonly property bool compact: height < 760
 
     function send(o) { Backend.send(JSON.stringify(o)) }
 
@@ -18,8 +20,8 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Theme.sp.xl
-        spacing: Theme.sp.lg
+        anchors.margins: sm.compact ? Theme.sp.md : Theme.sp.xl
+        spacing: sm.compact ? Theme.sp.sm : Theme.sp.lg
 
         // top line
         RowLayout {
@@ -66,16 +68,17 @@ Rectangle {
                 Label { text: qsTr("NOW PLAYING"); font.pixelSize: Theme.f.sm; font.weight: Font.DemiBold; font.letterSpacing: 1; faint: true }
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 150
+                    Layout.preferredHeight: sm.compact ? 64 : 150
                     radius: Theme.r.lg
                     color: Theme.c.panel
                     border.color: Theme.c.border
                     Column {
                         anchors.fill: parent
-                        anchors.margins: Theme.sp.lg
+                        anchors.margins: sm.compact ? Theme.sp.sm : Theme.sp.lg
                         spacing: Theme.sp.sm
+                        clip: true
                         Repeater {
-                            model: (sm.st.active || []).slice(0, 3)
+                            model: (sm.st.active || []).slice(0, sm.compact ? 1 : 3)
                             delegate: Row {
                                 required property var modelData
                                 spacing: Theme.sp.md
@@ -115,20 +118,20 @@ Rectangle {
                 Label {
                     Layout.fillWidth: true
                     text: sm.st.next ? sm.st.next.number + "   «" + sm.st.next.name + "»" : qsTr("— end of list —")
-                    font.pixelSize: Theme.f.display
+                    font.pixelSize: sm.compact ? Theme.f.xxl : Theme.f.display
                     font.weight: Font.DemiBold
                     color: sm.st.next ? Theme.c.text : Theme.c.textFaint
                 }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Theme.sp.md
-                    Btn { icon: "▲"; text: qsTr("Previous"); implicitHeight: Theme.s.showTarget; fontSize: Theme.f.lg; onClicked: sm.send({ kind: "transport.prev" }) }
-                    Btn { icon: "▼"; text: qsTr("Skip"); implicitHeight: Theme.s.showTarget; fontSize: Theme.f.lg; onClicked: sm.send({ kind: "transport.next" }) }
+                    Btn { icon: "▲"; text: qsTr("Previous"); implicitHeight: sm.compact ? 40 : Theme.s.showTarget; fontSize: Theme.f.lg; onClicked: sm.send({ kind: "transport.prev" }) }
+                    Btn { icon: "▼"; text: qsTr("Skip"); implicitHeight: sm.compact ? 40 : Theme.s.showTarget; fontSize: Theme.f.lg; onClicked: sm.send({ kind: "transport.next" }) }
                 }
                 GoButton {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.minimumHeight: 120
+                    Layout.minimumHeight: sm.compact ? 72 : 120
                     fontSize: Theme.f.huge
                     sub: qsTr("Space")
                 }

@@ -77,26 +77,30 @@ Rectangle {
         }
 
         // slides
-        RowLayout {
+        GridLayout {
+            columns: pp.compact ? 1 : 2
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: pp.compact ? 120 : 260
-            spacing: Theme.sp.md
+            rowSpacing: Theme.sp.xs
+            columnSpacing: Theme.sp.md
             visible: !pp.showThumbs
             SlideView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 55
+                Layout.preferredHeight: 1
                 asset: pp.asset
                 page: pp.page
                 black: pp.doc ? pp.doc.black : false
                 caption: qsTr("NOW")
             }
             SlideView {
-                visible: !pp.compact
+                visible: !pp.compact || (pp.page > 0 && pp.page < pp.total)
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 45
+                Layout.preferredHeight: 1
                 asset: pp.asset
                 page: pp.page < pp.total ? pp.page + 1 : 0
                 caption: qsTr("NEXT")
@@ -131,6 +135,7 @@ Rectangle {
 
         // controls + timers
         RowLayout {
+            enabled: pp.asset !== ""
             Layout.fillWidth: true
             spacing: Theme.sp.sm
             Btn { icon: "◀"; text: pp.compact ? "" : qsTr("Back"); implicitHeight: 44; onClicked: pp.send("doc.prev") }

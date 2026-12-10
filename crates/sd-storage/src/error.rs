@@ -88,7 +88,9 @@ impl StorageError {
             Self::Toml { .. } => {
                 "Fix or delete the settings file; defaults are used when it is missing."
             }
-            Self::NotAProject { .. } => "Choose a `<Name>.sdshow` folder that contains show.json.",
+            Self::NotAProject { .. } => {
+                "Choose a `<Name>.orpheus` (or legacy `.sdshow`) folder that contains show.json."
+            }
             Self::AlreadyExists { .. } => {
                 "Choose another name or folder, or remove the existing one first."
             }

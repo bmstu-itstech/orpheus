@@ -508,6 +508,18 @@ impl DocumentEngine for DocsEngine {
         self.docs.get(asset).and_then(|d| d.info.clone())
     }
 
+    fn page_movie(&self, asset: &AssetId, page: u32) -> Option<(PathBuf, bool)> {
+        let d = self.docs.get(asset)?;
+        if !matches!(kind_of(&d.source), Ok(Kind::Presentation { ooxml: true })) {
+            return None;
+        }
+        let dir = d.pdf.as_ref()?.parent()?;
+        [false, true].into_iter().find_map(|repeat| {
+            let p = dir.join(notes::movie_name(page, repeat));
+            p.is_file().then_some((p, repeat))
+        })
+    }
+
     fn render_page(
         &mut self,
         asset: &AssetId,
@@ -859,13 +871,23 @@ impl ConvertWorker {
         let page_sizes = (0..pages)
             .map(|i| doc.page_size(i))
             .collect::<Result<Vec<_>, _>>()?;
-        drop(doc);
 
         let mut warnings = vec![PPTX_LIMITATIONS_WARNING.to_owned()];
         let notes = if job.ooxml {
             match notes::pptx_notes(&job.source) {
                 Ok(n) => {
                     let (aligned, exact) = notes::align_notes(n.visible(), pages);
+                    if exact {
+                        notes::prepare_movies(
+                            &job.source,
+                            &n,
+                            doc.as_ref(),
+                            pdf.parent().unwrap_or(work),
+                            &job.cancel,
+                            self.config.conversion_timeout,
+                            &mut warnings,
+                        )?;
+                    }
                     if !exact {
                         warnings.push(format!(
                             "Speaker notes may not line up with the slides ({} slides with notes data, {pages} pages).",

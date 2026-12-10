@@ -87,6 +87,8 @@ pub mod qobject {
         #[qinvokable]
         fn remove_playlist(self: &Backend, player_id: &QString, playlist_id: &QString);
         #[qinvokable]
+        fn sort_playlist(self: &Backend, player: &QString, playlist: &QString, mode: &QString);
+        #[qinvokable]
         fn move_playlist_item(
             self: &Backend,
             player_id: &QString,
@@ -103,9 +105,14 @@ pub mod qobject {
         #[qinvokable]
         fn add_board_column(self: &Backend, name: &QString);
         #[qinvokable]
+        fn rename_board_column(self: &Backend, col_index: i32, name: &QString);
+        #[qinvokable]
+        fn remove_board_column(self: &Backend, col_index: i32);
+        #[qinvokable]
         fn set_board_cell(
             self: &Backend,
             col_index: i32,
+            screen: &QString,
             layer_num: &QString,
             asset_id: &QString,
         );
@@ -113,18 +120,14 @@ pub mod qobject {
         fn add_timer_to_board(
             self: &Backend,
             col_index: i32,
+            screen: &QString,
             layer_num: &QString,
             duration_sec: i32,
         );
         #[qinvokable]
-        fn clear_board_cell(self: &Backend, col_index: i32, layer_num: &QString);
+        fn clear_board_cell(self: &Backend, col_index: i32, screen: &QString, layer_num: &QString);
         #[qinvokable]
-        fn start_quick_timer(
-            self: &Backend,
-            screen: &QString,
-            layer: &QString,
-            duration_sec: i32,
-        );
+        fn start_quick_timer(self: &Backend, screen: &QString, layer: &QString, duration_sec: i32);
         #[qinvokable]
         fn clear_layer(self: &Backend, screen: &QString, layer: &QString);
         #[qinvokable]
@@ -497,11 +500,7 @@ impl qobject::Backend {
     pub fn import_urls(&self, urls: &QString, target: &QString) {
         let Some(ctx) = ctx() else { return };
         let urls: Vec<String> = serde_json::from_str(&s(urls)).unwrap_or_default();
-        let paths: Vec<PathBuf> = urls
-            .iter()
-            .filter_map(|u| u.strip_prefix("file://").or(Some(u.as_str())))
-            .map(|p| PathBuf::from(percent_decode(p)))
-            .collect();
+        let paths: Vec<PathBuf> = urls.iter().map(|u| path_from_url(u)).collect();
         let target = s(target);
         let services = Arc::clone(&ctx.services);
         let tx = self.rust().cmd_tx.clone();
@@ -683,6 +682,11 @@ impl qobject::Backend {
         })));
     }
 
+    pub fn sort_playlist(&self, player: &QString, playlist: &QString, mode: &QString) {
+        let (p, pl, mode) = (s(player), s(playlist), s(mode));
+        self.build(move |doc| actions::playlist_sort(doc, &p, &pl, &mode));
+    }
+
     pub fn move_playlist_item(
         &self,
         player_id: &QString,
@@ -703,12 +707,14 @@ impl qobject::Backend {
         let (player_id, bus_name) = (s(player_id), s(bus_name));
         self.job(CmdJob::Build(Box::new(move |doc: &Document| {
             let p = doc
-                .player_by_id(&sd_model::ids::PlayerId::from_raw(&player_id))
-                .or_else(|| doc.players.iter().find(|p| p.name == player_id))
-                .or_else(|| doc.players.first())
-                .ok_or_else(|| "player not found".to_string())?;
+                .player(&player_id)
+                .ok_or_else(|| format!("player `{player_id}` not found"))?;
+            let bus = doc
+                .buses
+                .by_name_or_id(&bus_name)
+                .ok_or_else(|| format!("bus `{bus_name}` not found"))?;
             let mut updated = (**p).clone();
-            updated.bus = bus_name.clone();
+            updated.bus = bus.name.clone();
             Ok(vec![CommandPayload::PlayerUpdate { player: updated }])
         })));
     }
@@ -725,60 +731,51 @@ impl qobject::Backend {
     pub fn create_board(&self, name: &QString) {
         let name = s(name);
         self.job(CmdJob::Build(Box::new(move |doc: &Document| {
-            let mut board = sd_model::cue::Sequence::new(&name, sd_model::cue::SequenceKind::Board);
-            let mut col1 = sd_model::cue::Cue::new(sd_model::cue::kinds::BOARD_COLUMN, "Интро")
-                .with_number("1");
-            let mut col2 = sd_model::cue::Cue::new(sd_model::cue::kinds::BOARD_COLUMN, "Сцена 1")
-                .with_number("2");
-            let mut col3 = sd_model::cue::Cue::new(sd_model::cue::kinds::BOARD_COLUMN, "Сцена 2")
-                .with_number("3");
-
-            if let Some(a) = doc.library.assets.iter().find(|a| a.kind == sd_model::entities::AssetKind::Audio) {
-                col1.children.push(
-                    sd_model::cue::Cue::new(sd_model::cue::kinds::AUDIO, a.display_name())
-                        .with_number("1.1")
-                        .with_params(serde_json::json!({ "asset": a.id.as_str(), "layer": 1, "bus": "Music" })),
-                );
+            use sd_model::cue::{Cue, Sequence, SequenceKind, kinds};
+            use sd_model::entities::AssetKind;
+            let name = if name.trim().is_empty() {
+                "Board".to_owned()
+            } else {
+                name.clone()
+            };
+            let mut board = Sequence::new(&name, SequenceKind::Board);
+            let mut cols: Vec<Cue> = ["Intro", "Scene 1", "Scene 2"]
+                .iter()
+                .enumerate()
+                .map(|(i, n)| Cue::new(kinds::BOARD_COLUMN, n).with_number(&(i + 1).to_string()))
+                .collect();
+            let first = |k: &dyn Fn(AssetKind) -> bool| {
+                doc.library
+                    .assets
+                    .iter()
+                    .find(|a| k(a.kind))
+                    .map(|a| a.id.as_str().to_owned())
+            };
+            let mut put = |col: usize, layer: usize, cue: Result<Cue, String>| {
+                if let Ok(mut c) = cue {
+                    c.number = format!("{}.{layer}", col + 1);
+                    cols[col].children.push(c);
+                }
+            };
+            // Starter content from the library (screen: the project's first one).
+            let audio = first(&|k| k == AssetKind::Audio);
+            if let Some(a) = &audio {
+                put(0, 1, actions::board_cell_for_asset(doc, a, "", 1));
             }
-            if let Some(s) = doc.library.assets.iter().find(|a| matches!(a.kind, sd_model::entities::AssetKind::Pdf | sd_model::entities::AssetKind::Pptx)) {
-                col1.children.push(
-                    sd_model::cue::Cue::new(sd_model::cue::kinds::DOCUMENT, s.display_name())
-                        .with_number("1.2")
-                        .with_params(serde_json::json!({ "asset": s.id.as_str(), "layer": 2, "screen": "Main", "action": "open" })),
-                );
+            if let Some(d) = first(&|k| matches!(k, AssetKind::Pdf | AssetKind::Pptx)) {
+                put(0, 2, actions::board_cell_for_asset(doc, &d, "", 2));
             }
-            if let Some(v) = doc.library.assets.iter().find(|a| a.kind == sd_model::entities::AssetKind::Video) {
-                col2.children.push(
-                    sd_model::cue::Cue::new(sd_model::cue::kinds::MEDIA, v.display_name())
-                        .with_number("2.1")
-                        .with_params(serde_json::json!({ "asset": v.id.as_str(), "layer": 1, "screen": "Main", "loop": "forever" })),
-                );
+            if let Some(v) = first(&|k| k == AssetKind::Video) {
+                put(1, 1, actions::board_cell_for_asset(doc, &v, "", 1));
             }
-            col2.children.push(
-                sd_model::cue::Cue::new(sd_model::cue::kinds::QUIZ_TIMER, "Таймер 30с")
-                    .with_number("2.2")
-                    .with_params(serde_json::json!({
-                        "screen": "Main",
-                        "layer": 2,
-                        "duration_sec": 30,
-                        "text_color": "#ffcc00",
-                        "bg_color": "#181824ee",
-                        "show_bg": true,
-                        "font_style": "digital",
-                        "action": "start"
-                    })),
-            );
-            if let Some(j) = doc.library.assets.iter().find(|a| a.id.as_str() == "jingle" || a.kind == sd_model::entities::AssetKind::Audio) {
-                col3.children.push(
-                    sd_model::cue::Cue::new(sd_model::cue::kinds::AUDIO, j.display_name())
-                        .with_number("3.1")
-                        .with_params(serde_json::json!({ "asset": j.id.as_str(), "layer": 1, "bus": "SFX" })),
-                );
+            put(1, 2, actions::board_timer_cell(doc, "", 2, 30));
+            if let Some(a) = &audio {
+                if let Ok(mut c) = actions::board_cell_for_asset(doc, a, "", 1) {
+                    c.params["bus"] = serde_json::json!("SFX");
+                    put(2, 1, Ok(c));
+                }
             }
-
-            board.children.push(col1);
-            board.children.push(col2);
-            board.children.push(col3);
+            board.children = cols;
             Ok(vec![CommandPayload::SequenceAdd { sequence: board }])
         })));
     }
@@ -792,7 +789,11 @@ impl qobject::Backend {
                 .find(|s| s.kind == sd_model::cue::SequenceKind::Board)
                 .ok_or_else(|| "no board sequence found".to_owned())?;
             let next_num = (board.children.len() + 1).to_string();
-            let col_name = if name.is_empty() { format!("Column {next_num}") } else { name.clone() };
+            let col_name = if name.is_empty() {
+                format!("Column {next_num}")
+            } else {
+                name.clone()
+            };
             let cue = sd_model::cue::Cue::new(sd_model::cue::kinds::BOARD_COLUMN, &col_name)
                 .with_number(&next_num);
             Ok(vec![CommandPayload::CueInsert {
@@ -804,157 +805,83 @@ impl qobject::Backend {
         })));
     }
 
-    pub fn set_board_cell(&self, col_index: i32, layer_num: &QString, asset_id: &QString) {
-        let (layer_num_str, asset_id) = (s(layer_num), s(asset_id));
-        let col_idx = if col_index < 0 { 0 } else { col_index as usize };
+    /// Rename Board column `col_index` (one undoable `cue.update`).
+    pub fn rename_board_column(&self, col_index: i32, name: &QString) {
+        let name = s(name);
+        let col_idx = col_index.max(0) as usize;
         self.job(CmdJob::Build(Box::new(move |doc: &Document| {
-            let board = doc
-                .sequences
-                .iter()
-                .find(|s| s.kind == sd_model::cue::SequenceKind::Board)
-                .ok_or_else(|| "no board sequence found".to_owned())?;
-            let col = board.children.get(col_idx)
-                .ok_or_else(|| format!("column index {col_idx} not found"))?;
-            let asset = doc.asset(&sd_model::ids::AssetId::from_raw(&asset_id))
-                .ok_or_else(|| format!("asset {asset_id} not found"))?;
-            let layer_num = layer_num_str.parse::<usize>().unwrap_or(1);
-            let screen_name = doc.screens.first().map(|s| s.name.clone()).unwrap_or_else(|| "Main".into());
-            let (kind, params) = match asset.kind {
-                sd_model::entities::AssetKind::Audio => (
-                    sd_model::cue::kinds::AUDIO,
-                    serde_json::json!({
-                        "asset": asset_id,
-                        "layer": layer_num,
-                        "bus": "Music",
-                    }),
-                ),
-                sd_model::entities::AssetKind::Pdf | sd_model::entities::AssetKind::Pptx => (
-                    sd_model::cue::kinds::DOCUMENT,
-                    serde_json::json!({
-                        "asset": asset_id,
-                        "layer": layer_num,
-                        "action": "open",
-                        "screen": screen_name,
-                    }),
-                ),
-                _ => (
-                    sd_model::cue::kinds::MEDIA,
-                    serde_json::json!({
-                        "asset": asset_id,
-                        "layer": layer_num,
-                        "screen": screen_name,
-                        "loop": "forever",
-                    }),
-                ),
-            };
-            let cue = sd_model::cue::Cue::new(kind, asset.display_name())
-                .with_number(&format!("{}.{}", col.number, layer_num))
-                .with_params(params);
-            let mut cmds = Vec::new();
-            if let Some(existing) = col.children.iter().find(|c| {
-                c.params.get("layer").is_some_and(|l| {
-                    l.as_str() == Some(&layer_num.to_string())
-                        || l.as_u64() == Some(layer_num as u64)
-                        || (l.as_str().is_some() && l.as_str().unwrap().parse::<usize>().ok() == Some(layer_num))
-                })
-            }) {
-                cmds.push(CommandPayload::CueRemove {
-                    sequence: board.id.clone(),
-                    id: existing.id.clone(),
-                });
-            }
-            cmds.push(CommandPayload::CueInsert {
-                sequence: board.id.clone(),
-                parent: Some(col.id.clone()),
-                index: Some(col.children.len()),
-                cue,
-            });
-            Ok(cmds)
+            Ok(vec![actions::board_column_rename(doc, col_idx, &name)?])
         })));
     }
 
-    pub fn add_timer_to_board(&self, col_index: i32, layer_num: &QString, duration_sec: i32) {
-        let layer_num_str = s(layer_num);
-        let col_idx = if col_index < 0 { 0 } else { col_index as usize };
-        let dur = if duration_sec <= 0 { 30 } else { duration_sec as u32 };
+    /// Delete Board column `col_index` with its cells (one undoable `cue.remove`).
+    pub fn remove_board_column(&self, col_index: i32) {
+        let col_idx = col_index.max(0) as usize;
         self.job(CmdJob::Build(Box::new(move |doc: &Document| {
-            let board = doc
-                .sequences
-                .iter()
-                .find(|s| s.kind == sd_model::cue::SequenceKind::Board)
-                .ok_or_else(|| "no board sequence found".to_owned())?;
-            let col = board.children.get(col_idx)
-                .ok_or_else(|| format!("column index {col_idx} not found"))?;
-            let layer_num = layer_num_str.parse::<usize>().unwrap_or(2);
-            let screen_name = doc.screens.first().map(|s| s.name.clone()).unwrap_or_else(|| "Main".into());
-            let cue_name = format!("Таймер {dur}с");
-            let cue = sd_model::cue::Cue::new(sd_model::cue::kinds::QUIZ_TIMER, &cue_name)
-                .with_number(&format!("{}.{}", col.number, layer_num))
-                .with_params(serde_json::json!({
-                    "screen": screen_name,
-                    "layer": layer_num,
-                    "duration_sec": dur,
-                    "text_color": "#ffcc00",
-                    "bg_color": "#181824ee",
-                    "show_bg": true,
-                    "font_style": "digital",
-                    "action": "start"
-                }));
-            let mut cmds = Vec::new();
-            if let Some(existing) = col.children.iter().find(|c| {
-                c.params.get("layer").is_some_and(|l| {
-                    l.as_str() == Some(&layer_num.to_string())
-                        || l.as_u64() == Some(layer_num as u64)
-                        || (l.as_str().is_some() && l.as_str().unwrap().parse::<usize>().ok() == Some(layer_num))
-                })
-            }) {
-                cmds.push(CommandPayload::CueRemove {
-                    sequence: board.id.clone(),
-                    id: existing.id.clone(),
-                });
-            }
-            cmds.push(CommandPayload::CueInsert {
-                sequence: board.id.clone(),
-                parent: Some(col.id.clone()),
-                index: Some(col.children.len()),
-                cue,
-            });
-            Ok(cmds)
+            Ok(vec![actions::board_column_remove(doc, col_idx)?])
         })));
     }
 
-    pub fn clear_board_cell(&self, col_index: i32, layer_num: &QString) {
-        let layer_num_str = s(layer_num);
-        let col_idx = if col_index < 0 { 0 } else { col_index as usize };
+    /// `screen`: the row's screen id (or name; empty = the first screen).
+    pub fn set_board_cell(
+        &self,
+        col_index: i32,
+        screen: &QString,
+        layer_num: &QString,
+        asset_id: &QString,
+    ) {
+        let (screen, layer_num_str, asset_id) = (s(screen), s(layer_num), s(asset_id));
+        let col_idx = col_index.max(0) as usize;
         self.job(CmdJob::Build(Box::new(move |doc: &Document| {
-            let board = doc
-                .sequences
-                .iter()
-                .find(|s| s.kind == sd_model::cue::SequenceKind::Board)
-                .ok_or_else(|| "no board sequence found".to_owned())?;
-            let col = board.children.get(col_idx)
-                .ok_or_else(|| format!("column index {col_idx} not found"))?;
-            let layer_num = layer_num_str.parse::<usize>().unwrap_or(1);
-            let mut cmds = Vec::new();
-            if let Some(existing) = col.children.iter().find(|c| {
-                c.params.get("layer").is_some_and(|l| {
-                    l.as_str() == Some(&layer_num.to_string())
-                        || l.as_u64() == Some(layer_num as u64)
-                        || (l.as_str().is_some() && l.as_str().unwrap().parse::<usize>().ok() == Some(layer_num))
-                })
-            }) {
-                cmds.push(CommandPayload::CueRemove {
-                    sequence: board.id.clone(),
-                    id: existing.id.clone(),
-                });
-            }
-            Ok(cmds)
+            let layer = parse_row(&layer_num_str)?;
+            let cue = actions::board_cell_for_asset(doc, &asset_id, &screen, layer)?;
+            Ok(vec![actions::board_put_cell(
+                doc, col_idx, &screen, layer, cue,
+            )?])
+        })));
+    }
+
+    pub fn add_timer_to_board(
+        &self,
+        col_index: i32,
+        screen: &QString,
+        layer_num: &QString,
+        duration_sec: i32,
+    ) {
+        let (screen, layer_num_str) = (s(screen), s(layer_num));
+        let col_idx = col_index.max(0) as usize;
+        let dur = if duration_sec <= 0 {
+            30
+        } else {
+            duration_sec as u32
+        };
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            let layer = parse_row(&layer_num_str)?;
+            let cue = actions::board_timer_cell(doc, &screen, layer, dur)?;
+            Ok(vec![actions::board_put_cell(
+                doc, col_idx, &screen, layer, cue,
+            )?])
+        })));
+    }
+
+    pub fn clear_board_cell(&self, col_index: i32, screen: &QString, layer_num: &QString) {
+        let (screen, layer_num_str) = (s(screen), s(layer_num));
+        let col_idx = col_index.max(0) as usize;
+        self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            let layer = parse_row(&layer_num_str)?;
+            Ok(vec![actions::board_clear_cell(
+                doc, col_idx, &screen, layer,
+            )?])
         })));
     }
 
     pub fn start_quick_timer(&self, screen: &QString, layer: &QString, duration_sec: i32) {
         let (screen, layer) = (s(screen), s(layer));
-        let dur = if duration_sec <= 0 { 30 } else { duration_sec as u32 };
+        let dur = if duration_sec <= 0 {
+            30
+        } else {
+            duration_sec as u32
+        };
         self.job(CmdJob::Send(Box::new(CommandPayload::LayerTimer {
             screen,
             layer,
@@ -977,6 +904,10 @@ impl qobject::Backend {
             return;
         }
         self.job(CmdJob::Build(Box::new(move |doc: &Document| {
+            // Players and cues address buses by name: a duplicate would be ambiguous.
+            if doc.buses.by_name_or_id(&name).is_some() {
+                return Err(format!("a bus named «{name}» already exists"));
+            }
             let master_id = doc.buses.master().map(|m| m.id.clone());
             let bus = sd_model::entities::Bus::new(&name, master_id);
             Ok(vec![CommandPayload::BusAdd { bus }])
@@ -984,7 +915,7 @@ impl qobject::Backend {
     }
 
     pub fn remove_bus(&self, bus_id: &QString) {
-        let id = sd_model::ids::BusId::from_raw(&s(bus_id));
+        let id = sd_model::ids::BusId::from_raw(s(bus_id));
         self.job(CmdJob::Build(Box::new(move |_doc: &Document| {
             Ok(vec![CommandPayload::BusRemove { id: id.clone() }])
         })));
@@ -997,28 +928,54 @@ impl qobject::Backend {
             None => return QString::from(""),
         };
         let doc = ctx.core.snapshot();
-        let p = doc.player_by_id(&sd_model::ids::PlayerId::from_raw(&pid))
+        let p = doc
+            .player_by_id(&sd_model::ids::PlayerId::from_raw(&pid))
             .or_else(|| doc.players.iter().find(|p| p.name == pid))
             .or_else(|| doc.players.first());
-        let Some(p) = p else { return QString::from(""); };
+        let Some(p) = p else {
+            return QString::from("");
+        };
         let item_id = ctx
             .telemetry
             .slot(&format!("player.{}", p.id.as_str()))
             .get()
             .and_then(|v| v.get("item").and_then(|i| i.as_str()).map(String::from));
-        let Some(item_id) = item_id else { return QString::from(""); };
+        let Some(item_id) = item_id else {
+            return QString::from("");
+        };
         let item_id = sd_model::ids::PlaylistItemId::from_raw(&item_id);
-        let Some((_, item)) = p.find_item(&item_id) else { return QString::from(""); };
-        let Some(asset) = doc.asset(&item.asset) else { return QString::from(""); };
-        let path = std::path::Path::new(&ctx.options.project_path).join(&asset.media_ref.path_rel);
-        if let Ok(info) = sd_audio::probe(&path) {
-            if let Some(cover) = info.cover {
-                let b64 = to_base64(&cover.data);
-                let mime = cover.media_type.as_deref().unwrap_or("image/jpeg");
-                return QString::from(&format!("data:{};base64,{}", mime, b64));
-            }
+        let Some((_, item)) = p.find_item(&item_id) else {
+            return QString::from("");
+        };
+        let Some(asset) = doc.asset(&item.asset) else {
+            return QString::from("");
+        };
+        let Some(path) = media_path(&ctx.options.project_path, &asset.media_ref) else {
+            return QString::from("");
+        };
+        // Called on the Qt thread on every track change: probe each file once.
+        thread_local! {
+            static COVER: std::cell::RefCell<Option<(PathBuf, String)>> =
+                const { std::cell::RefCell::new(None) };
         }
-        QString::from("")
+        if let Some(hit) = COVER.with(|c| {
+            c.borrow()
+                .as_ref()
+                .filter(|(p, _)| *p == path)
+                .map(|(_, url)| url.clone())
+        }) {
+            return QString::from(&hit);
+        }
+        // Probing goes through the app services (§8.8: the UI does not depend on sd-audio).
+        let url = ctx
+            .services
+            .cover_art(&path)
+            // A data URL of a huge embedded picture stalls QML; show no cover instead.
+            .filter(|(_, data)| !data.is_empty() && data.len() <= MAX_COVER_BYTES)
+            .map(|(mime, data)| format!("data:{mime};base64,{}", to_base64(&data)))
+            .unwrap_or_default();
+        COVER.with(|c| *c.borrow_mut() = Some((path, url.clone())));
+        QString::from(&url)
     }
 
     pub fn set_bus_gain(&self, bus: &QString, pos: f64) {
@@ -1596,9 +1553,44 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Largest embedded cover art turned into a data URL for the player view.
+const MAX_COVER_BYTES: usize = 4 * 1024 * 1024;
+
+/// Where a stored media path is on disk: project-relative paths resolve against the project
+/// folder, absolute ones are used as-is; `{MEDIA}/…` (media roots, unknown to the UI) and
+/// missing files fall back to the absolute hint recorded at import.
+fn media_path(project: &str, m: &sd_model::entities::MediaRef) -> Option<PathBuf> {
+    let stored = m.path_rel.replace('\\', "/");
+    let direct = if stored.starts_with('{') {
+        None
+    } else {
+        let p = std::path::Path::new(&stored);
+        Some(if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            std::path::Path::new(project).join(p)
+        })
+    };
+    direct.filter(|p| p.is_file()).or_else(|| {
+        m.path_abs_hint
+            .as_ref()
+            .map(PathBuf::from)
+            .filter(|p| p.is_file())
+    })
+}
+
+/// A Board row number ("1", "2", …) from QML.
+fn parse_row(raw: &str) -> Result<usize, String> {
+    raw.trim()
+        .parse::<usize>()
+        .ok()
+        .filter(|n| *n >= 1)
+        .ok_or_else(|| format!("invalid board row `{raw}`"))
+}
+
 fn to_base64(data: &[u8]) -> String {
     const CHARS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
         let b0 = chunk[0];
         let b1 = chunk.get(1).copied().unwrap_or(0);

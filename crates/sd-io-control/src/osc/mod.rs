@@ -354,6 +354,9 @@ mod tests {
             command: Box::new(CommandPayload::DocNext {
                 target: PRESENTER_TARGET.into(),
             }),
+            name: String::new(),
+            mode: Default::default(),
+            value: None,
             extra: Default::default(),
         };
         let d = dispatcher(sink.clone(), vec![m]);

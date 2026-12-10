@@ -10,6 +10,10 @@ Sheet {
     height: 560
     property var items: []
     property bool busy: false
+    property bool autoPending: false
+    signal autoApproved()
+    function checkAuto() { autoPending = true; open() }
+    onClosed: autoPending = false
     function run() {
         busy = true
         const displays = Qt.application.screens.map(s => ({ name: s.name, width: s.width, height: s.height }))
@@ -18,7 +22,13 @@ Sheet {
     onOpened: run()
     Connections {
         target: Backend
-        function onReply(kind, json) { if (kind === "preshow") { d.items = JSON.parse(json) || []; d.busy = false } }
+        function onReply(kind, json) {
+            if (kind !== "preshow") return
+            d.items = JSON.parse(json) || []; d.busy = false
+            if (d.visible && d.autoPending && d.items.length && !d.items.some(i => i.status === "error")) {
+                d.autoPending = false; d.autoApproved(); d.close()
+            }
+        }
     }
     ListView {
         anchors.fill: parent
@@ -54,7 +64,8 @@ Sheet {
         Label { anchors.centerIn: parent; visible: d.busy; text: qsTr("Checking…"); dim: true }
     }
     footer: [
-        Btn { text: qsTr("Check again"); onClicked: d.run() },
+        Btn { text: qsTr("Check again"); enabled: !d.busy; onClicked: d.run() },
+        Btn { text: qsTr("Start Auto despite errors"); kind: "danger"; visible: d.autoPending && !d.busy && d.items.some(i => i.status === "error"); onClicked: { d.autoPending = false; d.autoApproved(); d.close() } },
         Btn { text: qsTr("Close"); kind: "primary"; onClicked: d.close() }
     ]
 }

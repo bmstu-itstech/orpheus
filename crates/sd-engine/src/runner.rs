@@ -3,15 +3,15 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sd_core::engines::{
-    AudioEngine, AudioEvent, DocEvent, DocumentEngine, LayerSlot, Ramp, VideoEngine, VideoEvent,
-    VoiceId,
+    AudioEngine, AudioEvent, DocEvent, DocumentEngine, LayerSlot, Ramp, Transition, VideoEngine,
+    VideoEvent, VoiceId,
 };
 use sd_core::{RuntimeHandler, Snapshot};
 use sd_model::command::CommandPayload as C;
 use sd_model::cue::{ContinueMode, Cue, CueState};
 use sd_model::entities::{Curve, RunMode};
 use sd_model::event::{DocChange, RuntimeEvent};
-use sd_model::ids::{BusId, CueId, PlayerId, ScreenId, SequenceId};
+use sd_model::ids::{AssetId, BusId, CueId, PlayerId, ScreenId, SequenceId};
 use sd_model::{
     Alert, AlertLevel, Command, CommandError, CommandSource, CueRef, Document, ErrorCode, Event,
     TimeUs,
@@ -135,12 +135,20 @@ pub struct ShowRunner {
     pub(crate) tl: crate::timeline::Timelines,
     /// What is on every layer slot (Screens workspace, `layer.*` commands).
     pub(crate) layer_media: HashMap<LayerSlot, crate::layers::LayerMedia>,
+    /// Active slide movies, including silent GIF loops.
+    pub(crate) slide_audio: HashMap<LayerSlot, Option<VoiceId>>,
     /// Telemetry keys `layer.<id>` published last time (cleared when emptied).
     pub(crate) layer_published: HashSet<String>,
     /// TRG-01 time-of-day / show-start triggers.
     pub(crate) triggers: crate::triggers::TriggerState,
     /// Video sound bookkeeping (VID-40).
     pub(crate) vs: crate::video_sound::VideoSoundState,
+    /// TRG-03: the slide each layer slot last fired slide triggers for (a re-render of the
+    /// same page — blackout toggle, "next" held on the last page — does not fire again).
+    pub(crate) slide_fired: HashMap<LayerSlot, (AssetId, u32)>,
+    /// TRG-03: slides whose triggers are being fired right now (breaks trigger loops such as
+    /// a triggered cue reopening the same slide).
+    slide_firing: HashSet<(AssetId, u32)>,
 }
 
 impl std::fmt::Debug for ShowRunner {
@@ -178,9 +186,12 @@ impl ShowRunner {
             telemetry: None,
             tl: Default::default(),
             layer_media: HashMap::new(),
+            slide_audio: HashMap::new(),
             layer_published: HashSet::new(),
             triggers: Default::default(),
             vs: Default::default(),
+            slide_fired: HashMap::new(),
+            slide_firing: HashSet::new(),
         };
         r.sync_document(&[DocChange::All]);
         r
@@ -651,6 +662,61 @@ impl ShowRunner {
         }
     }
 
+    /// TRG-03: `slot` now shows `page` of `asset`; start the cues waiting for that slide.
+    /// Fires once per slide reached (not on re-renders), never in Manual mode, and not
+    /// recursively for a slide whose triggers are already being fired.
+    pub(crate) fn fire_slide_triggers(&mut self, slot: &LayerSlot, asset: &AssetId, page: u32) {
+        let key = (asset.clone(), page);
+        if self.slide_fired.get(slot) == Some(&key) {
+            return;
+        }
+        self.slide_fired.insert(slot.clone(), key.clone());
+        if self.run_mode == RunMode::Manual || self.slide_firing.contains(&key) {
+            return;
+        }
+        let targets: Vec<(SequenceId, Cue)> = self
+            .doc
+            .sequences
+            .iter()
+            .flat_map(|s| {
+                s.all_cues()
+                    .into_iter()
+                    .filter(|c| c.enabled)
+                    .map(move |c| (s.id.clone(), c.clone()))
+            })
+            .filter(|(_, c)| {
+                let matches_trigger = c.triggers.iter().any(|t| match t {
+                    sd_model::cue::Trigger::Slide { slide, asset: a } => {
+                        *slide == page && a.as_ref().is_none_or(|a| a == asset)
+                    }
+                    _ => false,
+                });
+                let matches_param = c
+                    .params
+                    .get("trigger_slide")
+                    .and_then(|v| {
+                        v.as_u64()
+                            .and_then(|n| u32::try_from(n).ok())
+                            .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u32>().ok()))
+                    })
+                    .is_some_and(|s| s == page);
+                matches_trigger || matches_param
+            })
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        self.slide_firing.insert(key.clone());
+        for (seq, c) in targets {
+            self.record(
+                &CommandSource::Internal,
+                format!("trigger: slide {page} → {} «{}»", c.number, c.name),
+            );
+            self.start_cue(&c, Some(seq), None);
+        }
+        self.slide_firing.remove(&key);
+    }
+
     // ───────────────────────────── stop / pause / panic ─────────────────────────────
 
     pub(crate) fn stop_cue(&mut self, id: &CueId, fade: Ramp) {
@@ -704,11 +770,25 @@ impl ShowRunner {
         }
         self.timers.clear();
         for slot in self.quiz_timers.keys() {
-            self.e.video.clear(slot, if fade.duration > TimeUs::ZERO { sd_core::engines::Transition::Dissolve(fade) } else { sd_core::engines::Transition::Cut });
+            self.e.video.clear(
+                slot,
+                if fade.duration > TimeUs::ZERO {
+                    sd_core::engines::Transition::Dissolve(fade)
+                } else {
+                    sd_core::engines::Transition::Cut
+                },
+            );
         }
         self.quiz_timers.clear();
         self.timelines_stop_all(fade);
         self.clear_manual_layers(fade);
+        for (slot, voice) in std::mem::take(&mut self.slide_audio) {
+            if let Some(v) = voice {
+                self.e.audio.stop(v, fade);
+            }
+            self.e.video.clear(&slot, Transition::Cut);
+            self.docs.remove(&slot);
+        }
         if players_too {
             let ids: Vec<_> = self.players.keys().cloned().collect();
             for id in ids {
@@ -774,6 +854,15 @@ impl ShowRunner {
         }
         self.timelines_pause_all();
         self.pause_manual_layers(true);
+        for slot in self.slide_audio.keys().cloned().collect::<Vec<_>>() {
+            if !self
+                .runs
+                .values()
+                .any(|r| r.state == CueState::Paused && r.slots.contains(&slot))
+            {
+                self.pause_slot(&slot, true);
+            }
+        }
         self.emit(RuntimeEvent::GlobalPause { paused: true });
     }
 
@@ -785,8 +874,26 @@ impl ShowRunner {
         let timers = std::mem::take(&mut self.timers);
         self.timers = timers
             .into_iter()
-            .map(|((t, n), v)| ((t + shift, n), v))
+            .map(|((t, n), v)| {
+                let v = match v {
+                    // The countdown's deadline moves with the pause too.
+                    Timer::QuizTick {
+                        cue,
+                        slot,
+                        end_time,
+                    } => Timer::QuizTick {
+                        cue,
+                        slot,
+                        end_time: end_time + shift,
+                    },
+                    other => other,
+                };
+                ((t + shift, n), v)
+            })
             .collect();
+        for q in self.quiz_timers.values_mut() {
+            q.end_time = q.end_time + shift;
+        }
         let fade = Ramp::new(TimeUs::from_millis(300), Curve::SCurve);
         let runs: Vec<_> = self
             .runs
@@ -814,6 +921,15 @@ impl ShowRunner {
         }
         self.timelines_resume_all();
         self.pause_manual_layers(false);
+        for slot in self.slide_audio.keys().cloned().collect::<Vec<_>>() {
+            if !self
+                .runs
+                .values()
+                .any(|r| r.state == CueState::Running && r.slots.contains(&slot))
+            {
+                self.pause_slot(&slot, false);
+            }
+        }
         self.emit(RuntimeEvent::GlobalPause { paused: false });
     }
 
@@ -1051,7 +1167,10 @@ impl ShowRunner {
                 self.launch_board_column(board.as_ref(), *column, src)?;
             }
             C::Action { name, args } if name == "board.column.launch" => {
-                let col = args.get("column").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let col =
+                    args.get("column").and_then(|v| v.as_u64()).ok_or_else(|| {
+                        CommandError::invalid("`column` (0-based index) is required")
+                    })? as usize;
                 let board_id = args
                     .get("board")
                     .and_then(|v| v.as_str())
@@ -1091,8 +1210,15 @@ impl ShowRunner {
                 Timer::Finish { cue } => self.finish_cue(&cue, CueState::Finished),
                 Timer::Next { seq, after } => self.continue_after(&seq, &after),
                 Timer::StopTarget { cue } => self.fade_stop_target(&cue),
-                Timer::QuizTick { cue, slot, end_time } => {
-                    let is_active = self.quiz_timers.get(&slot).is_some_and(|st| st.end_time == end_time);
+                Timer::QuizTick {
+                    cue,
+                    slot,
+                    end_time,
+                } => {
+                    let is_active = self
+                        .quiz_timers
+                        .get(&slot)
+                        .is_some_and(|st| st.end_time == end_time);
                     if is_active {
                         let now = self.now();
                         if now >= end_time {
@@ -1109,7 +1235,14 @@ impl ShowRunner {
                             }
                             self.render_quiz_timer(&cue, &slot, remaining);
                             let next_tick = now + TimeUs::from_millis(1000);
-                            self.schedule(next_tick, Timer::QuizTick { cue, slot, end_time });
+                            self.schedule(
+                                next_tick,
+                                Timer::QuizTick {
+                                    cue,
+                                    slot,
+                                    end_time,
+                                },
+                            );
                         }
                     }
                 }
@@ -1127,7 +1260,22 @@ impl ShowRunner {
                 }
                 AudioEvent::VoiceFailed(v, e) => {
                     if !self.layer_voice_ended(v, Some(&e)) {
-                        self.voice_finished(v);
+                        self.alert(
+                            AlertLevel::Error,
+                            "audio.voice_failed",
+                            e,
+                            "Check the audio file and output device.",
+                        );
+                        if let Some(id) = self
+                            .runs
+                            .iter()
+                            .find(|(_, r)| r.voices.contains(&v))
+                            .map(|(id, _)| id.clone())
+                        {
+                            self.finish_cue(&id, CueState::Failed);
+                        } else {
+                            self.voice_finished(v);
+                        }
                     }
                 }
                 AudioEvent::Device {
@@ -1142,7 +1290,11 @@ impl ShowRunner {
                         level,
                         "audio.device",
                         message,
-                        "The show continues on the remaining outputs.",
+                        if status == sd_model::event::DeviceStatus::Ok {
+                            ""
+                        } else {
+                            "The show continues on the remaining outputs."
+                        },
                     );
                 }
                 AudioEvent::Xrun { count } => self.alert(
@@ -1246,9 +1398,15 @@ impl ShowRunner {
         }
     }
 
-    pub(crate) fn render_quiz_timer(&mut self, cue_id: &CueId, slot: &LayerSlot, remaining_secs: u32) {
+    pub(crate) fn render_quiz_timer(
+        &mut self,
+        cue_id: &CueId,
+        slot: &LayerSlot,
+        remaining_secs: u32,
+    ) {
         let p = if let Some((_, cue)) = self.find_cue(cue_id) {
-            serde_json::from_value::<crate::quiz_timer::QuizTimerParams>(cue.params.clone()).unwrap_or_default()
+            serde_json::from_value::<crate::quiz_timer::QuizTimerParams>(cue.params.clone())
+                .unwrap_or_default()
         } else if let Some(st) = self.quiz_timers.get(slot) {
             st.params.clone()
         } else {
@@ -1256,11 +1414,21 @@ impl ShowRunner {
         };
         let text_c = crate::quiz_timer::parse_color(&p.text_color);
         let bg_c = crate::quiz_timer::parse_color(&p.bg_color);
-        let img = crate::quiz_timer::render_timer_frame(remaining_secs, text_c, bg_c, p.show_bg, &p.font_style);
-        let _ = self.e.video.show(slot, sd_core::engines::LayerContent::Raster {
-            image: img,
-            key: format!("quiz_timer#{remaining_secs}"),
-        }, sd_core::engines::Transition::Cut);
+        let img = crate::quiz_timer::render_timer_frame(
+            remaining_secs,
+            text_c,
+            bg_c,
+            p.show_bg,
+            &p.font_style,
+        );
+        let _ = self.e.video.show(
+            slot,
+            sd_core::engines::LayerContent::Raster {
+                image: img,
+                key: format!("quiz_timer#{remaining_secs}"),
+            },
+            sd_core::engines::Transition::Cut,
+        );
     }
 
     fn voice_finished(&mut self, v: VoiceId) {
@@ -1295,6 +1463,10 @@ impl ShowRunner {
 
     fn slot_finished(&mut self, slot: &LayerSlot) {
         self.slot_content_ended(slot);
+        // The movie is an object on this slide, not the end of the document cue.
+        if self.docs.contains_key(slot) {
+            return;
+        }
         self.layer_finished(slot);
         if let Some(id) = self.slot_owner.get(slot).cloned() {
             self.finish_cue(&id, CueState::Finished);

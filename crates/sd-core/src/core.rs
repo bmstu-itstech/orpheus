@@ -547,4 +547,55 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.code, ErrorCode::Locked);
     }
+
+    #[test]
+    fn ctl_42_mapping_add_update_remove_with_undo() {
+        use sd_model::ids::MappingId;
+        let mut c = core();
+        let id = MappingId::from_raw("m1");
+        let m = Mapping::new(
+            id.clone(),
+            ControlSource::Unassigned,
+            MappingContext::Global,
+            CommandPayload::Go,
+        );
+        c.execute(Command::ui(CommandPayload::MappingAdd {
+            mapping: m.clone(),
+        }))
+        .unwrap();
+        let mut m2 = m.clone();
+        m2.name = "GO button".into();
+        m2.mode = TriggerMode::Toggle;
+        m2.value = Some(ValueParams::default());
+        c.execute(Command::ui(CommandPayload::MappingUpdate {
+            mapping: m2.clone(),
+        }))
+        .unwrap();
+        assert_eq!(c.document().mappings.mappings, vec![m2.clone()]);
+        c.execute(Command::ui(CommandPayload::Undo)).unwrap();
+        assert_eq!(c.document().mappings.mappings, vec![m.clone()]);
+        c.execute(Command::ui(CommandPayload::Redo)).unwrap();
+        assert_eq!(c.document().mappings.mappings[0].name, "GO button");
+        // Unknown id → not found, document unchanged.
+        let mut ghost = m2.clone();
+        ghost.id = MappingId::from_raw("nope");
+        let err = c
+            .execute(Command::ui(CommandPayload::MappingUpdate {
+                mapping: ghost,
+            }))
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::NotFound);
+        c.execute(Command::ui(CommandPayload::MappingRemove { id }))
+            .unwrap();
+        assert!(c.document().mappings.mappings.is_empty());
+        // Show mode: mapping edits are edits (SAFE-01).
+        c.execute(Command::ui(CommandPayload::SetAppMode {
+            mode: AppMode::Show,
+        }))
+        .unwrap();
+        let err = c
+            .execute(Command::ui(CommandPayload::MappingAdd { mapping: m }))
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::ForbiddenInShow);
+    }
 }

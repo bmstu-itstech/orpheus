@@ -244,6 +244,7 @@ pub fn assemble_app(
             .arg("-always-overwrite"))
         .context("macdeployqt failed")?;
         let fixed = fix_dylib_links(&contents)?;
+        remove_dangling_links(&contents)?;
         if fixed > 0 {
             println!("package: fixed {fixed} library link(s)/plugin(s) macdeployqt left broken");
         }
@@ -253,6 +254,9 @@ pub fn assemble_app(
             .args(["--force", "--deep", "--sign", "-"])
             .arg(&app))
         .context("ad-hoc codesign failed")?;
+        run(Command::new("codesign")
+            .args(["--verify", "--deep", "--strict"])
+            .arg(&app))?;
         qt_deployed = true;
     } else {
         notes.push(
@@ -333,6 +337,19 @@ fn fix_dylib_links(contents: &Path) -> Result<usize> {
         }
     }
     Ok(changed)
+}
+
+fn remove_dangling_links(dir: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let e = entry?;
+        let ty = e.file_type()?;
+        if ty.is_symlink() && !e.path().exists() {
+            std::fs::remove_file(e.path())?;
+        } else if ty.is_dir() {
+            remove_dangling_links(&e.path())?;
+        }
+    }
+    Ok(())
 }
 
 /// First `@rpath/<Name>.framework/...` dependency in `otool -L` output whose framework is not

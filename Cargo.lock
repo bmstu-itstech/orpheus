@@ -2714,7 +2714,6 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
- "sd-audio",
  "sd-core",
  "sd-model",
  "serde",

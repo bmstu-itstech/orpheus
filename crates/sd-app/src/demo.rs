@@ -308,7 +308,7 @@ pub fn create_demo(root: &Path, name: &str) -> Result<bool> {
                     "children": []
                 }
             ]
-        })
+        }),
     ];
     let board_seq = json!({
         "id": "seq-board",
@@ -323,6 +323,7 @@ pub fn create_demo(root: &Path, name: &str) -> Result<bool> {
     let doc = value_to_document(v, root)?;
     let mut files = FileMap::default();
     save_project(root, &doc, &mut files, &SaveOptions::default())?;
+    std::fs::write(root.join(".orpheus-demo"), b"Orpheus generated demo v1\n")?;
     Ok(has_video)
 }
 

@@ -2,8 +2,8 @@
 
 use serde_json::{Value, json};
 
-use sd_model::cue::{ContinueMode, Cue, kinds};
-use sd_model::entities::{Asset, Playlist, PlaylistItem, PluginRef};
+use sd_model::cue::{ContinueMode, Cue, SequenceKind, kinds};
+use sd_model::entities::{Asset, AssetKind, Playlist, PlaylistItem, PluginRef};
 use sd_model::ids::{AssetId, CueId, PlayerId, PlaylistId, PlaylistItemId, SequenceId};
 use sd_model::{CommandPayload, Document, Sequence, TimeUs};
 
@@ -20,10 +20,13 @@ pub fn target_list<'a>(
         .ok_or_else(|| "the project has no Cue List".to_owned())
 }
 
-/// The Cue List that contains cue `id`.
+/// The Cue List — or Board — that contains cue `id` (Board cells and columns are edited
+/// through the same Inspector / `cue.update` path).
 pub fn list_of_cue<'a>(doc: &'a Document, id: &str) -> Result<&'a Sequence, String> {
     let cid = CueId::from_raw(id);
-    doc.cue_lists()
+    doc.sequences
+        .iter()
+        .filter(|s| matches!(s.kind, SequenceKind::CueList | SequenceKind::Board))
         .find(|s| s.find(&cid).is_some())
         .map(|s| &**s)
         .ok_or_else(|| format!("cue {id} not found"))
@@ -177,6 +180,14 @@ pub fn cue_for_asset(
         .ok_or_else(|| format!("«{}» cannot be played by a cue", asset.display_name()))?;
     let params = match kind {
         kinds::AUDIO => json!({"asset": asset.id.as_str(), "bus": "Music"}),
+        kinds::DOCUMENT => json!({
+            "action": "open",
+            "asset": asset.id.as_str(),
+            "page": 1,
+            "screen": doc.screens.first().map(|s| s.name.clone()),
+            "layer": 1,
+            "on_end": "hold",
+        }),
         kinds::MEDIA => json!({
             "asset": asset.id.as_str(),
             "screen": doc.screens.first().map(|s| s.name.clone()).unwrap_or_default(),
@@ -214,11 +225,41 @@ pub fn new_cue(
     let seq = insert_list(doc, list, before)?;
     let (parent, index) = insert_position(seq, before)?;
     let mut cue = Cue::new(kind, name).with_number(&next_number_in(seq));
-    if kind == "quiz_timer" || kind == sd_model::cue::kinds::QUIZ_TIMER {
+    // The first screen by name (the engine falls back to the first screen without one).
+    let screen = doc.screens.first().map(|s| s.name.clone());
+    if kind == "document" || kind == sd_model::cue::kinds::DOCUMENT {
+        cue.kind = sd_model::cue::kinds::DOCUMENT.to_owned();
+        let first_doc_asset = doc
+            .library
+            .assets
+            .iter()
+            .find(|a| matches!(a.kind, AssetKind::Pdf | AssetKind::Pptx));
+        if name.is_empty() || name == "document" || name == "Presentation (Document)" {
+            cue.name = first_doc_asset
+                .map(|a| a.display_name().to_string())
+                .unwrap_or_else(|| "Presentation".to_owned());
+        }
+        let mut params = json!({
+            "action": "open",
+            "page": 1,
+            "layer": 1,
+            "on_end": "hold"
+        });
+        // No document in the library yet: leave the asset unset (the cue reports "`asset`
+        // is required") instead of pointing at an asset that does not exist.
+        if let Some(a) = first_doc_asset {
+            params["asset"] = json!(a.id.as_str());
+        }
+        if let Some(sc) = &screen {
+            params["screen"] = json!(sc);
+        }
+        cue.params = params;
+    } else if kind == "quiz_timer" || kind == sd_model::cue::kinds::QUIZ_TIMER {
         cue.kind = sd_model::cue::kinds::QUIZ_TIMER.to_owned();
-        cue.name = if name.is_empty() || name == "quiz_timer" { "Таймер квиза".to_owned() } else { name.to_owned() };
-        cue.params = serde_json::json!({
-            "screen": "Main",
+        if name.is_empty() || name == "quiz_timer" || name == sd_model::cue::kinds::QUIZ_TIMER {
+            cue.name = "Quiz timer".to_owned();
+        }
+        let mut params = json!({
             "layer": "2",
             "duration_sec": 30,
             "text_color": "#ffcc00",
@@ -227,12 +268,205 @@ pub fn new_cue(
             "font_style": "digital",
             "action": "start"
         });
+        if let Some(sc) = &screen {
+            params["screen"] = json!(sc);
+        }
+        cue.params = params;
     }
     Ok(CommandPayload::CueInsert {
         sequence: seq.id.clone(),
         parent,
         index,
         cue,
+    })
+}
+
+// ───────────────────────────── Board cells (BRD-*) ─────────────────────────────
+
+fn first_board(doc: &Document) -> Result<&Sequence, String> {
+    doc.sequences
+        .iter()
+        .map(|s| &**s)
+        .find(|s| s.kind == SequenceKind::Board)
+        .ok_or_else(|| "no board sequence found".to_owned())
+}
+
+fn board_column(board: &Sequence, col_idx: usize) -> Result<&Cue, String> {
+    board
+        .children
+        .get(col_idx)
+        .ok_or_else(|| format!("column index {col_idx} not found"))
+}
+
+/// A Board row: screen `screen` (id or name; empty = the project's first screen, as in the
+/// engine) and 1-based layer `layer` → `(screen index, 0-based layer index)`.
+fn board_slot(doc: &Document, screen: &str, layer: usize) -> Result<(usize, usize), String> {
+    if layer == 0 {
+        return Err("invalid board row 0".to_owned());
+    }
+    let s_idx = if screen.trim().is_empty() {
+        (!doc.screens.is_empty()).then_some(0)
+    } else {
+        doc.screens
+            .iter()
+            .position(|s| s.id.as_str() == screen || s.name == screen)
+    }
+    .ok_or_else(|| format!("screen `{screen}` not found"))?;
+    Ok((s_idx, layer - 1))
+}
+
+/// The `screen` param naming screen `s_idx`: its name (readable, what the engine resolves
+/// first), or its id when another screen shares the name.
+fn screen_param(doc: &Document, s_idx: usize) -> Value {
+    let s = &doc.screens[s_idx];
+    if doc.screens.iter().filter(|o| o.name == s.name).count() > 1 {
+        json!(s.id.as_str())
+    } else {
+        json!(s.name)
+    }
+}
+
+/// The cell of `col` on Board row `slot` — the row its `screen` / `layer` params resolve to.
+fn board_cell<'a>(doc: &Document, col: &'a Cue, slot: (usize, usize)) -> Option<&'a Cue> {
+    col.children
+        .iter()
+        .find(|c| doc.layer_slot_of(&c.params) == Some(slot))
+}
+
+/// Put `cue` into column `col_idx`, row (`screen`, `layer`) of the first Board: replaces the
+/// cell that is already there in place (one undo step, same position) or appends a new one.
+pub fn board_put_cell(
+    doc: &Document,
+    col_idx: usize,
+    screen: &str,
+    layer: usize,
+    mut cue: Cue,
+) -> Result<CommandPayload, String> {
+    let board = first_board(doc)?;
+    let col = board_column(board, col_idx)?;
+    let slot = board_slot(doc, screen, layer)?;
+    // Cell number = column.row, rows counted across all screens (unique on multi-screen boards).
+    let row = doc.screens[..slot.0]
+        .iter()
+        .map(|s| s.layers.len())
+        .sum::<usize>()
+        + slot.1
+        + 1;
+    cue.number = format!("{}.{row}", col.number);
+    Ok(match board_cell(doc, col, slot) {
+        Some(existing) => {
+            cue.id = existing.id.clone();
+            CommandPayload::CueUpdate {
+                sequence: board.id.clone(),
+                cue,
+            }
+        }
+        None => CommandPayload::CueInsert {
+            sequence: board.id.clone(),
+            parent: Some(col.id.clone()),
+            index: None,
+            cue,
+        },
+    })
+}
+
+/// Remove the cell of column `col_idx`, row (`screen`, `layer`) of the first Board.
+pub fn board_clear_cell(
+    doc: &Document,
+    col_idx: usize,
+    screen: &str,
+    layer: usize,
+) -> Result<CommandPayload, String> {
+    let board = first_board(doc)?;
+    let col = board_column(board, col_idx)?;
+    let slot = board_slot(doc, screen, layer)?;
+    let cell = board_cell(doc, col, slot).ok_or_else(|| "the cell is already empty".to_owned())?;
+    Ok(CommandPayload::CueRemove {
+        sequence: board.id.clone(),
+        id: cell.id.clone(),
+    })
+}
+
+/// A Board cell playing `asset` on row (`screen`, `layer`); empty `screen` = the first one.
+pub fn board_cell_for_asset(
+    doc: &Document,
+    asset: &str,
+    screen: &str,
+    layer: usize,
+) -> Result<Cue, String> {
+    let a = doc
+        .asset(&AssetId::from_raw(asset))
+        .ok_or_else(|| format!("asset {asset} not found"))?;
+    let screen = screen_param(doc, board_slot(doc, screen, layer)?.0);
+    let (kind, params) = match a.kind {
+        // Audio has no picture, but the cell still sits on (and is keyed by) a screen row.
+        AssetKind::Audio => (
+            kinds::AUDIO,
+            json!({"asset": asset, "layer": layer, "screen": screen, "bus": "Music"}),
+        ),
+        AssetKind::Pdf | AssetKind::Pptx => (
+            kinds::DOCUMENT,
+            json!({"asset": asset, "layer": layer, "action": "open", "screen": screen}),
+        ),
+        AssetKind::Video | AssetKind::Image => (
+            kinds::MEDIA,
+            json!({"asset": asset, "layer": layer, "screen": screen, "loop": "forever"}),
+        ),
+        _ => return Err(format!("«{}» cannot be played by a cue", a.display_name())),
+    };
+    Ok(Cue::new(kind, a.display_name()).with_params(params))
+}
+
+/// A Board cell with a quiz timer of `secs` seconds on row (`screen`, `layer`); empty
+/// `screen` = the first one.
+pub fn board_timer_cell(
+    doc: &Document,
+    screen: &str,
+    layer: usize,
+    secs: u32,
+) -> Result<Cue, String> {
+    let screen = screen_param(doc, board_slot(doc, screen, layer)?.0);
+    Ok(
+        Cue::new(kinds::QUIZ_TIMER, &format!("Timer {secs}s")).with_params(json!({
+            "screen": screen,
+            "layer": layer,
+            "duration_sec": secs,
+            "text_color": "#ffcc00",
+            "bg_color": "#181824ee",
+            "show_bg": true,
+            "font_style": "digital",
+            "action": "start"
+        })),
+    )
+}
+
+/// Rename Board column `col_idx` (one `cue.update`; its cells are kept).
+pub fn board_column_rename(
+    doc: &Document,
+    col_idx: usize,
+    name: &str,
+) -> Result<CommandPayload, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("the column name is empty".to_owned());
+    }
+    let board = first_board(doc)?;
+    let mut col = board_column(board, col_idx)?.clone();
+    col.children.clear(); // cue.update keeps existing children
+    col.name = name.to_owned();
+    Ok(CommandPayload::CueUpdate {
+        sequence: board.id.clone(),
+        cue: col,
+    })
+}
+
+/// Delete Board column `col_idx` with its cells (one `cue.remove`, one undo step).
+pub fn board_column_remove(doc: &Document, col_idx: usize) -> Result<CommandPayload, String> {
+    let board = first_board(doc)?;
+    let col = board_column(board, col_idx)?;
+    Ok(CommandPayload::CueRemove {
+        sequence: board.id.clone(),
+        id: col.id.clone(),
     })
 }
 
@@ -362,6 +596,72 @@ pub fn playlist_remove(
     Ok(CommandPayload::PlaylistRemove {
         player: p.id.clone(),
         id: pl.id.clone(),
+    })
+}
+
+/// Sort the whole playlist in a single undoable move, retaining item and queue IDs.
+pub fn playlist_sort(
+    doc: &Document,
+    player: &str,
+    playlist: &str,
+    mode: &str,
+) -> Result<Vec<CommandPayload>, String> {
+    let p = doc.player(player).ok_or("player not found")?;
+    let pl = p
+        .playlists
+        .iter()
+        .find(|pl| pl.id.as_str() == playlist)
+        .ok_or("playlist not found")?;
+    if pl.locked {
+        return Err("playlist is locked".into());
+    }
+    let (by_file, desc) = match mode {
+        "fileAsc" => (true, false),
+        "fileDesc" => (true, true),
+        "titleAsc" => (false, false),
+        "titleDesc" => (false, true),
+        _ => return Err("unknown playlist sort order".into()),
+    };
+    let keys: std::collections::HashMap<_, _> = doc
+        .library
+        .assets
+        .iter()
+        .map(|a| {
+            let file = a
+                .media_ref
+                .path_rel
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or_default();
+            let key = if by_file {
+                file
+            } else {
+                a.probe
+                    .title
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(a.display_name())
+            };
+            (&a.id, key)
+        })
+        .collect();
+    let mut sorted: Vec<_> = pl.items.iter().collect();
+    sorted.sort_by(|a, b| match (keys.get(&a.asset), keys.get(&b.asset)) {
+        (Some(a), Some(b)) => {
+            let ord = crate::fsbrowse::natural_cmp(a, b);
+            if desc { ord.reverse() } else { ord }
+        }
+        (a, b) => b.is_some().cmp(&a.is_some()),
+    });
+    Ok(if sorted.iter().copied().eq(&pl.items) {
+        vec![]
+    } else {
+        vec![CommandPayload::PlaylistItemsMove {
+            player: p.id.clone(),
+            to_playlist: pl.id.clone(),
+            ids: sorted.iter().map(|i| i.id.clone()).collect(),
+            index: Some(0),
+        }]
     })
 }
 
@@ -518,6 +818,214 @@ mod tests {
         assert!(cue_for_asset(&d, None, &asset(AssetKind::Other, "x.bin"), None).is_err());
     }
 
+    #[test]
+    fn new_document_and_quiz_cues_use_the_project_screen_and_real_assets() {
+        let mut d = doc();
+        Arc::make_mut(&mut d.screens[0]).name = "Stage".into();
+        // No document in the library: no made-up asset id.
+        let CommandPayload::CueInsert { cue, .. } =
+            new_cue(&d, None, kinds::DOCUMENT, "", None).unwrap()
+        else {
+            panic!("expected cue.insert")
+        };
+        assert!(cue.params.get("asset").is_none(), "{}", cue.params);
+        assert_eq!(cue.params["screen"], "Stage");
+        assert_eq!(cue.name, "Presentation");
+        Arc::make_mut(&mut d.library)
+            .assets
+            .push(asset(AssetKind::Pdf, "talk.pdf"));
+        let CommandPayload::CueInsert { cue, .. } =
+            new_cue(&d, None, kinds::DOCUMENT, "", None).unwrap()
+        else {
+            panic!("expected cue.insert")
+        };
+        assert_eq!(cue.params["asset"], "x");
+        assert_eq!(cue.name, "talk.pdf");
+        let CommandPayload::CueInsert { cue, .. } =
+            new_cue(&d, None, kinds::QUIZ_TIMER, "", None).unwrap()
+        else {
+            panic!("expected cue.insert")
+        };
+        assert_eq!(cue.params["screen"], "Stage");
+        assert_eq!(cue.name, "Quiz timer");
+        let CommandPayload::CueInsert { cue, .. } =
+            cue_for_asset(&d, None, &asset(AssetKind::Pdf, "talk.pdf"), None).unwrap()
+        else {
+            panic!("expected cue.insert")
+        };
+        assert_eq!(cue.params["screen"], "Stage");
+    }
+
+    #[test]
+    fn brd_board_cells_replace_in_place_and_clear() {
+        let mut d = doc();
+        let mut board = Sequence::new("Board", sd_model::cue::SequenceKind::Board);
+        let mut col = Cue::new(kinds::BOARD_COLUMN, "Intro").with_number("1");
+        col.children
+            .push(Cue::new(kinds::MEDIA, "old").with_params(json!({"asset": "x", "layer": "2"})));
+        col.children
+            .push(Cue::new(kinds::MEDIA, "other").with_params(json!({"asset": "x", "layer": 1})));
+        let old_id = col.children[0].id.clone();
+        board.children.push(col);
+        d.sequences.push(Arc::new(board));
+        Arc::make_mut(&mut d.library)
+            .assets
+            .push(asset(AssetKind::Video, "clip.mp4"));
+        let cell = board_cell_for_asset(&d, "x", "", 2).unwrap();
+        assert_eq!(cell.kind, kinds::MEDIA);
+        let CommandPayload::CueUpdate { cue, .. } = board_put_cell(&d, 0, "", 2, cell).unwrap()
+        else {
+            panic!("an occupied cell is replaced in place")
+        };
+        assert_eq!(cue.id, old_id);
+        assert_eq!(cue.number, "1.2");
+        let t = board_timer_cell(&d, "", 3, 45).unwrap();
+        assert_eq!(t.params["duration_sec"], 45);
+        assert!(matches!(
+            board_put_cell(&d, 0, "", 3, t).unwrap(),
+            CommandPayload::CueInsert {
+                parent: Some(_),
+                ..
+            }
+        ));
+        let CommandPayload::CueRemove { id, .. } = board_clear_cell(&d, 0, "", 2).unwrap() else {
+            panic!("expected cue.remove")
+        };
+        assert_eq!(id, old_id);
+        assert!(board_clear_cell(&d, 0, "", 7).is_err());
+        assert!(board_put_cell(&d, 5, "", 1, Cue::new(kinds::MEMO, "m")).is_err());
+        assert!(board_put_cell(&d, 0, "Nope", 1, Cue::new(kinds::MEMO, "m")).is_err());
+    }
+
+    /// A doc with screens «Main» (2 layers) and «Side» (2 layers) and a one-column Board whose
+    /// cells sit on Main/1 (no `screen` param = first screen) and Side/1 (by name).
+    fn two_screen_board() -> Document {
+        let mut d = doc();
+        let mut side = sd_model::entities::Screen::new("Side", 1280, 720, 30);
+        side.layers.push(sd_model::entities::Layer::new("Back"));
+        side.layers.push(sd_model::entities::Layer::new("Front"));
+        d.screens.push(Arc::new(side));
+        let mut board = Sequence::new("Board", SequenceKind::Board);
+        let mut col = Cue::new(kinds::BOARD_COLUMN, "Intro").with_number("1");
+        let mut a = Cue::new(kinds::MEDIA, "main").with_params(json!({"asset": "x", "layer": 1}));
+        a.id = CueId::from_raw("main1");
+        let mut b = Cue::new(kinds::MEDIA, "side")
+            .with_params(json!({"asset": "x", "layer": 1, "screen": "Side"}));
+        b.id = CueId::from_raw("side1");
+        col.children.push(a);
+        col.children.push(b);
+        board.children.push(col);
+        board
+            .children
+            .push(Cue::new(kinds::BOARD_COLUMN, "Next").with_number("2"));
+        d.sequences.push(Arc::new(board));
+        Arc::make_mut(&mut d.library)
+            .assets
+            .push(asset(AssetKind::Video, "clip.mp4"));
+        d
+    }
+
+    /// BRD multi-screen: a row is (screen, layer) — edits on screen B's row N never touch
+    /// screen A's layer-N cell.
+    #[test]
+    fn brd_board_cells_are_keyed_by_screen_and_layer() {
+        let d = two_screen_board();
+        let side_id = d.screens[1].id.as_str().to_owned();
+        // Replace in place on Side/1 (addressed by id or by name) → the Side cell.
+        for key in [side_id.as_str(), "Side"] {
+            let cell = board_cell_for_asset(&d, "x", key, 1).unwrap();
+            assert_eq!(cell.params["screen"], "Side");
+            let CommandPayload::CueUpdate { cue, .. } =
+                board_put_cell(&d, 0, key, 1, cell).unwrap()
+            else {
+                panic!("Side/1 is occupied")
+            };
+            assert_eq!(cue.id.as_str(), "side1");
+            assert_eq!(cue.number, "1.3", "rows are numbered across screens");
+        }
+        // Main/1 (explicit name or default) → the Main cell.
+        for key in ["", "Main"] {
+            let cell = board_cell_for_asset(&d, "x", key, 1).unwrap();
+            let CommandPayload::CueUpdate { cue, .. } =
+                board_put_cell(&d, 0, key, 1, cell).unwrap()
+            else {
+                panic!("Main/1 is occupied")
+            };
+            assert_eq!(cue.id.as_str(), "main1");
+        }
+        // Side/2 is empty even though Main/2 … and clearing targets the right screen.
+        let t = board_timer_cell(&d, "Side", 2, 10).unwrap();
+        assert_eq!(t.params["screen"], "Side");
+        assert!(matches!(
+            board_put_cell(&d, 0, "Side", 2, t).unwrap(),
+            CommandPayload::CueInsert { .. }
+        ));
+        let CommandPayload::CueRemove { id, .. } = board_clear_cell(&d, 0, "Side", 1).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(id.as_str(), "side1");
+        assert!(board_clear_cell(&d, 0, "Side", 2).is_err());
+        // Audio cells carry their screen too (they are keyed by the row they sit on).
+        let mut d2 = d.clone();
+        Arc::make_mut(&mut d2.library).assets[0].kind = AssetKind::Audio;
+        let a = board_cell_for_asset(&d2, "x", "Side", 2).unwrap();
+        assert_eq!(a.params["screen"], "Side");
+    }
+
+    /// Board cells and columns are found by the Inspector path (`cue.update`), and columns can
+    /// be renamed / deleted — each a single undoable command.
+    #[test]
+    fn brd_board_cues_edit_rename_and_delete_column_undoably() {
+        use sd_core::{Core, EventBus};
+        use sd_model::Command;
+        let d = two_screen_board();
+        let board_id = d.sequences[1].id.clone();
+        // Inspector edit of a board cell.
+        let CommandPayload::CueUpdate { sequence, cue } =
+            cue_update(&d, "side1", &json!({"name": "Renamed"})).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(sequence, board_id);
+        assert_eq!(cue.name, "Renamed");
+        assert_eq!(list_of_cue(&d, "side1").unwrap().id, board_id);
+
+        let mut core = Core::new(d, EventBus::new());
+        let board = |c: &Core| (*c.document().sequences[1]).clone();
+        let run = |core: &mut Core, build: &dyn Fn(&Document) -> Result<CommandPayload, String>| {
+            let p = build(core.document()).unwrap();
+            core.execute(Command::ui(p)).unwrap();
+        };
+
+        // An Inspector param edit (e.g. a timer's duration) applies to the board cell.
+        let patch = json!({"param": {"key": "duration_sec", "type": "number", "value": "90"}});
+        run(&mut core, &|d| cue_update(d, "side1", &patch));
+        assert_eq!(
+            board(&core).children[0].children[1].params["duration_sec"],
+            90
+        );
+
+        assert!(board_column_rename(core.document(), 0, "  ").is_err());
+        run(&mut core, &|d| board_column_rename(d, 0, "Opening"));
+        let b = board(&core);
+        assert_eq!(b.children[0].name, "Opening");
+        assert_eq!(b.children[0].children.len(), 2, "rename keeps the cells");
+
+        run(&mut core, &|d| board_column_remove(d, 0));
+        let b = board(&core);
+        assert_eq!(b.children.len(), 1);
+        assert_eq!(b.children[0].name, "Next");
+        assert!(board_column_remove(core.document(), 4).is_err());
+
+        run(&mut core, &|_| Ok(CommandPayload::Undo));
+        let b = board(&core);
+        assert_eq!(b.children.len(), 2, "one undo restores the column");
+        assert_eq!(b.children[0].children.len(), 2, "with its cells");
+        run(&mut core, &|_| Ok(CommandPayload::Undo));
+        assert_eq!(board(&core).children[0].name, "Intro");
+    }
+
     /// Two Cue Lists: gestures without an anchor go to the active list, gestures on a cue go
     /// to that cue's list; numbering is per list.
     #[test]
@@ -655,6 +1163,34 @@ mod tests {
             None
         );
         assert!(bus_update(&d, "nope", BusChange::Mute(true)).is_err());
+    }
+
+    #[test]
+    fn playlist_sort_uses_basename_or_tag() {
+        let mut d = doc();
+        let mut a = asset(AssetKind::Audio, "a/10.wav");
+        a.probe.title = Some("Alpha".into());
+        let mut b = asset(AssetKind::Audio, "z/2.wav");
+        b.id = AssetId::from_raw("b");
+        b.probe.title = Some("Zulu".into());
+        let items = vec![
+            PlaylistItem::new(a.id.clone()),
+            PlaylistItem::new(b.id.clone()),
+        ];
+        Arc::make_mut(&mut d.library).assets.extend([a, b]);
+        let pl = &mut Arc::make_mut(&mut d.players[0]).playlists[0];
+        let pl_id = pl.id.to_string();
+        pl.items = items.clone();
+        for mode in ["fileAsc", "titleDesc"] {
+            let cmd = playlist_sort(&d, "Main", &pl_id, mode).unwrap();
+            let [CommandPayload::PlaylistItemsMove { ids, .. }] = cmd.as_slice() else {
+                panic!("expected a move")
+            };
+            assert_eq!(ids, &[items[1].id.clone(), items[0].id.clone()]);
+        }
+        for mode in ["titleAsc", "fileDesc"] {
+            assert!(playlist_sort(&d, "Main", &pl_id, mode).unwrap().is_empty());
+        }
     }
 
     #[test]

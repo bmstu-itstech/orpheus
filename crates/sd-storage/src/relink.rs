@@ -172,16 +172,17 @@ pub fn relink(doc: &Document, ctx: &RelinkContext<'_>) -> Result<RelinkReport> {
     for asset in &doc.library.assets {
         let mr = &asset.media_ref;
         let mut found: Option<(PathBuf, RelinkMethod)> = None;
+        let wanted_hash = mr.sha256.as_deref().filter(|_| ctx.use_hash);
 
         if let Some(p) = resolve(&mr.path_rel, ctx.project_root, ctx.roots) {
-            if p.is_file() {
+            if p.is_file() && wanted_hash.is_none_or(|h| hash_of(&p).as_deref() == Some(h)) {
                 found = Some((p, RelinkMethod::StoredPath));
             }
         }
         if found.is_none() {
             if let Some(h) = mr.path_abs_hint.as_deref() {
                 let p = PathBuf::from(h);
-                if p.is_file() {
+                if p.is_file() && wanted_hash.is_none_or(|h| hash_of(&p).as_deref() == Some(h)) {
                     found = Some((p, RelinkMethod::AbsoluteHint));
                 }
             }
@@ -196,7 +197,7 @@ pub fn relink(doc: &Document, ctx: &RelinkContext<'_>) -> Result<RelinkReport> {
                 i
             });
             let name = file_name_of(&mr.path_rel);
-            let candidates: Vec<&PathBuf> = idx
+            let mut candidates: Vec<&PathBuf> = idx
                 .by_name
                 .get(&name)
                 .map(|v| {
@@ -206,16 +207,18 @@ pub fn relink(doc: &Document, ctx: &RelinkContext<'_>) -> Result<RelinkReport> {
                         .collect()
                 })
                 .unwrap_or_default();
-            let wanted_hash = mr.sha256.as_deref().filter(|_| ctx.use_hash);
+            candidates.sort();
+            candidates.dedup();
             found = match (candidates.len(), wanted_hash) {
                 (0, _) => None,
-                (1, _) | (_, None) => candidates
+                (1, None) => candidates
                     .first()
                     .map(|p| ((*p).clone(), RelinkMethod::NameAndSize)),
                 (_, Some(h)) => candidates
                     .iter()
                     .find(|p| hash_of(p).as_deref() == Some(h))
                     .map(|p| ((*p).clone(), RelinkMethod::NameAndSize)),
+                (_, None) => None,
             };
             if found.is_none() {
                 if let (Some(h), true) = (wanted_hash, mr.size > 0) {
@@ -326,6 +329,8 @@ mod tests {
             asset("media/original.wav", 6, None, Some(sha)),
             asset("media/gone.wav", 9, None, None),
             asset("media/song.wav", 999, None, None), // same name, wrong size
+            asset("media/song.wav", 5, None, Some("wrong".into())),
+            asset("media/ok.wav", 2, None, Some("wrong".into())),
         ]);
         let roots = MediaRoots::default();
         let r = relink(&d, &RelinkContext::new(root, &roots)).unwrap();
@@ -335,7 +340,9 @@ mod tests {
         assert_eq!(status(&r, 3), Some(RelinkMethod::Sha256));
         assert_eq!(status(&r, 4), None);
         assert_eq!(status(&r, 5), None);
-        assert_eq!(r.missing().count(), 2);
+        assert_eq!(status(&r, 6), None);
+        assert_eq!(status(&r, 7), None);
+        assert_eq!(r.missing().count(), 4);
 
         let mut d2 = d.clone();
         r.apply(&mut d2);

@@ -11,20 +11,82 @@ Rectangle {
     id: view
     property DragGhost ghost
     property bool editable: true
+    // Edit in Inspector: the cue is already selected; the host shows the Inspector.
+    signal editRequested()
     color: Theme.c.panel
 
     Rows { id: boardRows; source: "board" }
+    Rows { id: assetRows; source: "assets" }
 
-    readonly property var boardData: boardRows.count > 0 ? boardRows.get(0) : null
-    readonly property var rowDefs: (boardData && Array.isArray(boardData.rows)) ? boardData.rows : []
-    readonly property var colDefs: (boardData && Array.isArray(boardData.columns)) ? boardData.columns : []
+    // Library assets a cell can play, by group (pdf/pptx · video/image · audio).
+    function assetsOf(kinds) {
+        const rows = assetRows.items || []
+        return rows.filter(a => a && kinds.indexOf(a.kind) >= 0)
+    }
+    readonly property var docAssets: assetsOf(["pdf", "pptx"])
+    readonly property var mediaAssets: assetsOf(["video", "image"])
+    readonly property var audioAssets: assetsOf(["audio"])
 
-    readonly property int rowHeaderWidth: 160
+    function toArray(val) {
+        if (!val) return []
+        if (Array.isArray(val)) return val
+        if (val.count !== undefined) {
+            const arr = []
+            for (let i = 0; i < val.count; ++i) arr.push(val.get(i))
+            return arr
+        }
+        return []
+    }
+
+    readonly property var boardData: (boardRows.items && boardRows.items.length > 0) ? boardRows.items[0] : (boardRows.count > 0 ? boardRows.get(0) : null)
+    readonly property var rowDefs: toArray(boardData ? boardData.rows : null)
+    readonly property var colDefs: toArray(boardData ? boardData.columns : null)
+
+    readonly property int rowHeaderWidth: width < 760 ? 112 : 160
     readonly property int colWidth: 170
     readonly property int colHeaderHeight: 72
     readonly property int cellHeight: 80
 
+    // Diagnostics: `--screenshot-view board-menu` opens the cell menu of column 2, row 1;
+    // `board-colmenu` the header menu of column 1; `board-edit` opens cell 1/1 in the Inspector.
+    Timer {
+        readonly property string shot: Backend.option("screenshotView").split("@")[0]
+        interval: 900
+        running: shot === "board-menu" || shot === "board-colmenu" || shot === "board-edit"
+        onTriggered: {
+            if (shot === "board-colmenu") {
+                view.openColumnMenu(0)
+                colMenu.popup(view, 200, 60)
+                return
+            }
+            if (shot === "board-edit") {
+                const c = view.colDefs[0] ? view.colDefs[0].cells[0] : null
+                if (c) view.editCue(c.id)
+                return
+            }
+            const r = view.rowDefs[0]
+            cellMenu.colIndex = 1; cellMenu.screenId = r ? r.screen_id : ""; cellMenu.layerNum = "1"
+            cellMenu.hasCell = true; cellMenu.cellId = ""
+            cellMenu.popup(view, 400, 200); mediaMenu.popup(view, 640, 260)
+        }
+    }
     function send(o) { Backend.send(JSON.stringify(o)) }
+
+    // Select `id` (a cell or column cue) for the Inspector and ask the host to show it.
+    function editCue(id) {
+        if (!id) return
+        Backend.setView("selectedCue", id)
+        view.editRequested()
+    }
+
+    function openColumnMenu(idx) {
+        const c = view.colDefs[idx]
+        if (!c) return
+        colMenu.colIndex = idx
+        colMenu.colId = c.id
+        colMenu.colName = c.name || ""
+        colMenu.cellCount = c.cellCount || 0
+    }
 
     function launchColumn(idx) {
         Backend.launchBoardColumn(idx)
@@ -44,10 +106,12 @@ Rectangle {
         id: cellMenu
         property int colIndex: 0
         property int rowIndex: 0
+        property string screenId: ""   // the row's screen (rows are screen × layer)
         property string layerNum: "1"
         property string cellId: ""
         property bool hasCell: false
         property bool isRunning: false
+        property bool inherited: false
 
         AppMenuItem {
             text: cellMenu.isRunning ? qsTr("Stop") : qsTr("Start")
@@ -60,21 +124,157 @@ Rectangle {
                 }
             }
         }
+        AppMenuItem {
+            // An inherited cell is the earlier column's cue: editing it changes that column.
+            text: qsTr("Edit in Inspector")
+            visible: cellMenu.hasCell
+            onTriggered: view.editCue(cellMenu.cellId)
+        }
         AppMenuSeparator { visible: cellMenu.hasCell }
+        AppMenu {
+            id: docMenu
+            title: qsTr("Presentation")
+            enabled: view.editable && view.docAssets.length > 0
+            Instantiator {
+                model: view.docAssets
+                delegate: AppMenuItem {
+                    required property var modelData
+                    text: modelData.name
+                    onTriggered: Backend.setBoardCell(cellMenu.colIndex, cellMenu.screenId, cellMenu.layerNum, modelData.uid)
+                }
+                onObjectAdded: (i, o) => docMenu.insertItem(i, o)
+                onObjectRemoved: (i, o) => docMenu.removeItem(o)
+            }
+        }
+        AppMenu {
+            id: mediaMenu
+            title: qsTr("Video / image")
+            enabled: view.editable && view.mediaAssets.length > 0
+            Instantiator {
+                model: view.mediaAssets
+                delegate: AppMenuItem {
+                    required property var modelData
+                    text: modelData.name
+                    onTriggered: Backend.setBoardCell(cellMenu.colIndex, cellMenu.screenId, cellMenu.layerNum, modelData.uid)
+                }
+                onObjectAdded: (i, o) => mediaMenu.insertItem(i, o)
+                onObjectRemoved: (i, o) => mediaMenu.removeItem(o)
+            }
+        }
+        AppMenu {
+            id: audioMenu
+            title: qsTr("Audio")
+            enabled: view.editable && view.audioAssets.length > 0
+            Instantiator {
+                model: view.audioAssets
+                delegate: AppMenuItem {
+                    required property var modelData
+                    text: modelData.name
+                    onTriggered: Backend.setBoardCell(cellMenu.colIndex, cellMenu.screenId, cellMenu.layerNum, modelData.uid)
+                }
+                onObjectAdded: (i, o) => audioMenu.insertItem(i, o)
+                onObjectRemoved: (i, o) => audioMenu.removeItem(o)
+            }
+        }
+        AppMenuSeparator { }
         AppMenuItem {
             text: qsTr("⏱ Add Quiz Timer (30s)")
-            onTriggered: Backend.addTimerToBoard(cellMenu.colIndex, cellMenu.layerNum, 30)
+            enabled: view.editable
+            onTriggered: Backend.addTimerToBoard(cellMenu.colIndex, cellMenu.screenId, cellMenu.layerNum, 30)
         }
         AppMenuItem {
             text: qsTr("⏱ Add Quiz Timer (60s)")
-            onTriggered: Backend.addTimerToBoard(cellMenu.colIndex, cellMenu.layerNum, 60)
+            enabled: view.editable
+            onTriggered: Backend.addTimerToBoard(cellMenu.colIndex, cellMenu.screenId, cellMenu.layerNum, 60)
         }
         AppMenuSeparator { }
         AppMenuItem {
             text: qsTr("Clear cell")
-            enabled: cellMenu.hasCell
-            onTriggered: Backend.clearBoardCell(cellMenu.colIndex, cellMenu.layerNum)
+            // An inherited cell belongs to an earlier column: nothing to clear here.
+            enabled: view.editable && cellMenu.hasCell && !cellMenu.inherited
+            onTriggered: Backend.clearBoardCell(cellMenu.colIndex, cellMenu.screenId, cellMenu.layerNum)
         }
+    }
+
+    AppMenu {
+        id: colMenu
+        property int colIndex: 0
+        property string colId: ""
+        property string colName: ""
+        property int cellCount: 0
+        AppMenuItem { text: qsTr("Launch column"); onTriggered: view.launchColumn(colMenu.colIndex) }
+        AppMenuItem { text: qsTr("Edit in Inspector"); onTriggered: view.editCue(colMenu.colId) }
+        AppMenuSeparator { }
+        AppMenuItem {
+            text: qsTr("Rename column…")
+            enabled: view.editable
+            onTriggered: {
+                colRename.colIndex = colMenu.colIndex
+                colRenameField.text = colMenu.colName
+                colRename.open()
+            }
+        }
+        AppMenuItem {
+            text: qsTr("Delete column…")
+            enabled: view.editable
+            onTriggered: {
+                colDelete.colIndex = colMenu.colIndex
+                colDelete.name = colMenu.colName
+                colDelete.cells = colMenu.cellCount
+                colDelete.open()
+            }
+        }
+    }
+
+    Sheet {
+        id: colRename
+        title: qsTr("Rename Column")
+        width: 420
+        property int colIndex: 0
+        function accept() {
+            if (colRenameField.text.trim() !== "")
+                Backend.renameBoardColumn(colIndex, colRenameField.text.trim())
+            close()
+        }
+        onOpened: { colRenameField.forceActiveFocus(); colRenameField.selectAll() }
+        ColumnLayout {
+            width: parent.width
+            spacing: Theme.sp.sm
+            Label { text: qsTr("New column name:") }
+            Field {
+                id: colRenameField
+                Layout.fillWidth: true
+                onAccepted: colRename.accept()
+            }
+        }
+        footer: [
+            Btn { text: qsTr("Cancel"); kind: "ghost"; onClicked: colRename.close() },
+            Btn { text: qsTr("Rename"); kind: "primary"; enabled: colRenameField.text.trim() !== ""; onClicked: colRename.accept() }
+        ]
+    }
+
+    Sheet {
+        id: colDelete
+        property int colIndex: 0
+        property string name: ""
+        property int cells: 0
+        title: qsTr("Delete the column?")
+        width: 440
+        Label {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+            text: qsTr("“%1” will be deleted together with its cells (%2). Running cues keep playing. This can be undone (⌘/Ctrl+Z).")
+                      .arg(colDelete.name).arg(colDelete.cells)
+        }
+        footer: [
+            Btn { text: qsTr("Cancel"); onClicked: colDelete.close() },
+            Btn {
+                text: qsTr("Delete")
+                kind: "danger"
+                onClicked: { Backend.removeBoardColumn(colDelete.colIndex); colDelete.close() }
+            }
+        ]
     }
 
     // Top action bar
@@ -109,7 +309,7 @@ Rectangle {
                 Label {
                     id: colCountLabel
                     anchors.centerIn: parent
-                    text: qsTr("%1 columns").arg((colDefs || []).length)
+                    text: qsTr("%n column(s)", "", (colDefs || []).length)
                     font.pixelSize: Theme.f.sm
                     color: Theme.c.textDim
                 }
@@ -118,7 +318,7 @@ Rectangle {
             Item { Layout.fillWidth: true }
 
             Btn {
-                visible: !!boardData && view.editable
+                visible: !!boardData && (colDefs || []).length > 0 && view.editable
                 text: qsTr("+ Add Column")
                 kind: "ghost"
                 onClicked: view.addColumn()
@@ -142,7 +342,7 @@ Rectangle {
 
             Label {
                 Layout.alignment: Qt.AlignHCenter
-                text: qsTr("No Board Sequence")
+                text: view.boardData ? qsTr("The board has no columns") : qsTr("No Board Sequence")
                 font.pixelSize: Theme.f.xl
                 font.bold: true
                 color: Theme.c.text
@@ -150,15 +350,20 @@ Rectangle {
 
             Label {
                 Layout.alignment: Qt.AlignHCenter
+                Layout.maximumWidth: Math.max(200, view.width - 64)
                 text: qsTr("Create a Board to organise scenes in a 2D column grid (Millumin-style dashboard).")
                 color: Theme.c.textDim
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+                horizontalAlignment: Text.AlignHCenter
             }
 
             Btn {
                 Layout.alignment: Qt.AlignHCenter
-                text: qsTr("+ Create Board Sequence")
+                text: view.boardData ? qsTr("+ Add Column") : qsTr("+ Create Board Sequence")
                 kind: "primary"
-                onClicked: view.createBoard()
+                visible: view.editable
+                onClicked: view.boardData ? view.addColumn() : view.createBoard()
             }
         }
     }
@@ -184,7 +389,7 @@ Rectangle {
 
             Label {
                 anchors.centerIn: parent
-                text: qsTr("Layers \\ Moments")
+                text: qsTr("Layers / Moments")
                 font.pixelSize: Theme.f.sm
                 font.bold: true
                 color: Theme.c.textDim
@@ -222,6 +427,13 @@ Rectangle {
                         height: view.colHeaderHeight
                         color: modelData && modelData.is_standby ? Qt.rgba(0.2, 0.45, 0.3, 0.25) : Theme.c.bg
                         border.color: modelData && modelData.is_standby ? Theme.c.accent : Theme.c.border
+
+                        // Right-click: column menu (launch, edit, rename, delete).
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.RightButton
+                            onClicked: { view.openColumnMenu(index); colMenu.popup() }
+                        }
 
                         Rectangle {
                             anchors.top: parent.top
@@ -420,7 +632,14 @@ Rectangle {
                                 width: view.colWidth
                                 height: view.cellHeight
                                 readonly property int rowIndex: index
-                                readonly property var cellData: columnData && columnData.cells && columnData.cells[rowIndex] ? columnData.cells[rowIndex] : null
+                                // Read from the parsed rows (plain JS objects): the delegate's `modelData`
+                                // is a converted copy whose nested arrays are not JS arrays.
+                                function getCell(cIdx, rIdx) {
+                                    const col = view.colDefs[cIdx]
+                                    const cells = col ? col.cells : null
+                                    return cells && rIdx < cells.length ? (cells[rIdx] || null) : null
+                                }
+                                readonly property var cellData: getCell(colCellCol.colIndex, cellBox.rowIndex)
 
                                 color: {
                                     if (!cellData) return Theme.c.panel
@@ -441,14 +660,17 @@ Rectangle {
                                     hoverEnabled: true
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                                     onClicked: (mouse) => {
-                                        const lNum = rowDefs && rowDefs[rowIndex] ? String((rowDefs[rowIndex].layer_index || 0) + 1) : "1"
+                                        const row = rowDefs ? rowDefs[cellBox.rowIndex] : null
+                                        const lNum = row ? String((row.layer_index || 0) + 1) : "1"
+                                        cellMenu.screenId = row ? (row.screen_id || "") : ""
                                         if (mouse.button === Qt.RightButton) {
-                                            cellMenu.colIndex = colIndex
-                                            cellMenu.rowIndex = rowIndex
+                                            cellMenu.colIndex = colCellCol.colIndex
+                                            cellMenu.rowIndex = cellBox.rowIndex
                                             cellMenu.layerNum = lNum
                                             cellMenu.cellId = cellBox.cellData ? cellBox.cellData.id : ""
                                             cellMenu.hasCell = !!cellBox.cellData
-                                            cellMenu.isRunning = cellBox.cellData && cellBox.cellData.cueState === "running"
+                                            cellMenu.isRunning = !!cellBox.cellData && cellBox.cellData.cueState === "running"
+                                            cellMenu.inherited = !!cellBox.cellData && !!cellBox.cellData.is_inherited
                                             cellMenu.popup()
                                             return
                                         }
@@ -459,12 +681,13 @@ Rectangle {
                                                 view.send({ kind: "cue.start", cue: { id: cellBox.cellData.id } })
                                             }
                                         } else {
-                                            cellMenu.colIndex = colIndex
-                                            cellMenu.rowIndex = rowIndex
+                                            cellMenu.colIndex = colCellCol.colIndex
+                                            cellMenu.rowIndex = cellBox.rowIndex
                                             cellMenu.layerNum = lNum
                                             cellMenu.cellId = ""
                                             cellMenu.hasCell = false
                                             cellMenu.isRunning = false
+                                            cellMenu.inherited = false
                                             cellMenu.popup()
                                         }
                                     }
@@ -474,12 +697,22 @@ Rectangle {
                                     id: cellDrop
                                     anchors.fill: parent
                                     keys: ["asset", "text/uri-list"]
+                                    enabled: view.editable
                                     onDropped: (d) => {
-                                        if (rowDefs && rowDefs[rowIndex]) {
-                                            const layerNum = String((rowDefs[rowIndex].layer_index || 0) + 1)
+                                        if (rowDefs && rowDefs[cellBox.rowIndex]) {
+                                            const row = rowDefs[cellBox.rowIndex]
+                                            const screenId = row.screen_id || ""
+                                            const layerNum = String((row.layer_index || 0) + 1)
                                             if (d.keys.indexOf("asset") >= 0 && d.source && d.source.payload) {
-                                                Backend.setBoardCell(colIndex, layerNum, d.source.payload)
+                                                Backend.setBoardCell(colCellCol.colIndex, screenId, layerNum, d.source.payload)
                                                 d.accept()
+                                            } else if (d.hasUrls && d.urls.length > 0) {
+                                                const path = FsBrowser.toPath(d.urls[0].toString())
+                                                const imported = path !== "" ? Backend.importFileNow(path) : ""
+                                                if (imported !== "") {
+                                                    Backend.setBoardCell(colCellCol.colIndex, screenId, layerNum, imported)
+                                                    d.accept()
+                                                }
                                             }
                                         }
                                     }

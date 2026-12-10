@@ -145,6 +145,7 @@ docs/          ADR, схемы API, руководство (mdBook), этало�
 - [docs/traceability.md](docs/traceability.md) — требование → код → тест.
 - [docs/reference-hardware.md](docs/reference-hardware.md) — эталонное железо для проверки NFR.
 - [docs/release-checklist.md](docs/release-checklist.md) — чек-лист релиза.
+- [packaging/portable/README.md](packaging/portable/README.md) — однофайловый запуск с флешки, пути данных и сборка для каждой ОС.
 - [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) ·
   [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md)
 

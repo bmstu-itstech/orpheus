@@ -35,6 +35,13 @@ jobs:
         run: cargo fmt --all -- --check
       - name: cargo xtask check-deps (§8.8)
         run: cargo xtask check-deps
+      - name: Regenerate API and SDK schemas
+        run: |
+          cargo xtask gen-schemas
+          test -z "$(git status --porcelain -- docs/api sdk/schemas)"
+      - name: Build the TypeScript SDK package
+        working-directory: sdk/typescript
+        run: npm ci && npm pack --dry-run
 
   test:
     name: test (${{ matrix.name }})
@@ -65,7 +72,12 @@ jobs:
           # cpal (ALSA) and midir need these. Qt 6 / libmpv / PDFium will be added together
           # with sd-ui / sd-video / sd-docs (spikes S-1, S-2, S-4).
           sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
-      - name: Clippy (-D warnings)
+      - name: Install Qt for the GUI workspace
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          modules: 'qtshadertools'
+      - name: Clippy (all workspace targets)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --workspace --locked

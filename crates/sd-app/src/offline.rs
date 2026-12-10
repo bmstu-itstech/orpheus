@@ -283,6 +283,10 @@ fn max_step(samples: &[f32]) -> f32 {
 
 /// Render `seconds` of the show at `root` (started with GO in Auto mode) into a stereo WAV.
 pub fn render_audio(root: &Path, out: &Path, seconds: f64) -> Result<RenderReport> {
+    anyhow::ensure!(
+        seconds.is_finite() && seconds > 0.0,
+        "render duration must be finite and positive"
+    );
     let mut show = OfflineShow::open(root)?;
     let rate = show.sample_rate();
     show.command_from(

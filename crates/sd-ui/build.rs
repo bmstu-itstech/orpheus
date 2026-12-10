@@ -177,6 +177,7 @@ fn main() {
         .files([
             "src/bridge/backend.rs",
             "src/bridge/fsbrowse.rs",
+            "src/bridge/midi.rs",
             "src/bridge/native.rs",
             "src/bridge/screen_transform.rs",
             "src/bridge/timeline.rs",

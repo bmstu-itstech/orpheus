@@ -35,7 +35,16 @@ fn demo_path() -> PathBuf {
 pub fn demo(args: &[String]) -> Result<()> {
     let path = demo_path();
     run(cargo()
-        .args(["run", "--quiet", "-p", "sd-cli", "--", "demo"])
+        .args([
+            "run",
+            "--quiet",
+            "-p",
+            "sd-cli",
+            "--bin",
+            "orpheus-cli",
+            "--",
+            "demo",
+        ])
         .arg(&path)
         .args(args))
 }
@@ -160,6 +169,15 @@ pub fn check(args: &[String]) -> Result<()> {
         };
         cmd_outcome(
             Command::new(qmllint)
+                .arg("-I")
+                .arg(
+                    Path::new(
+                        metadata()?["target_directory"]
+                            .as_str()
+                            .context("missing target directory")?,
+                    )
+                    .join("cxxqt/qml_modules"),
+                )
                 .args(&files)
                 .current_dir(workspace_root()),
         )
@@ -231,23 +249,76 @@ pub fn gen_schemas(args: &[String]) -> Result<()> {
             .arg(&out)
             .args(args))?;
 
-        run(cargo()
-            .args([
-                "run",
-                "-p",
-                "sd-plugin-api",
-                "--example",
-                "gen-plugin-schemas",
-                "--",
-            ])
-            .arg(&sdk_schemas)
-            .args(args))?;
+        for entry in std::fs::read_dir(&out)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let s = name.to_string_lossy();
+            if s.starts_with("plugin-") && s.ends_with(".schema.json") {
+                std::fs::copy(entry.path(), sdk_schemas.join(&name))?;
+            }
+        }
     }
 
     Ok(())
 }
 
 /// `cargo xtask package` — release build + staging directory `dist/orpheus-<ver>-<platform>/`.
+pub fn portable_stage(args: &[String]) -> Result<()> {
+    let [dir] = args else {
+        bail!("portable-stage needs a new staging directory");
+    };
+    let stage = PathBuf::from(dir);
+    std::fs::create_dir(&stage).context("portable staging directory must be new")?;
+    let stage = stage.canonicalize()?;
+    run(cargo().args(["build", "--release", "--locked", "-p", "sd-app"]))?;
+    let meta = metadata()?;
+    let exe = Path::new(
+        meta["target_directory"]
+            .as_str()
+            .context("missing target directory")?,
+    )
+    .join("release")
+    .join(format!("orpheus{}", std::env::consts::EXE_SUFFIX));
+    let version = package(&meta, "sd-app")
+        .and_then(|p| p["version"].as_str())
+        .context("no version")?;
+    match std::env::consts::OS {
+        "macos" => {
+            if !crate::package_macos::assemble_app(&stage, &exe, version, true)?.qt_deployed {
+                bail!("portable release requires macdeployqt");
+            }
+        }
+        "windows" => {
+            let bin = stage.join("bin");
+            std::fs::create_dir(&bin)?;
+            let app = bin.join("orpheus.exe");
+            std::fs::copy(exe, &app)?;
+            run(Command::new("windeployqt")
+                .args(["--release", "--compiler-runtime", "--qmldir"])
+                .arg(workspace_root().join("qml"))
+                .arg(app))?;
+        }
+        "linux" => {
+            if crate::util::which("linuxdeploy").is_none() {
+                bail!("linuxdeploy and linuxdeploy-plugin-qt are required");
+            }
+            let bin = stage.join("bin");
+            std::fs::create_dir(&bin)?;
+            std::fs::copy(exe, bin.join("orpheus"))?;
+            crate::package_linux::package(&stage, &bin, version, true)?;
+            std::fs::remove_dir_all(bin)?;
+            for entry in std::fs::read_dir(&stage)? {
+                let path = entry?.path();
+                if path.extension().is_some_and(|e| e == "AppImage") {
+                    std::fs::remove_file(path)?;
+                }
+            }
+        }
+        other => bail!("unsupported platform {other}"),
+    }
+    Ok(())
+}
+
 pub fn package_dist(args: &[String]) -> Result<()> {
     let mut deploy = true;
     let mut dmg = true;

@@ -39,7 +39,7 @@ Row {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: { tabs.current = tab.index; tabs.picked(tab.index) }
+                onClicked: tabs.picked(tab.index)
             }
         }
     }
