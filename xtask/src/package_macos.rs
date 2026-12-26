@@ -250,6 +250,7 @@ pub fn assemble_app(
         if fixed > 0 {
             println!("package: fixed {fixed} library link(s)/plugin(s) macdeployqt left broken");
         }
+        ensure_rpath(&macos.join(&exe), "@executable_path/../Frameworks")?;
         // install_name_tool invalidates signatures; Apple Silicon refuses to load unsigned
         // or broken-signature code, so re-sign ad hoc (no identity, no notarization).
         run(Command::new("codesign")
@@ -273,6 +274,21 @@ pub fn assemble_app(
         qt_deployed,
         notes,
     })
+}
+
+/// Ensure `bin` has `rpath` in its `LC_RPATH` list so `@rpath/Qt*.framework/...` resolves
+/// inside `Orpheus.app/Contents/Frameworks` even when `macdeployqt` does not add it.
+fn ensure_rpath(bin: &Path, rpath: &str) -> Result<()> {
+    let want = format!("path {rpath} ");
+    let has = crate::util::capture("otool", [std::ffi::OsStr::new("-l"), bin.as_os_str()])
+        .is_some_and(|out| out.lines().any(|l| l.trim().starts_with(&want)));
+    if !has {
+        run(Command::new("install_name_tool")
+            .args(["-add_rpath", rpath])
+            .arg(bin))
+        .context("install_name_tool -add_rpath failed")?;
+    }
+    Ok(())
 }
 
 /// Dependency of a Mach-O file that should point into `Contents/Frameworks/` but does not:

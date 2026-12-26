@@ -102,8 +102,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libasound2-dev pkg-config dpkg-dev patchelf desktop-file-utils file \
+            libasound2-dev pkg-config dpkg-dev patchelf desktop-file-utils file lld \
             libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev
+          echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld" >> "$GITHUB_ENV"
           mkdir -p "$PWD/ci-tools"
           ARCH="${{ matrix.linux_arch }}"
           curl -fsSL -o "$PWD/ci-tools/linuxdeploy" \
