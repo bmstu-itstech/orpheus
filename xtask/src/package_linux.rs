@@ -218,6 +218,7 @@ pub fn package(dist: &Path, bin_dir: &Path, version: &str, deploy: bool) -> Resu
             cmd.current_dir(dist)
                 .env("QML_SOURCES_PATHS", workspace_root().join("qml"))
                 .env("VERSION", version)
+                .env("NO_STRIP", "true")
                 .arg("--appdir")
                 .arg(&appdir)
                 .args(["--plugin", "qt"]);
