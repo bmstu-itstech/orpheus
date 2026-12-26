@@ -21,7 +21,7 @@ mlua = { version = "0.11.6", features = ["luau", "serialize"] }
 # `.sdplugin` archives (MIT); same version/features as sd-docs
 zip = { version = "7.3.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 semver = "1.0.28"
-sha2 = "0.10.8"
+sha2 = "0.11.0"
 
 [dev-dependencies]
 tempfile = "3.27.0"
