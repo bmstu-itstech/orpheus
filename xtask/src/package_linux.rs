@@ -142,7 +142,7 @@ fn build_deb(dist: &Path, appdir: &Path, version: &str) -> Result<Option<PathBuf
          Section: sound\n\
          Priority: optional\n\
          Architecture: {arch}\n\
-         Maintainer: Orpheus contributors <https://github.com/orpheus-show/orpheus>\n\
+         Maintainer: Orpheus contributors <https://github.com/bmstu-itstech/orpheus>\n\
          Description: Open-source show controller for audio, video, and presentations\n\
          \x20 Cue-based audio, multi-screen video, PDF/PPTX presentation playback,\n\
          \x20 boards, timelines, and OSC/MIDI/HTTP control for live events.\n"

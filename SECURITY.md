@@ -15,7 +15,7 @@ Orpheus находится на стадии **pre-alpha** (этапы M0/M1); �
 **Не создавайте публичный issue** для уязвимостей.
 
 1. Используйте приватный канал GitHub: **Security → Report a vulnerability**
-   (<https://github.com/orpheus-show/orpheus/security/advisories/new>).
+   (<https://github.com/bmstu-itstech/orpheus/security/advisories/new>).
 2. Опишите: затронутую версию/коммит и ОС, шаги воспроизведения, ожидаемое и фактическое
    поведение, оценку влияния. Приложите минимальный пример (файл проекта, PDF/PPTX, плагин),
    если можно.

@@ -19,4 +19,4 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/orpheus-show/orpheus"
+Homepage = "https://github.com/bmstu-itstech/orpheus"

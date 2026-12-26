@@ -1,13 +1,13 @@
 # Участие в разработке
 
-Полные правила — в [`CONTRIBUTING.md`](https://github.com/orpheus-show/orpheus/blob/main/CONTRIBUTING.md)
+Полные правила — в [`CONTRIBUTING.md`](https://github.com/bmstu-itstech/orpheus/blob/main/CONTRIBUTING.md)
 в корне репозитория. Коротко:
 
 - работа через небольшие PR (ориентир ≤ 400 строк диффа), Conventional Commits;
 - ID требований ТЗ (`AUD-12`, `ARC-17`, …) — в именах тестов, коммитах и описаниях PR;
 - сначала тесты; перед PR — `cargo xtask check`;
 - новая зависимость или архитектурное решение — только с ADR в
-  [`docs/adr/`](https://github.com/orpheus-show/orpheus/tree/main/docs/adr)
+  [`docs/adr/`](https://github.com/bmstu-itstech/orpheus/tree/main/docs/adr)
   (шаблон `0000-template.md`);
 - правила зависимостей между crate'ами проверяет `cargo xtask check-deps` (см.
   [Архитектура](architecture.md)).

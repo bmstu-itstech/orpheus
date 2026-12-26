@@ -10,4 +10,4 @@ src = "src"
 build-dir = "book"
 
 [output.html]
-git-repository-url = "https://github.com/orpheus-show/orpheus"
+git-repository-url = "https://github.com/bmstu-itstech/orpheus"

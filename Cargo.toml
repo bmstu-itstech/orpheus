@@ -8,7 +8,7 @@ version = "1.0.0-beta.1"
 edition = "2024"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/orpheus-show/orpheus"
+repository = "https://github.com/bmstu-itstech/orpheus"
 authors = ["Orpheus contributors"]
 
 [workspace.dependencies]

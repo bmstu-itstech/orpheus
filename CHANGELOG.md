@@ -270,5 +270,5 @@
 - Нет soak-теста 1 ч / 8 ч на эталонном железе (NFR-02/08).
 
 
-[Unreleased]: https://github.com/orpheus-show/orpheus/commits/main
-[0.1.0]: https://github.com/orpheus-show/orpheus/releases/tag/v0.1.0
+[1.0.0-beta.1]: https://github.com/bmstu-itstech/orpheus/releases/tag/v1.0.0-beta.1
+[0.1.0]: https://github.com/bmstu-itstech/orpheus/releases/tag/v0.1.0

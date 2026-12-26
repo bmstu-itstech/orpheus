@@ -8,7 +8,7 @@
 
 Аудио, многоэкранное видео до 4K, презентации PDF/PPTX, Cue List, Board, Timeline и веб-пульт с телефона — в одном приложении на **Rust** + **Qt 6 / QML**.
 
-[![Version](https://img.shields.io/badge/release-v1.0.0--beta.1-blue)](https://github.com/orpheus-show/orpheus/releases)
+[![Version](https://img.shields.io/badge/release-v1.0.0--beta.1-blue)](https://github.com/bmstu-itstech/orpheus/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0--or--later-green)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20(x64%20%2F%20ARM64)-informational)](#скачать-и-установить)
 
@@ -32,7 +32,7 @@
 
 ## Скачать и установить
 
-Готовые сборки для **x86_64** и **ARM64** доступны на странице [**GitHub Releases**](https://github.com/orpheus-show/orpheus/releases).
+Готовые сборки для **x86_64** и **ARM64** доступны на странице [**GitHub Releases**](https://github.com/bmstu-itstech/orpheus/releases).
 
 Для каждой ОС доступны два варианта — оба представляют собой **один файл**:
 - **Установка** — классическая установка в систему (приложение появляется в меню «Пуск» / Launchpad / меню приложений).
@@ -60,7 +60,7 @@
 ### macOS и Linux
 
 ```bash
-git clone https://github.com/orpheus-show/orpheus.git
+git clone https://github.com/bmstu-itstech/orpheus.git
 cd orpheus
 
 # Вариант 1: собрать и установить в систему (список приложений)
@@ -76,7 +76,7 @@ cd orpheus
 ### Windows (PowerShell)
 
 ```powershell
-git clone https://github.com/orpheus-show/orpheus.git
+git clone https://github.com/bmstu-itstech/orpheus.git
 cd orpheus
 
 # Вариант 1: собрать и установить в систему (меню «Пуск» / Inno Setup)
