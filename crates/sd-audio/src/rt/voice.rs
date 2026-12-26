@@ -144,16 +144,25 @@ mod seek_tests {
         src_shared.primed.store(true, Ordering::Release);
         let mut out = [0.0f32; 128];
         let mut scratch = [0.0f32; 128];
-        assert_eq!(v.render(&mut out, &mut scratch, 64, 0, &mut ctx), Outcome::Alive);
+        assert_eq!(
+            v.render(&mut out, &mut scratch, 64, 0, &mut ctx),
+            Outcome::Alive
+        );
         assert_eq!(out[0], 0.0);
         assert_eq!(out[126], 63.0);
 
         // Ring is empty for blocks 1 and 2 (frames 64..192) -> 2 underruns, 128 missed frames.
         out.fill(0.0);
-        assert_eq!(v.render(&mut out, &mut scratch, 64, 64, &mut ctx), Outcome::Alive);
+        assert_eq!(
+            v.render(&mut out, &mut scratch, 64, 64, &mut ctx),
+            Outcome::Alive
+        );
         assert!(out.iter().all(|&s| s == 0.0));
         out.fill(0.0);
-        assert_eq!(v.render(&mut out, &mut scratch, 64, 128, &mut ctx), Outcome::Alive);
+        assert_eq!(
+            v.render(&mut out, &mut scratch, 64, 128, &mut ctx),
+            Outcome::Alive
+        );
         assert!(out.iter().all(|&s| s == 0.0));
         assert_eq!(shared.underruns.load(Ordering::Relaxed), 2);
 
@@ -161,7 +170,10 @@ mod seek_tests {
         // (64..192) and play frames 192..256 so audio is back in exact sync with video.
         push_ramp(&mut tx, 64, 256);
         out.fill(0.0);
-        assert_eq!(v.render(&mut out, &mut scratch, 64, 192, &mut ctx), Outcome::Alive);
+        assert_eq!(
+            v.render(&mut out, &mut scratch, 64, 192, &mut ctx),
+            Outcome::Alive
+        );
         // After the 4-frame anti-click micro-fade, sample k equals 192 + k.
         assert_eq!(out[10 * 2], 202.0);
         assert_eq!(out[63 * 2], 255.0);

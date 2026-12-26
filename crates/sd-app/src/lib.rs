@@ -21,7 +21,6 @@ pub mod control_out;
 pub mod demo;
 pub mod diagnostics;
 pub mod midi;
-mod yandex_music;
 pub mod null_video;
 pub mod offline;
 pub mod plugins;
@@ -29,5 +28,6 @@ pub mod resolver;
 pub mod runtime;
 pub mod shell;
 pub mod ui_services;
+mod yandex_music;
 
 pub use runtime::{AppRuntime, AudioMode, RuntimeOptions};

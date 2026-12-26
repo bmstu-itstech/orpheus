@@ -199,7 +199,9 @@ mod tests {
     fn bld_23_iss_script_matches_the_xtask_contract() {
         let iss = std::fs::read_to_string(workspace_root().join("packaging/windows/orpheus.iss"))
             .unwrap();
-        assert!(iss.contains("OutputBaseFilename=Orpheus-{#AppVersion}-windows-{#ArchSuffix}-setup"));
+        assert!(
+            iss.contains("OutputBaseFilename=Orpheus-{#AppVersion}-windows-{#ArchSuffix}-setup")
+        );
         for d in [
             "AppVersion",
             "ArchSuffix",

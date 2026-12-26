@@ -52,29 +52,41 @@ jobs:
           - name: windows-x64
             os: windows-latest
             runtime: WINDOWS_X64
+            qt_host: ''
             qt_arch: win64_msvc2022_64
+            msvc_arch: x64
             suffix: '.exe'
           - name: windows-arm64
             os: windows-11-arm
             runtime: WINDOWS_ARM64
-            qt_arch: win64_msvc2022_arm64_cross_compiled
+            qt_host: windows_arm64
+            qt_arch: win64_msvc2022_arm64
+            msvc_arch: arm64
             suffix: '.exe'
           - name: macos-arm64
             os: macos-14
             runtime: MACOS_ARM64
+            qt_host: ''
+            qt_arch: ''
             suffix: ''
           - name: macos-x64
             os: macos-15-intel
             runtime: MACOS_X64
+            qt_host: ''
+            qt_arch: ''
             suffix: ''
           - name: linux-x64
             os: ubuntu-22.04
             runtime: LINUX_X64
+            qt_host: ''
+            qt_arch: ''
             linux_arch: x86_64
             suffix: ''
           - name: linux-arm64
             os: ubuntu-24.04-arm
             runtime: LINUX_ARM64
+            qt_host: linux_arm64
+            qt_arch: linux_gcc_arm64
             linux_arch: aarch64
             suffix: ''
     steps:
@@ -113,10 +125,17 @@ jobs:
             choco install innosetup -y --no-progress
           }
 
+      - name: Set up MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc_arch }}
+
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
-          arch: ${{ matrix.qt_arch || '' }}
+          host: ${{ matrix.qt_host }}
+          arch: ${{ matrix.qt_arch }}
           modules: 'qtshadertools'
 
       - uses: actions/setup-go@v5

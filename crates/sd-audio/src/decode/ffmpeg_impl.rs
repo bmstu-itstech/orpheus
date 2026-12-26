@@ -378,18 +378,10 @@ impl Decoder for FfmpegAudioDecoder {
                 self.rem_len += take;
                 offset = take;
                 if self.rem_len == 8 {
-                    let l = f32::from_le_bytes([
-                        self.rem[0],
-                        self.rem[1],
-                        self.rem[2],
-                        self.rem[3],
-                    ]);
-                    let r = f32::from_le_bytes([
-                        self.rem[4],
-                        self.rem[5],
-                        self.rem[6],
-                        self.rem[7],
-                    ]);
+                    let l =
+                        f32::from_le_bytes([self.rem[0], self.rem[1], self.rem[2], self.rem[3]]);
+                    let r =
+                        f32::from_le_bytes([self.rem[4], self.rem[5], self.rem[6], self.rem[7]]);
                     out.push(l);
                     out.push(r);
                     frames += 1;

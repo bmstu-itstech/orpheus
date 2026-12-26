@@ -19,8 +19,8 @@ use super::timeline::Timeline;
 use super::{OpenParams, SourceInfo, SourceStatus, VideoSource};
 use crate::error::VideoError;
 use crate::texture::Texture;
-pub use decoder::{effective_rate, output_size};
 use decoder::{DecodeJob, DecodedFrame, DecoderEvent, DecoderHandle};
+pub use decoder::{effective_rate, output_size};
 pub use locate::{FfmpegPaths, locate};
 pub use probe::{MediaProbe, probe, probe_with};
 
