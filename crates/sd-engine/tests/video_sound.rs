@@ -243,12 +243,14 @@ fn vid_40_armed_video_preloads_its_sound_and_starts_with_a_short_lead() {
 fn vid_40_bus_volume_mute_and_silent_files() {
     // explicit bus + volume
     let mut r = Rig::new(
-        vec![json!({ "asset": "loud", "screen": "Main", "bus": "SFX", "volume_db": -6.0 })],
+        vec![
+            json!({ "asset": "loud", "screen": "Main", "bus": "Presentation", "volume_db": -6.0 }),
+        ],
         |_| {},
     );
     r.go("1");
     let (_, _, bus, _, gain, _) = r.starts()[0].clone();
-    assert_eq!((bus, gain), (r.bus("SFX"), -6.0));
+    assert_eq!((bus, gain), (r.bus("Presentation"), -6.0));
 
     // a `Video` bus is the default when the project has one
     let mut r = Rig::new(vec![media("clip")], |d| {

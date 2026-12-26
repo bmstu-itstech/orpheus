@@ -25,6 +25,9 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "json
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "net", "sync", "time", "macros"] }
 # optional CORS (MIT)
 tower-http = { version = "0.7.1", default-features = false, features = ["cors"] }
+qrcodegen = "1.8"
+if-addrs = "0.14"
+getrandom = "0.4"
 
 [dev-dependencies]
 proptest.workspace = true

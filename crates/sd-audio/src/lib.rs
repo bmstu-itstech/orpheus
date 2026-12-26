@@ -27,6 +27,8 @@ pub mod lufs;
 mod meter;
 pub mod peaks;
 pub mod rt;
+mod spectrum;
+pub mod track_features;
 pub mod wav;
 
 pub use backend::{AudioBackend, CpalBackend, DeviceInfo, NullBackend, StreamRequest};

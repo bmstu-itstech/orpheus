@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as C
 import QtQuick.Layouts
@@ -7,19 +8,30 @@ import org.orpheus.ui
 Rectangle {
     id: mixer
     property var meters: ({})
+    readonly property int stripWidth: 92
     color: Theme.c.panel
     Rows { id: buses; source: "buses" }
     Timer {
         interval: 33
         running: mixer.visible
         repeat: true
-        onTriggered: mixer.meters = JSON.parse(Backend.meters())
+        onTriggered: {
+            mixer.meters = JSON.parse(Backend.meters())
+            spectrum.bands = JSON.parse(Backend.masterSpectrum())
+        }
     }
+    Component.onCompleted: Backend.setSpectrumVisible(visible)
+    onVisibleChanged: Backend.setSpectrumVisible(visible)
+    Component.onDestruction: Backend.setSpectrumVisible(false)
+    function openNewBusDialog() { newBusDialog.open() }
 
     Sheet {
         id: newBusDialog
         title: qsTr("Add Mixer Bus")
-        width: 420
+        // Sheet limits its height against its parent. The resizable mixer may be
+        // shorter than the form; size the popup against the window instead.
+        parent: C.Overlay.overlay
+        width: Math.min(420, parent ? parent.width - 24 : 420)
         function accept() {
             const name = busNameField.text.trim()
             if (name === "") return
@@ -77,7 +89,7 @@ Rectangle {
                 text: "+"
                 fontSize: Theme.f.sm
                 tip: qsTr("Add Mixer Bus")
-                onClicked: newBusDialog.open()
+                onClicked: mixer.openNewBusDialog()
             }
             Item { Layout.fillHeight: true }
             Label {
@@ -92,7 +104,11 @@ Rectangle {
             Item { Layout.fillHeight: true }
         }
         ListView {
-            Layout.fillWidth: true
+            // Use the strips' actual footprint until the spectrum reaches its minimum.
+            // Beyond that point only the faders scroll.
+            Layout.preferredWidth: Math.min(count * mixer.stripWidth + Math.max(0, count - 1) * spacing,
+                                            Math.max(0, mixer.width - 34 - 140))
+            Layout.minimumWidth: 0
             Layout.fillHeight: true
             Layout.topMargin: Theme.sp.sm
             Layout.bottomMargin: Theme.sp.sm
@@ -102,9 +118,17 @@ Rectangle {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             delegate: MixerStrip {
+                width: mixer.stripWidth
                 height: ListView.view.height
                 meter: mixer.meters[name] || null
+                livePos: mixer.meters._positions?.[uid] ?? pos
             }
+        }
+        MasterSpectrum {
+            id: spectrum
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.margins: Theme.sp.sm
         }
     }
     Divider { anchors.top: parent.top; width: parent.width }

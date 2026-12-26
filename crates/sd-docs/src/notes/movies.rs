@@ -121,16 +121,23 @@ fn run(cmd: Command, work: &Path, cancel: &AtomicBool, timeout: Duration) -> Res
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_movies(
     source: &Path,
     notes: &PptxNotes,
     doc: &dyn BackendDocument,
     work: &Path,
+    slide_cache: &Path,
     cancel: &AtomicBool,
     timeout: Duration,
     warnings: &mut Vec<String>,
+    progress: &mut dyn FnMut(u8),
 ) -> Result<(), DocsError> {
-    let mut zip = zip::ZipArchive::new(fs::File::open(source)?).map_err(xml_err)?;
+    if !notes.slides.iter().any(|s| !s.hidden && s.may_have_media) {
+        return Ok(());
+    }
+    let mut zip =
+        zip::ZipArchive::new(std::io::BufReader::new(fs::File::open(source)?)).map_err(xml_err)?;
     let mut reader = read_part(&mut zip, "ppt/presentation.xml")?.unwrap_or_default();
     let mut r = Reader::from_str(&reader);
     let mut dims = [0., 0.];
@@ -144,37 +151,86 @@ pub(crate) fn prepare_movies(
             _ => {}
         }
     }
-    for (i, slide) in notes.slides.iter().filter(|s| !s.hidden).enumerate() {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(DocsError::Cancelled);
-        }
-        reader = read_part(&mut zip, &slide.part)?.unwrap_or_default();
-        let rels =
-            parse_rels(&read_part(&mut zip, &rels_part_of(&slide.part))?.unwrap_or_default())?;
-        let shapes = shapes(&reader, &slide.part, &rels)?;
-        if shapes.is_empty() {
-            continue;
-        }
-        let dir = util::unique_dir(work, "slide-media")?;
-        let result = encode(
-            &mut zip, &shapes, dims, doc, i as u32, &dir, cancel, timeout,
-        );
-        match result {
-            Ok(repeat) => {
-                let movies = work.join("movies");
-                fs::create_dir_all(&movies)?;
-                fs::rename(
-                    dir.join("slide.mp4"),
-                    movies.join(movie_name(i as u32 + 1, repeat)),
+    let candidates: Vec<_> = notes
+        .slides
+        .iter()
+        .filter(|s| !s.hidden)
+        .enumerate()
+        .filter(|(_, s)| s.may_have_media)
+        .collect();
+    let total = candidates.len();
+    // Bound both the number of 1080p backgrounds in RAM and concurrent FFmpeg processes.
+    let workers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 3).clamp(1, 3));
+    let mut done = 0;
+    for batch in candidates.chunks(workers) {
+        std::thread::scope(|scope| -> Result<(), DocsError> {
+            let mut tasks = Vec::new();
+            for &(i, slide) in batch {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(DocsError::Cancelled);
+                }
+                reader = read_part(&mut zip, &slide.part)?.unwrap_or_default();
+                let rels = parse_rels(
+                    &read_part(&mut zip, &rels_part_of(&slide.part))?.unwrap_or_default(),
                 )?;
+                let shapes = shapes(&reader, &slide.part, &rels)?;
+                if shapes.is_empty() {
+                    continue;
+                }
+                // PDF backend handles are not thread-safe. Rasterize here, then hand the
+                // immutable pixels to the encoder while we rasterize the next background.
+                let background = (|| {
+                    let (pw, ph) = doc.page_size(i as u32)?;
+                    let (w, h) = crate::fit::fit_inside(pw, ph, 1920, 1080)
+                        .ok_or_else(|| DocsError::Corrupt("invalid page size".into()))?;
+                    doc.render(i as u32, (w & !1).max(2), (h & !1).max(2))
+                })();
+                tasks.push((
+                    i,
+                    scope.spawn(move || -> Result<(), DocsError> {
+                        let base = background?;
+                        let mut archive =
+                            zip::ZipArchive::new(std::io::BufReader::new(fs::File::open(source)?))
+                                .map_err(xml_err)?;
+                        let dir = util::unique_dir(work, "slide-media")?;
+                        let result = (|| {
+                            let repeat = encode(
+                                &mut archive,
+                                &shapes,
+                                dims,
+                                &base,
+                                &dir,
+                                slide_cache,
+                                cancel,
+                                timeout,
+                            )?;
+                            let movies = work.join("movies");
+                            fs::create_dir_all(&movies)?;
+                            fs::rename(
+                                dir.join("slide.mp4"),
+                                movies.join(movie_name(i as u32 + 1, repeat)),
+                            )?;
+                            Ok(())
+                        })();
+                        let _ = fs::remove_dir_all(dir);
+                        result
+                    }),
+                ));
             }
-            Err(DocsError::Cancelled) => return Err(DocsError::Cancelled),
-            Err(e) => {
-                tracing::warn!(page = i + 1, "{e}");
-                warnings.push(format!("Slide {}: {e}; showing still image.", i + 1));
+            for (i, t) in tasks {
+                match t
+                    .join()
+                    .map_err(|_| DocsError::Internal("slide encoder thread failed".into()))?
+                {
+                    Ok(()) => {}
+                    Err(DocsError::Cancelled) => return Err(DocsError::Cancelled),
+                    Err(e) => warnings.push(format!("Slide {}: {e}; showing still image.", i + 1)),
+                }
             }
-        }
-        fs::remove_dir_all(dir)?;
+            Ok(())
+        })?;
+        done += batch.len();
+        progress((done * 100 / total) as u8);
     }
     Ok(())
 }
@@ -184,29 +240,34 @@ fn encode<R: Read + Seek>(
     zip: &mut zip::ZipArchive<R>,
     shapes: &[Shape],
     dims: [f64; 2],
-    doc: &dyn BackendDocument,
-    page: u32,
+    base: &sd_core::engines::RgbaImage,
     dir: &Path,
+    slide_cache: &Path,
     cancel: &AtomicBool,
     timeout: Duration,
 ) -> Result<bool, DocsError> {
     if shapes.len() > 32 {
         return Err(DocsError::Limit("too many media objects on slide".into()));
     }
-    let (pw, ph) = doc.page_size(page)?;
-    let (w, h) = crate::fit::fit_inside(pw, ph, 1920, 1080)
-        .ok_or_else(|| DocsError::Corrupt("invalid page size".into()))?;
-    let (w, h) = ((w & !1).max(2), (h & !1).max(2));
-    let base = doc.render(page, w, h)?;
-    fs::write(dir.join("base.rgba"), &base.pixels)?;
+    let (w, h) = (base.width, base.height);
+    use sha2::{Digest, Sha256};
+    // Hash the rendered background, not only slide XML: master/theme/layout,
+    // fields, fonts and effects can change its appearance indirectly.
+    let mut key = Sha256::new();
+    key.update(w.to_le_bytes());
+    key.update(h.to_le_bytes());
+    key.update(&base.pixels);
+    for d in dims {
+        key.update(d.to_le_bytes());
+    }
     let mut cmd = tool("ffmpeg");
     cmd.current_dir(dir).args([
         "-nostdin",
         "-v",
         "error",
         "-y",
-        "-stream_loop",
-        "-1",
+        "-filter_complex_threads",
+        "1",
         "-f",
         "rawvideo",
         "-pix_fmt",
@@ -218,8 +279,8 @@ fn encode<R: Read + Seek>(
         "-i",
         "base.rgba",
     ]);
-    let mut filters = Vec::new();
-    let mut visual = "0:v".to_string();
+    let mut filters = vec!["[0:v]loop=loop=-1:size=1:start=0[background]".to_string()];
+    let mut visual = "background".to_string();
     let mut audio = vec![];
     let mut duration = 0_f64;
     let mut repeat = true;
@@ -241,13 +302,27 @@ fn encode<R: Read + Seek>(
         }
         budget -= size;
         let file = format!("input-{i}");
-        if std::io::copy(
-            &mut entry.by_ref().take(size + 1),
-            &mut fs::File::create(dir.join(&file))?,
-        )? != size
-        {
+        let (copied, digest) = util::copy_hashed(&mut entry, &dir.join(&file), size, cancel)?;
+        if copied != size {
             return Err(DocsError::Corrupt("invalid media size".into()));
         }
+        key.update(digest);
+        key.update([u8::from(gif)]);
+        for d in s.rect {
+            key.update(d.to_le_bytes());
+        }
+    }
+    let cached = slide_cache.join(format!("{}.mp4", util::hex(&key.finalize())));
+    let output = dir.join("slide.mp4");
+    if cached.is_file()
+        && (fs::hard_link(&cached, &output).is_ok() || fs::copy(&cached, &output).is_ok())
+    {
+        return Ok(repeat);
+    }
+    fs::write(dir.join("base.rgba"), &base.pixels)?;
+    for (i, s) in shapes.iter().enumerate() {
+        let file = format!("input-{i}");
+        let gif = s.media.is_none();
         let safe = [
             "-protocol_whitelist",
             "file",
@@ -328,6 +403,8 @@ fn encode<R: Read + Seek>(
         &duration.to_string(),
         "-c:v",
         "mpeg4",
+        "-threads:v",
+        "2",
         "-q:v",
         "3",
         "-pix_fmt",
@@ -335,5 +412,17 @@ fn encode<R: Read + Seek>(
         "slide.mp4",
     ]);
     run(cmd, dir, cancel, timeout)?;
+    // Atomic publication: readers only see complete, immutable encodes. Every
+    // revision also owns its file, so older decks remain playable independently.
+    if fs::create_dir_all(slide_cache).is_ok()
+        && fs::hard_link(&output, &cached).is_err()
+        && !cached.exists()
+    {
+        // exFAT flash drives have no hard links. Publish the completed copy by rename.
+        let tmp = dir.join("publish.mp4");
+        if fs::copy(&output, &tmp).is_ok() {
+            let _ = fs::rename(tmp, cached);
+        }
+    }
     Ok(repeat)
 }

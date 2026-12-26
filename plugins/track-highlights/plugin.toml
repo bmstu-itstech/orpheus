@@ -1,0 +1,13 @@
+[plugin]
+id = "org.orpheus.track-highlights"
+name = "Track Highlights · Припевы и дропы"
+version = "1.1.0"
+api_version = "1.0"
+kind = "script"
+license = "GPL-3.0-or-later"
+entry = "main.luau"
+description = "Optional local ML: drops and recurring hooks. Playback and the loudness waveform work independently."
+
+[capabilities]
+
+[contributes]

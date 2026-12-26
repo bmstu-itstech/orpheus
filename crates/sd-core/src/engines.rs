@@ -156,6 +156,10 @@ pub trait AudioEngine: Send {
     fn test_signal(&mut self, bus: &BusId, signal: Option<TestSignal>);
     /// Playback position of a voice (relative to file start), if alive.
     fn position(&self, voice: VoiceId) -> Option<TimeUs>;
+    /// The reported position still belongs to the source before a transport change.
+    fn position_pending(&self, _voice: VoiceId) -> bool {
+        false
+    }
     /// Duration of the file behind the voice, if known.
     fn duration(&self, voice: VoiceId) -> Option<TimeUs>;
     fn is_alive(&self, voice: VoiceId) -> bool;
@@ -322,6 +326,8 @@ pub trait VideoEngine: Send {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DocInfo {
+    /// Persistent PowerPoint slide IDs in visible/exported order (empty if unavailable).
+    pub slide_ids: Vec<u32>,
     pub pages: u32,
     /// Page sizes in points (w, h), one per page (DOC-11: mixed aspect ratios).
     pub page_sizes: Vec<(f32, f32)>,
@@ -333,6 +339,16 @@ pub struct DocInfo {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DocEvent {
+    /// Static PDF pages are available; embedded media is still being prepared.
+    StillsReady {
+        asset: AssetId,
+        info: DocInfo,
+    },
+    Reloaded {
+        asset: AssetId,
+        previous_ids: Vec<u32>,
+        info: DocInfo,
+    },
     /// Document became ready (after PPTX conversion etc.).
     Opened {
         asset: AssetId,
@@ -356,6 +372,12 @@ pub enum DocEvent {
 
 /// DOC-* engine. Implemented by `sd-docs`. Pages are 1-based.
 pub trait DocumentEngine: Send {
+    fn reload(&mut self, _asset: &AssetId, _path: &std::path::Path) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported("presentation reload".into()))
+    }
+    fn revision(&self, _asset: &AssetId) -> Option<String> {
+        None
+    }
     /// Start opening (PDF: fast; PPTX: background conversion). Result via `poll()`; returns
     /// `Some(info)` immediately if cached.
     fn open(

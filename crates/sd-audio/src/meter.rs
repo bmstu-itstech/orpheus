@@ -90,8 +90,16 @@ struct Entry {
     state: MeterState,
 }
 
-fn run(rx: Receiver<Msg>, hub: Arc<TelemetryHub>, shared: Arc<EngineShared>, period: Duration) {
+fn run(
+    rx: Receiver<Msg>,
+    hub: Arc<TelemetryHub>,
+    shared: Arc<EngineShared>,
+    period: Duration,
+    mut samples: rtrb::Consumer<f32>,
+) {
     let mut entries: Vec<Entry> = Vec::new();
+    let mut analyzer = None;
+    let mut last_samples = Instant::now();
     let mut last = Instant::now();
     loop {
         match rx.recv_timeout(period) {
@@ -114,6 +122,21 @@ fn run(rx: Receiver<Msg>, hub: Arc<TelemetryHub>, shared: Arc<EngineShared>, per
             continue;
         }
         last = now;
+        if hub.spectrum_visible.load(Ordering::Relaxed) {
+            let fft = analyzer.get_or_insert_with(|| crate::spectrum::Analyzer::new(shared.rate));
+            if let Some(bands) = fft.update(&mut samples) {
+                last_samples = now;
+                hub.master_spectrum.set(bands);
+            } else if now.duration_since(last_samples) > Duration::from_millis(200) && fft.reset() {
+                hub.master_spectrum.set(Vec::new());
+            }
+        } else if analyzer.take().is_some() {
+            let n = samples.slots();
+            if let Ok(chunk) = samples.read_chunk(n) {
+                chunk.commit_all();
+            }
+            hub.master_spectrum.set(Vec::new());
+        }
         if !shared.meters_enabled.load(Ordering::Relaxed) {
             continue;
         }
@@ -129,12 +152,13 @@ impl MeterService {
         hub: Arc<TelemetryHub>,
         shared: Arc<EngineShared>,
         rate_hz: f32,
+        samples: rtrb::Consumer<f32>,
     ) -> Result<Self, AudioError> {
         let (tx, rx) = crossbeam_channel::unbounded();
         let period = Duration::from_secs_f32(1.0 / rate_hz.clamp(1.0, 120.0));
         let handle = std::thread::Builder::new()
             .name("sd-audio-meters".into())
-            .spawn(move || run(rx, hub, shared, period))
+            .spawn(move || run(rx, hub, shared, period, samples))
             .map_err(|e| AudioError::Config(format!("cannot spawn meter thread: {e}")))?;
         Ok(Self {
             tx,

@@ -143,8 +143,29 @@ fn aud_10_aud_11_playlists_edit_move_between_and_undo() {
         index: None,
         items,
     });
+    // Inserting a duplicate next to its source preserves the display/sort mode.
+    send(C::PlaylistItemsMove {
+        sort_mode: Some(sd_model::entities::PlaylistSort::FileAsc),
+        player: player.clone(),
+        ids: ids.clone(),
+        to_playlist: first.clone(),
+        index: Some(0),
+    });
+    send(C::PlaylistItemsInsert {
+        player: player.clone(),
+        playlist: first.clone(),
+        index: Some(1),
+        items: vec![PlaylistItem::new(AssetId::from_raw("a"))],
+    });
+    assert_eq!(
+        snap().players[0].playlists[0].sort_mode,
+        Some(sd_model::entities::PlaylistSort::FileAsc)
+    );
+    send(C::Undo);
+    send(C::Undo);
     // Reorder: c to the front.
     send(C::PlaylistItemsMove {
+        sort_mode: None,
         player: player.clone(),
         ids: vec![ids[2].clone()],
         to_playlist: first.clone(),
@@ -152,6 +173,7 @@ fn aud_10_aud_11_playlists_edit_move_between_and_undo() {
     });
     // Move b to the other playlist.
     send(C::PlaylistItemsMove {
+        sort_mode: None,
         player: player.clone(),
         ids: vec![ids[1].clone()],
         to_playlist: second_id.clone(),
@@ -173,6 +195,19 @@ fn aud_10_aud_11_playlists_edit_move_between_and_undo() {
     };
     assert_eq!(assets(&p.playlists[0]), ["c"]);
     assert_eq!(assets(&p.playlists[1]), ["b"]);
+    send(C::PlaylistMove {
+        player: player.clone(),
+        id: first.clone(),
+        before: None,
+    });
+    let reordered = snap().players[0].clone();
+    assert_eq!(
+        reordered.playlists,
+        [p.playlists[1].clone(), p.playlists[0].clone()]
+    );
+    assert_eq!(reordered.active_playlist, p.active_playlist);
+    send(C::Undo);
+    assert_eq!(snap().players[0].playlists, p.playlists);
 
     // Undo everything step by step (AUD-11, ARC-17).
     send(C::Undo); // remove

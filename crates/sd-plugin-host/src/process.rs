@@ -584,7 +584,7 @@ fn send_host_msg(ctx: &PluginContext, conn: &mut Conn, msg: HostMsg) {
                 v(&SettingsChangedParams { settings: s }),
             );
         }
-        HostMsg::Shutdown => {}
+        HostMsg::Shutdown | HostMsg::TrackAnalysis(..) => {}
     }
 }
 

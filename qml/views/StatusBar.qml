@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic as C
 import QtQuick.Layouts
 import org.orpheus.ui
 
@@ -9,14 +10,16 @@ Rectangle {
     property var st: ({})
     property bool audioWarning: false
     property real cpu: -1
+    property var downloads:[]
     signal alertsRequested()
     Timer {
         interval: 1000
-        running: true
+        running: sb.visible
         repeat: true
         triggeredOnStart: true
-        onTriggered: sb.cpu = Backend.cpuPercent()
+        onTriggered: {const sample=Backend.cpuPercent();if(sample>=0)sb.cpu=sample}
     }
+    Timer{interval:300;running:sb.visible;repeat:true;triggeredOnStart:true;onTriggered:sb.downloads=JSON.parse(Backend.musicDownloads())}
     implicitHeight: Theme.s.statusBar
     color: Theme.c.bg
 
@@ -27,6 +30,11 @@ Rectangle {
         spacing: Theme.sp.lg
 
         StatusPill {
+            activeFocusOnTab:true
+            function toggleMode(){Backend.send(JSON.stringify({kind:"app.mode",mode:sb.st.appMode==="show"?"edit":"show"}))}
+            Keys.onReturnPressed:toggleMode()
+            Accessible.role:Accessible.Button;Accessible.name:text;Accessible.onPressAction:toggleMode()
+            MouseArea{anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:parent.toggleMode()}
             symbol: sb.st.appMode === "show" ? "●" : "✎"
             text: sb.st.appMode === "show" ? qsTr("SHOW") : qsTr("EDIT")
             tone: sb.st.appMode === "show" ? Theme.c.panic : Theme.c.info
@@ -49,18 +57,25 @@ Rectangle {
             id: cpuPill
             readonly property bool high: sb.cpu >= 80
             symbol: high ? "⚠" : "◔"
-            text: sb.cpu < 0 ? qsTr("CPU —") : qsTr("CPU %1%").arg(Math.round(sb.cpu))
+            text: sb.cpu < 0 ? qsTr("CPU —") : qsTr("CPU %1%").arg(sb.cpu.toFixed(1))
             tone: high ? Theme.c.warning : Theme.c.idle
             ToolTipLite { text: qsTr("CPU load of Orpheus, percent of all processor cores"); shown: cpuMa.containsMouse }
             MouseArea { id: cpuMa; anchors.fill: parent; hoverEnabled: true }
         }
+        StatusPill{
+            visible:sb.downloads.length>0;symbol:"↓";tone:Theme.c.accent
+            text:"ЯМ "+sb.downloads.map(d=>d.percent===null?(d.bytes/1048576).toFixed(1)+" МБ":d.percent+"%").join(" · ")
+            MouseArea{id:jobHover;anchors.fill:parent;hoverEnabled:true}
+            ToolTipLite{shown:jobHover.containsMouse;text:sb.downloads.map(d=>d.name+": "+(d.percent===null?"…":d.percent+"%")).join("\n")}
+        }
         Repeater {
             model: sb.st.jobs || []
-            delegate: Label {
+            delegate: RowLayout {
                 required property var modelData
-                text: modelData.label + (modelData.progress >= 0 ? "  " + Math.round(modelData.progress * 100) + "%" : "  …")
-                font.pixelSize: Theme.f.sm
-                dim: true
+                spacing: 4
+                C.BusyIndicator { running: !modelData.error; Layout.preferredWidth: 17; Layout.preferredHeight: 17 }
+                Label { Layout.maximumWidth: 150; text: modelData.label; elide: Text.ElideMiddle; font.pixelSize: Theme.f.sm }
+                Label { text: modelData.progress >= 0 ? Math.round(modelData.progress * 100) + "%" : "…"; font.pixelSize: Theme.f.sm }
             }
         }
         Item { Layout.fillWidth: true }

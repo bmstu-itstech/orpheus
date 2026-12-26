@@ -18,6 +18,7 @@ cpal = "0.18.2"
 rtrb = "0.4.1"
 # Resampler on voice input (§11.1), MIT OR Apache-2.0
 rubato = "4.0.0"
+rustfft = "6.4.1"
 # Pure-Rust decoders (AUD-01), MPL-2.0
 symphonia = { version = "0.6.1", features = ["mp3", "aac", "isomp4", "alac", "aiff"] }
 

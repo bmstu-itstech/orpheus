@@ -160,6 +160,9 @@ impl AudioEngine for OfflineAudioEngine {
     fn is_alive(&self, voice: VoiceId) -> bool {
         self.engine.is_alive(voice)
     }
+    fn position_pending(&self, voice: VoiceId) -> bool {
+        self.engine.position_pending(voice)
+    }
     fn poll(&mut self) -> Vec<AudioEvent> {
         self.engine.poll()
     }

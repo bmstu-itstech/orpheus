@@ -131,6 +131,7 @@ impl RuntimeTracker {
                 total,
                 black,
                 white,
+                ..
             } => {
                 self.doc = Some(DocPageInfo {
                     target: target.clone(),

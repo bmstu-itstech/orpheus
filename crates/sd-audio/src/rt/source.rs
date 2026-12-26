@@ -11,6 +11,10 @@ use super::UNKNOWN_FRAMES;
 /// State shared between a source's feeder (IO thread) and the RT voice.
 #[derive(Debug)]
 pub struct SourceShared {
+    /// RT has published a position from this particular source (not its predecessor).
+    pub position_published: AtomicBool,
+    /// Control has issued a newer seek. Never open a queued obsolete decoder.
+    pub superseded: AtomicBool,
     /// Enough data buffered to start (or end of stream reached).
     pub primed: AtomicBool,
     /// The feeder pushed its last frame.
@@ -29,6 +33,8 @@ pub struct SourceShared {
 impl SourceShared {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
+            position_published: AtomicBool::new(false),
+            superseded: AtomicBool::new(false),
             primed: AtomicBool::new(false),
             eof: AtomicBool::new(false),
             failed: AtomicBool::new(false),

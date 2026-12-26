@@ -1,14 +1,18 @@
-//! Decoding (AUD-01, AUD-04, AUD-05, AUD-06). The rest of the crate only sees the
-//! [`Decoder`] trait; [`SymphoniaDecoder`] is the default implementation. An FFmpeg fallback
-//! (AUD-02, P1) can be added behind the same trait without touching the engine.
+//! Decoding (AUD-01, AUD-02, AUD-04, AUD-05, AUD-06). The rest of the crate only sees the
+//! [`Decoder`] trait; [`SymphoniaDecoder`] is the default implementation, with
+//! [`FfmpegAudioDecoder`] as a fallback when `symphonia` does not support the container or
+//! audio codec (e.g. AC-3, E-AC-3, TrueHD, DTS, Opus).
 
+mod ffmpeg_impl;
 mod resample;
 mod symphonia_impl;
+pub(crate) use symphonia_impl::preparing_seek;
 
 use std::path::{Path, PathBuf};
 
 use sd_model::TimeUs;
 
+pub use ffmpeg_impl::FfmpegAudioDecoder;
 pub use resample::StreamResampler;
 pub use symphonia_impl::SymphoniaDecoder;
 
@@ -42,9 +46,56 @@ pub trait Decoder: Send {
     fn read(&mut self, out: &mut Vec<f32>) -> Result<usize, AudioError>;
 }
 
-/// Opens the default decoder for `path`.
+/// Extensions of video containers where demuxing only the audio stream through FFmpeg
+/// avoids reading 50–100+ Mbps of interleaved 4K video packets in `symphonia` and properly
+/// downmixes 5.1/7.1 surround tracks to stereo.
+fn is_video_container(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "mp4"
+            | "m4v"
+            | "mov"
+            | "mkv"
+            | "webm"
+            | "avi"
+            | "ts"
+            | "m2ts"
+            | "mts"
+            | "mpg"
+            | "mpeg"
+            | "wmv"
+            | "flv"
+            | "vob"
+            | "ogv"
+            | "3gp"
+    )
+}
+
+/// Opens the default decoder for `path`, falling back to FFmpeg when `symphonia` does not
+/// support the container or audio codec. For video containers, prefers FFmpeg when available
+/// so heavy 4K video packets are never read/discarded on the audio IO thread.
 pub fn open_decoder(path: &Path) -> Result<Box<dyn Decoder>, AudioError> {
-    Ok(Box::new(SymphoniaDecoder::open(path)?))
+    if is_video_container(path) {
+        match FfmpegAudioDecoder::open(path) {
+            Ok(dec) => return Ok(Box::new(dec)),
+            Err(err @ (AudioError::NotFound(_) | AudioError::NoAudioTrack(_))) => return Err(err),
+            Err(_) => {}
+        }
+    }
+    match SymphoniaDecoder::open(path) {
+        Ok(dec) => Ok(Box::new(dec)),
+        Err(err @ (AudioError::Unsupported(_) | AudioError::Decode(_))) => {
+            match FfmpegAudioDecoder::open(path) {
+                Ok(dec) => Ok(Box::new(dec)),
+                Err(AudioError::NoAudioTrack(p)) => Err(AudioError::NoAudioTrack(p)),
+                Err(_) => Err(err),
+            }
+        }
+        Err(err) => Err(err),
+    }
 }
 
 /// Embedded cover art (AUD-05).
@@ -73,7 +124,26 @@ pub struct MediaInfo {
 /// Probe a media file: duration, format and tags. Never panics; unreadable files produce a
 /// typed [`AudioError`] (the caller marks the library item `Error` with the message).
 pub fn probe(path: &Path) -> Result<MediaInfo, AudioError> {
-    symphonia_impl::probe(path)
+    probe_with_fallback(path, true)
+}
+
+/// Read tags and duration for library import without loading embedded artwork.
+pub fn probe_tags(path: &Path) -> Result<MediaInfo, AudioError> {
+    probe_with_fallback(path, false)
+}
+
+fn probe_with_fallback(path: &Path, art: bool) -> Result<MediaInfo, AudioError> {
+    match symphonia_impl::probe(path, art) {
+        Ok(info) => Ok(info),
+        Err(err @ (AudioError::Unsupported(_) | AudioError::Decode(_))) => {
+            match ffmpeg_impl::probe(path) {
+                Ok(info) => Ok(info),
+                Err(AudioError::NoAudioTrack(p)) => Err(AudioError::NoAudioTrack(p)),
+                Err(_) => Err(err),
+            }
+        }
+        Err(err) => Err(err),
+    }
 }
 
 /// Interleaved channel conversion into stereo: mono is duplicated, >2 channels keep the

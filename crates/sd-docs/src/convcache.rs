@@ -21,6 +21,8 @@ use crate::util;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct CachedInfo {
+    #[serde(default)]
+    slide_ids: Vec<u32>,
     handler_version: u32,
     converter_version: String,
     source_sha256: String,
@@ -58,6 +60,10 @@ fn sanitize(s: &str) -> String {
 }
 
 impl ConversionCache {
+    /// Still pages are usable during media preparation, but are never a complete-deck hit.
+    pub fn stills(&self) -> Self {
+        Self::new(self.root.join("stills"))
+    }
     pub fn new(root: PathBuf) -> Self {
         Self { root }
     }
@@ -97,6 +103,7 @@ impl ConversionCache {
         Some(CachedDoc {
             pdf,
             info: DocInfo {
+                slide_ids: ci.slide_ids,
                 pages: ci.pages,
                 page_sizes: ci.page_sizes,
                 notes: ci.notes,
@@ -158,6 +165,7 @@ impl ConversionCache {
             std::fs::rename(&tmp, &dst)?;
         }
         let ci = CachedInfo {
+            slide_ids: info.slide_ids.clone(),
             handler_version: HANDLER_VERSION,
             converter_version: converter_version.to_owned(),
             source_sha256: sha.to_owned(),
@@ -175,7 +183,7 @@ impl ConversionCache {
         })
     }
 
-    fn memo_key(path: &Path) -> Option<PathBuf> {
+    pub(crate) fn memo_key(path: &Path) -> Option<PathBuf> {
         let canon = std::fs::canonicalize(path).ok()?;
         let meta = std::fs::metadata(&canon).ok()?;
         let mtime = meta
@@ -197,7 +205,11 @@ impl ConversionCache {
     }
 
     pub fn memo_put(&self, path: &Path, sha: &str) {
-        if let Some(k) = Self::memo_key(path) {
+        self.memo_put_key(Self::memo_key(path), sha)
+    }
+
+    pub fn memo_put_key(&self, key: Option<PathBuf>, sha: &str) {
+        if let Some(k) = key {
             if let Err(e) = util::write_atomic(&self.root.join("hash-memo").join(k), sha.as_bytes())
             {
                 tracing::warn!(error = %e, "cannot write hash memo");
@@ -212,6 +224,7 @@ mod tests {
 
     fn info(pages: u32) -> DocInfo {
         DocInfo {
+            slide_ids: vec![],
             pages,
             page_sizes: vec![(720.0, 405.0); pages as usize],
             notes: vec![String::new(); pages as usize],

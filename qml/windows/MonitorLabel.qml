@@ -15,6 +15,12 @@ Window {
     x: target ? target.virtualX + (target.width - width) / 2 : 0
     y: target ? target.virtualY + (target.height - height) / 2 : 0
     visible: true
+    function raiseLabel() {
+        if (Qt.platform.os === "osx" && visible && target)
+            AudienceWindow.configure(ml, Qt.rect(target.virtualX, target.virtualY, target.width, target.height), true)
+    }
+    onVisibleChanged: Qt.callLater(raiseLabel)
+    Component.onCompleted: Qt.callLater(raiseLabel)
     Rectangle {
         anchors.fill: parent
         radius: 24

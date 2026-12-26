@@ -173,8 +173,67 @@ fn clear(buf: &mut [u8], width: usize, bg: Rgba) {
     }
 }
 
+/// Returns `true` when every pixel in `rgba` is fully opaque (`alpha == 255`).
+fn is_fully_opaque(rgba: &[u8], parallel: bool) -> bool {
+    if parallel && rgba.len() >= PARALLEL_MIN_PIXELS * 4 {
+        rgba.par_chunks(64 * 1024)
+            .all(|chunk| chunk.chunks_exact(4).all(|p| p[3] == 255))
+    } else {
+        rgba.chunks_exact(4).all(|p| p[3] == 255)
+    }
+}
+
+/// Returns the single texture directly (zero-copy `Arc::clone`) when the render plan is a
+/// single full-frame, 1:1, opaque, normal-blended quad (the common full-screen video case).
+fn identity_opaque_quad<'a>(
+    plan: &RenderPlan,
+    textures: &'a TextureSet,
+    parallel: bool,
+) -> Option<&'a RgbaImage> {
+    if plan.ops.len() != 1 {
+        return None;
+    }
+    let DrawOp::Quad(q) = &plan.ops[0] else {
+        return None;
+    };
+    if q.opacity < 1.0 - 1e-6
+        || q.blend != sd_model::entities::BlendMode::Normal
+        || q.clip.is_some()
+    {
+        return None;
+    }
+    let t = textures.get(q.texture)?;
+    if t.width != plan.width
+        || t.height != plan.height
+        || t.pixels.len() != plan.width as usize * plan.height as usize * 4
+    {
+        return None;
+    }
+    let tr = &q.transform;
+    if (tr.a - 1.0).abs() > 1e-4
+        || tr.b.abs() > 1e-4
+        || tr.c.abs() > 1e-4
+        || (tr.d - 1.0).abs() > 1e-4
+        || tr.e.abs() > 1e-4
+        || tr.f.abs() > 1e-4
+    {
+        return None;
+    }
+    if q.src.x.abs() > 1e-4
+        || q.src.y.abs() > 1e-4
+        || (q.src.w - t.width as f32).abs() > 1e-4
+        || (q.src.h - t.height as f32).abs() > 1e-4
+    {
+        return None;
+    }
+    is_fully_opaque(&t.pixels, parallel).then_some(t)
+}
+
 impl Compositor for CpuCompositor {
     fn compose(&mut self, plan: &RenderPlan, textures: &TextureSet) -> RgbaImage {
+        if let Some(t) = identity_opaque_quad(plan, textures, self.parallel) {
+            return t.clone();
+        }
         let size = (plan.width, plan.height);
         let len = plan.width as usize * plan.height as usize * 4;
         let mut arc = self.buffer(len);

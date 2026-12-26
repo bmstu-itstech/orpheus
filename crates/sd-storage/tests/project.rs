@@ -60,6 +60,22 @@ fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
 }
 
 #[test]
+fn legacy_provider_strip_is_removed_but_operator_strip_survives() {
+    let mut v = project::document_to_value(&doc()).unwrap();
+    let buses = v["buses"]["buses"].as_array_mut().unwrap();
+    let master = buses.iter().find(|b| b["parent"].is_null()).unwrap()["id"].clone();
+    buses.push(json!({"id":"legacy-strip","name":"Яндекс Музыка · ЯМ","parent":master,"orpheusProvider":"org.orpheus.yandex-music"}));
+    buses.push(json!({"id":"operator-strip","name":"Яндекс Музыка","parent":"legacy-strip"}));
+    let loaded = project::value_to_document(v, Path::new(".")).unwrap();
+    let result = project::document_to_value(&loaded).unwrap();
+    let buses = result["buses"]["buses"].as_array().unwrap();
+    assert!(!buses.iter().any(|b| b["id"] == "legacy-strip"));
+    let kept = buses.iter().find(|b| b["id"] == "operator-strip").unwrap();
+    assert_eq!(kept["parent"], master);
+    assert_eq!(kept["name"], "Яндекс Музыка");
+}
+
+#[test]
 fn dat_10_2_layout_matches_spec() {
     let t = tempfile::tempdir().unwrap();
     let root = t.path().join("My.sdshow");

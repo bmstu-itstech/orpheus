@@ -69,6 +69,7 @@ struct KindHandlers {
 
 #[derive(Default)]
 struct ScriptState {
+    track_analyzer: Option<Function>,
     kinds: HashMap<String, KindHandlers>,
     handlers: Vec<(String, Function)>,
     timers: BinaryHeap<Reverse<(Instant, u64)>>,
@@ -262,6 +263,14 @@ impl<'a> Runner<'a> {
         let sd = lua.create_table()?;
         sd.set("plugin_id", self.ctx.id.clone())?;
         sd.set("api_version", sd_plugin_api::API_VERSION)?;
+        let state = Rc::clone(&self.state);
+        sd.set(
+            "register_track_analyzer",
+            lua.create_function(move |_, f: Function| {
+                state.borrow_mut().track_analyzer = Some(f);
+                Ok(())
+            })?,
+        )?;
 
         // sd.register_cue_kind{ id, title, start = fn, stop/pause/resume/arm = fn, schema = {} }
         {
@@ -492,6 +501,31 @@ impl<'a> Runner<'a> {
     fn handle(&mut self, msg: HostMsg) -> Result<(), Fatal> {
         let budget = self.limits.call_budget;
         match msg {
+            HostMsg::TrackAnalysis(features, reply) => {
+                if let Some(f) = self.state.borrow().track_analyzer.clone() {
+                    let result = self.guarded(budget, || {
+                        let t: Table = f.call(self.lua.to_value(&features)?)?;
+                        let mut out = Vec::with_capacity(features.len());
+                        for i in 1..=features.len() {
+                            let pair: Table = t.raw_get(i)?;
+                            out.push([
+                                pair.raw_get::<u8>(1)?,
+                                pair.raw_get::<u8>(2)?,
+                                pair.raw_get::<Option<u8>>(3)?.unwrap_or(0),
+                            ]);
+                        }
+                        Ok(out)
+                    })?;
+                    match result {
+                        Ok(out) => {
+                            let _ = reply.send(out);
+                        }
+                        Err(msg) => self
+                            .ctx
+                            .log(LogLevel::Warn, format!("track analysis failed: {msg}")),
+                    }
+                }
+            }
             HostMsg::CueStart(p) => {
                 let f = self
                     .state

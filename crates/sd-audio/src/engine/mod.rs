@@ -29,7 +29,7 @@ use self::voices::{PreloadEntry, VoiceEntry};
 use crate::backend::{AudioBackend, CpalBackend, DeviceInfo, StreamRequest};
 use crate::config::AudioConfig;
 use crate::error::AudioError;
-use crate::io::{IoCmd, IoPool, IoReply, PreloadKey};
+use crate::io::{IoPool, IoReply, PreloadKey};
 use crate::meter::MeterService;
 use crate::rt::{Cmd, EngineShared, Garbage, Mixer, RtCallback, RtEvent};
 
@@ -52,6 +52,7 @@ pub struct Engine {
     buses: BusTable,
     last_buses: Buses,
     voices: HashMap<VoiceId, VoiceEntry>,
+    deferred_seeks: HashMap<VoiceId, TimeUs>,
     preloads: HashMap<PreloadKey, PreloadEntry>,
     next_id: u64,
     seq: u64,
@@ -79,7 +80,7 @@ fn build_core(cfg: &AudioConfig, telemetry: Arc<TelemetryHub>) -> Result<Core, A
     let (garbage_tx, garbage_rx) = RingBuffer::new(QUEUE_CAPACITY);
     let mut buses = BusTable::default();
     let (graph, meter_buses) = buses.build(&Buses::default_set(), cfg.sample_rate, 0)?;
-    let mixer = Mixer::new(
+    let mut mixer = Mixer::new(
         Box::new(graph),
         cfg.max_voices + cfg.steal_headroom,
         cmd_rx,
@@ -88,7 +89,9 @@ fn build_core(cfg: &AudioConfig, telemetry: Arc<TelemetryHub>) -> Result<Core, A
         Arc::clone(&shared),
         cfg.frames(cfg.param_ramp).max(1),
     );
-    let meters = MeterService::new(telemetry, Arc::clone(&shared), cfg.meter_rate_hz)?;
+    let (tap, samples) = crate::spectrum::channel(Arc::clone(&telemetry.spectrum_visible));
+    mixer.set_spectrum_tap(tap);
+    let meters = MeterService::new(telemetry, Arc::clone(&shared), cfg.meter_rate_hz, samples)?;
     meters.set_buses(meter_buses);
     let io = IoPool::new(
         cfg.io_threads,
@@ -121,6 +124,7 @@ impl Engine {
             buses: core.buses,
             last_buses: Buses::default_set(),
             voices: HashMap::new(),
+            deferred_seeks: HashMap::new(),
             preloads: HashMap::new(),
             next_id: 1,
             seq: 0,
@@ -247,13 +251,20 @@ impl Engine {
         if self.shared.panicked.load(Ordering::Acquire) {
             self.recover_from_panic();
         }
+        while !self.cmd_tx.is_full() {
+            let Some((&id, &pos)) = self.deferred_seeks.iter().next() else {
+                break;
+            };
+            self.deferred_seeks.remove(&id);
+            self.seek_impl(id, pos);
+        }
     }
 
     fn on_io_reply(&mut self, r: IoReply) {
         match r {
             IoReply::Failed { id, error } => {
                 if let Some(v) = self.voices.get_mut(&id) {
-                    if !v.failed {
+                    if !v.failed && v.source.failed.load(Ordering::Acquire) {
                         v.failed = true;
                         self.events
                             .push(AudioEvent::VoiceFailed(id, error.to_string()));
@@ -270,7 +281,7 @@ impl Engine {
             RtEvent::Failed(id) => (id, Some("audio source failed")),
             RtEvent::Rejected(id) => (id, Some("no free voice slot")),
         };
-        self.io.send_voice(id, IoCmd::Remove(id));
+        self.io.remove(id);
         if let Some(v) = self.voices.remove(&id) {
             match msg {
                 None => self.events.push(AudioEvent::VoiceFinished(id)),
@@ -292,7 +303,8 @@ impl Engine {
             .with_mixer(|m| m.reset_after_panic(Box::new(graph)));
         tracing::warn!(voices = dropped, "audio mixer reset after RT panic");
         for (id, v) in self.voices.drain() {
-            self.io.send_voice(id, IoCmd::Remove(id));
+            v.shared.finished.store(true, Ordering::Release);
+            self.io.remove(id);
             if !v.failed {
                 self.events.push(AudioEvent::VoiceFailed(
                     id,
@@ -419,6 +431,7 @@ impl AudioEngine for Engine {
     }
 
     fn seek(&mut self, voice: VoiceId, position: TimeUs) {
+        self.deferred_seeks.remove(&voice);
         self.maintain();
         self.seek_impl(voice, position);
     }
@@ -481,6 +494,14 @@ impl AudioEngine for Engine {
             .duration_us
             .load(Ordering::Relaxed);
         (d >= 0).then_some(TimeUs(d))
+    }
+
+    fn position_pending(&self, voice: VoiceId) -> bool {
+        self.deferred_seeks.contains_key(&voice)
+            || self
+                .voices
+                .get(&voice)
+                .is_some_and(|v| !v.source.position_published.load(Ordering::Acquire))
     }
 
     fn is_alive(&self, voice: VoiceId) -> bool {

@@ -5,16 +5,17 @@
 
 use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use crossbeam_channel::{Receiver, Sender, select};
+use sd_core::engines::RgbaImage;
 use sd_model::TimeUs;
 
 use super::probe::{MediaProbe, probe_with};
 use crate::compositor::scale::fit_within;
 use crate::error::VideoError;
-use crate::texture::{Texture, rgba_image};
+use crate::texture::Texture;
 
 /// One decoded frame.
 #[derive(Debug, Clone)]
@@ -59,6 +60,9 @@ pub struct DecodeJob {
     pub plays: Option<u32>,
     /// Decode no larger than this (keeps aspect).
     pub max_size: (u32, u32),
+    /// Screen refresh rate; caps decoded output fps so 60 fps 4K media on a 30 fps screen
+    /// does not waste half the decoder/pipe bandwidth on frames that will be discarded.
+    pub display_fps: u32,
     pub hw_decode: bool,
     pub queue_frames: usize,
 }
@@ -84,6 +88,7 @@ impl DecoderHandle {
             tx,
             ctl: ctl_rx,
             child: Arc::clone(&child),
+            pool: Vec::new(),
         };
         std::thread::Builder::new()
             .name("sd-video-ffmpeg".into())
@@ -131,6 +136,9 @@ struct Worker {
     tx: Sender<DecoderEvent>,
     ctl: Receiver<Ctl>,
     child: SharedChild,
+    /// Reusable frame buffers (`Arc<[u8]>`) so 1080p/4K frames do not trigger per-frame
+    /// 8–33 MB `mmap`/`munmap` + `Arc::from(Vec)` copies.
+    pool: Vec<Arc<[u8]>>,
 }
 
 /// What ended one ffmpeg run.
@@ -141,7 +149,7 @@ enum RunEnd {
 }
 
 impl Worker {
-    fn run(self) {
+    fn run(mut self) {
         let probe = match probe_with(&self.job.ffprobe, &self.job.path) {
             Ok(p) if p.has_video() => p,
             Ok(_) => {
@@ -195,9 +203,36 @@ impl Worker {
         let _ = self.tx.send(DecoderEvent::Failed(e));
     }
 
-    fn run_once(&self, probe: &MediaProbe, generation: u64, iteration: u32, rel: TimeUs) -> RunEnd {
+    fn alloc_frame(&mut self, n: usize) -> Arc<[u8]> {
+        self.pool.retain(|b| b.len() == n);
+        if let Some(i) = self.pool.iter().position(|b| Arc::strong_count(b) == 1) {
+            return self.pool.swap_remove(i);
+        }
+        std::iter::repeat_n(0u8, n).collect()
+    }
+
+    fn recycle_frame(&mut self, buf: &Arc<[u8]>) {
+        let cap = self.job.queue_frames.max(1) + 8;
+        if self.pool.len() >= cap {
+            let i = self
+                .pool
+                .iter()
+                .position(|b| Arc::strong_count(b) > 1)
+                .unwrap_or(0);
+            self.pool.swap_remove(i);
+        }
+        self.pool.push(Arc::clone(buf));
+    }
+
+    fn run_once(
+        &mut self,
+        probe: &MediaProbe,
+        generation: u64,
+        iteration: u32,
+        rel: TimeUs,
+    ) -> RunEnd {
         let (w, h) = output_size(probe, self.job.max_size);
-        let (num, den) = probe.frame_rate.unwrap_or((30, 1));
+        let (num, den) = effective_rate(probe.frame_rate, self.job.display_fps);
         let mut cmd = ffmpeg_command(&self.job, probe, rel, (w, h), (num, den));
         let spawned = cmd.spawn();
         let mut child = match spawned {
@@ -215,9 +250,20 @@ impl Worker {
         };
         let frame_bytes = w as usize * h as usize * 4;
         let mut index: i64 = 0;
-        while let Some(buf) = read_frame(&mut out, frame_bytes) {
-            let Some(img) = rgba_image(w, h, buf) else {
+        loop {
+            let mut arc = self.alloc_frame(frame_bytes);
+            let Some(buf) = Arc::get_mut(&mut arc) else {
                 break;
+            };
+            if out.read_exact(buf).is_err() {
+                self.recycle_frame(&arc);
+                break;
+            }
+            self.recycle_frame(&arc);
+            let img = RgbaImage {
+                width: w,
+                height: h,
+                pixels: arc,
             };
             // pts = rel + index · den / num seconds
             let pts = rel + TimeUs(index * 1_000_000 * i64::from(den) / i64::from(num));
@@ -275,6 +321,20 @@ fn last_line(s: &str) -> String {
         .to_owned()
 }
 
+/// Effective decode frame rate: native rate, capped at `display_fps` when the source
+/// exceeds the screen refresh rate (or has a bogus VFR timebase rate like 1000/1).
+pub fn effective_rate(probed: Option<(u32, u32)>, display_fps: u32) -> (u32, u32) {
+    let (num, den) = probed.unwrap_or((30, 1));
+    let den = den.max(1);
+    let num = num.max(1);
+    let fps = f64::from(num) / f64::from(den);
+    if display_fps > 0 && fps > f64::from(display_fps) * 1.01 {
+        (display_fps, 1)
+    } else {
+        (num, den)
+    }
+}
+
 /// Decode size: native, or downscaled to fit `max` (even dimensions for chroma subsampling).
 pub fn output_size(p: &MediaProbe, max: (u32, u32)) -> (u32, u32) {
     let (w, h) = (p.width.unwrap_or(1), p.height.unwrap_or(1));
@@ -318,6 +378,7 @@ fn ffmpeg_command(
     c.args(["-map", "0:v:0", "-an", "-sn", "-dn", "-fps_mode", "cfr"]);
     c.arg("-r").arg(format!("{}/{}", rate.0, rate.1));
     if (Some(size.0), Some(size.1)) != (probe.width, probe.height) {
+        c.args(["-sws_flags", "fast_bilinear"]);
         c.arg("-s").arg(format!("{}x{}", size.0, size.1));
     }
     c.args(["-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1"]);
@@ -325,13 +386,6 @@ fn ffmpeg_command(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     c
-}
-
-/// Reads exactly one frame; `None` at EOF / error.
-fn read_frame(out: &mut ChildStdout, n: usize) -> Option<Vec<u8>> {
-    let mut buf = vec![0u8; n];
-    out.read_exact(&mut buf).ok()?;
-    Some(buf)
 }
 
 /// Keeps the last 4 KiB of stderr without ever blocking ffmpeg.
@@ -350,4 +404,18 @@ fn drain_stderr(mut e: std::process::ChildStderr) -> std::thread::JoinHandle<Str
         }
         String::from_utf8_lossy(&keep).into_owned()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effective_rate_caps_above_display_fps() {
+        assert_eq!(effective_rate(Some((24000, 1001)), 30), (24000, 1001));
+        assert_eq!(effective_rate(Some((30, 1)), 30), (30, 1));
+        assert_eq!(effective_rate(Some((60, 1)), 30), (30, 1));
+        assert_eq!(effective_rate(Some((1000, 1)), 60), (60, 1));
+        assert_eq!(effective_rate(None, 60), (30, 1));
+    }
 }

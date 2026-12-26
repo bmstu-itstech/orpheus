@@ -13,7 +13,7 @@ Item {
     property var items: []
     visible: false
 
-    ListModel { id: lm; dynamicRoles: true }
+    ListModel { id: lm; dynamicRoles: root.source !== "playlistItems" }
 
     function sync(json) {
         let rows = []
@@ -37,8 +37,8 @@ Item {
             lm.remove(n, lm.count - n)
             cache.length = n
         }
+        if(n>common) lm.append(fixedRows.slice(common))
         for (let j = common; j < n; ++j) {
-            lm.append(fixedRows[j])
             cache[j] = JSON.stringify(fixedRows[j])
         }
     }

@@ -6,6 +6,8 @@ import org.orpheus.ui
 C.ComboBox {
     id: cb
     property string value
+    // Tiny, frequently used menus can keep their delegates ready between clicks.
+    property bool warmPopup: false
     signal picked(string value)
     textRole: "text"
     valueRole: "value"
@@ -41,7 +43,7 @@ C.ComboBox {
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight
-            model: cb.popup.visible ? cb.delegateModel : null
+            model: cb.warmPopup || cb.popup.visible ? cb.delegateModel : null
             currentIndex: cb.highlightedIndex
         }
         background: Rectangle { color: Theme.c.raised; border.color: Theme.c.borderStrong; radius: Theme.r.md }

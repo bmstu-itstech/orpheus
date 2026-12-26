@@ -156,7 +156,7 @@ impl ShowRunner {
                 AlertLevel::Warning,
                 "video.sound",
                 format!("the sound of «{name}» cannot be played ({error}); the picture plays without sound"),
-                "Supported video sound: AAC, MP3, ALAC, FLAC, Vorbis, PCM in MP4/MOV/MKV. Re-encode the audio track (e.g. to AAC).",
+                "Check that FFmpeg is installed (for AC-3/DTS/TrueHD/Opus) or re-encode the audio track (e.g. to AAC).",
             );
         }
     }
@@ -216,6 +216,7 @@ impl ShowRunner {
 
     /// Stop a slot's sound with `fade` (the picture is handled by the caller).
     pub(crate) fn stop_slot_audio(&mut self, slot: &LayerSlot, fade: Ramp) {
+        self.slide_paused.remove(slot);
         if let Some(Some(v)) = self.slide_audio.remove(slot) {
             self.e.audio.stop(v, fade);
         }
@@ -233,6 +234,22 @@ impl ShowRunner {
     /// Pause / resume picture and sound of a slot together. The sound uses the 5 ms
     /// anti-click fade only: a longer fade would let it run ahead of the frozen picture.
     pub(crate) fn pause_slot(&mut self, slot: &LayerSlot, pause: bool) {
+        if self.slide_audio.contains_key(slot) {
+            self.slide_paused.insert(slot.clone(), pause);
+            self.sync_slide_pause(slot);
+        } else {
+            self.set_slot_paused(slot, pause);
+        }
+    }
+
+    pub(crate) fn sync_slide_pause(&mut self, slot: &LayerSlot) {
+        let pause = self.screens.get(&slot.screen).is_some_and(|s| s.freeze)
+            || self.paused_at.is_some()
+            || self.slide_paused.get(slot) == Some(&true);
+        self.set_slot_paused(slot, pause);
+    }
+
+    fn set_slot_paused(&mut self, slot: &LayerSlot, pause: bool) {
         let v = self.slot_audio(slot);
         if pause {
             self.e.video.pause(slot);

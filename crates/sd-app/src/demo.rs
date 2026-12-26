@@ -182,7 +182,7 @@ pub fn create_demo(root: &Path, name: &str) -> Result<bool> {
             "3",
             "Джингл",
             "audio",
-            json!({ "asset": "jingle", "bus": "SFX" }),
+            json!({ "asset": "jingle", "bus": "Music" }),
         ),
         memo,
         cue(
@@ -302,7 +302,7 @@ pub fn create_demo(root: &Path, name: &str) -> Result<bool> {
                     "number": "3.1",
                     "name": "Джингл",
                     "kind": "audio",
-                    "params": { "asset": "jingle", "bus": "SFX", "layer": "1" },
+                    "params": { "asset": "jingle", "bus": "Music", "layer": "1" },
                     "enabled": true,
                     "continue_mode": "none",
                     "children": []

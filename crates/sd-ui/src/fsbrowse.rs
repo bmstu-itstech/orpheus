@@ -64,21 +64,19 @@ fn is_hidden(name: &str, _meta: &std::fs::Metadata) -> bool {
 }
 
 /// Natural, case-insensitive order: digit runs compare as numbers.
-pub fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    let (mut i, mut j) = (0, 0);
-    while i < a.len() && j < b.len() {
-        if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
-            let si = i;
-            while i < a.len() && a[i].is_ascii_digit() {
-                i += 1;
-            }
-            let sj = j;
-            while j < b.len() && b[j].is_ascii_digit() {
-                j += 1;
-            }
-            let da: String = a[si..i].iter().collect();
-            let db: String = b[sj..j].iter().collect();
+pub fn natural_cmp(mut a: &str, mut b: &str) -> Ordering {
+    while let (Some(ca), Some(cb)) = (a.chars().next(), b.chars().next()) {
+        if ca.is_ascii_digit() && cb.is_ascii_digit() {
+            let digits = |s: &str| {
+                s.as_bytes()
+                    .iter()
+                    .take_while(|c| c.is_ascii_digit())
+                    .count()
+            };
+            let (da, rest_a) = a.split_at(digits(a));
+            let (db, rest_b) = b.split_at(digits(b));
+            a = rest_a;
+            b = rest_b;
             let (ta, tb) = (da.trim_start_matches('0'), db.trim_start_matches('0'));
             let ord = ta
                 .len()
@@ -89,18 +87,18 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
                 return ord;
             }
         } else {
+            a = &a[ca.len_utf8()..];
+            b = &b[cb.len_utf8()..];
             let (ca, cb) = (
-                a[i].to_lowercase().next().unwrap_or(a[i]),
-                b[j].to_lowercase().next().unwrap_or(b[j]),
+                ca.to_lowercase().next().unwrap_or(ca),
+                cb.to_lowercase().next().unwrap_or(cb),
             );
             if ca != cb {
                 return ca.cmp(&cb);
             }
-            i += 1;
-            j += 1;
         }
     }
-    (a.len() - i).cmp(&(b.len() - j))
+    a.len().cmp(&b.len())
 }
 
 fn error_of(e: &std::io::Error) -> ListError {

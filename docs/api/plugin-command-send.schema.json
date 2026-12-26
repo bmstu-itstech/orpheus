@@ -297,6 +297,37 @@
       ]
     },
     {
+      "description": "Move an existing tab before another one, or to the end.",
+      "type": "object",
+      "properties": {
+        "before": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "const": "playlist.move"
+        },
+        "player": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "kind",
+        "player",
+        "id"
+      ]
+    },
+    {
       "type": "object",
       "properties": {
         "index": {
@@ -382,6 +413,16 @@
         },
         "player": {
           "$ref": "#/$defs/Id"
+        },
+        "sort_mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlaylistSort"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "to_playlist": {
           "$ref": "#/$defs/Id"
@@ -1381,6 +1422,38 @@
       ]
     },
     {
+      "description": "Insert one drop in source order. No index means append to the current tail.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "kind": {
+          "type": "string",
+          "const": "player.queue.insert"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "items"
+      ]
+    },
+    {
       "type": "object",
       "properties": {
         "from": {
@@ -1837,6 +1910,22 @@
         "kind": {
           "type": "string",
           "const": "doc.next"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "doc.reload"
         },
         "target": {
           "type": "string"
@@ -3277,6 +3366,16 @@
         },
         "name": {
           "type": "string"
+        },
+        "sort_mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlaylistSort"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": true,
@@ -3355,6 +3454,15 @@
         "repeat_one",
         "repeat_all",
         "shuffle"
+      ]
+    },
+    "PlaylistSort": {
+      "type": "string",
+      "enum": [
+        "fileAsc",
+        "fileDesc",
+        "titleAsc",
+        "titleDesc"
       ]
     },
     "PluginRef": {

@@ -1,0 +1,13 @@
+[plugin]
+id = "org.orpheus.yandex-music"
+name = "Яндекс Музыка"
+version = "1.1.0"
+api_version = "1.0"
+kind = "script"
+license = "GPL-3.0-or-later"
+entry = "main.luau"
+description = "Каталог под деревом файлов: поиск, чарт и Моя волна. Нативное воспроизведение, спектр Master и перетаскивание в плейлисты."
+
+[capabilities]
+
+[contributes]

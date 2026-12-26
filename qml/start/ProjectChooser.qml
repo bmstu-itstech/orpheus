@@ -33,13 +33,13 @@ ColumnLayout {
         id: saveDialog
         title: qsTr("New project")
         fileMode: FileDialog.SaveFile
-        currentFolder: pc.folder !== "" ? "file://" + pc.folder : ""
+        currentFolder: pc.folder
         onAccepted: Backend.createProject(selectedFile.toString(), pc.saveFirst)
     }
     FolderDialog {
         id: openDialog
         title: qsTr("Open project (the .orpheus / .sdshow folder)")
-        currentFolder: pc.folder !== "" ? "file://" + pc.folder : ""
+        currentFolder: pc.folder
         onAccepted: Backend.openProject(selectedFolder.toString(), pc.saveFirst)
     }
 

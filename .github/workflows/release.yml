@@ -1,5 +1,6 @@
-# Release (BLD-11): on tag vX.Y.Z build + package per OS, SHA-256 checksums, CycloneDX SBOM,
-# third-party notices, draft GitHub Release. Runtime archive contract: packaging/portable/README.md.
+# Release workflow: on tag vX.Y.Z[-beta.N] (or manual dispatch), builds both
+# installers and single-file Go portable executables for Windows, macOS, and Linux
+# (x86_64 + ARM64), plus SHA-256 checksums and CycloneDX SBOM.
 name: Release
 
 on:
@@ -16,39 +17,66 @@ env:
 
 jobs:
   verify-version:
-    name: Tag matches workspace version
+    name: Verify version
     runs-on: ubuntu-24.04
-    if: startsWith(github.ref, 'refs/tags/v')
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           cache: false
-      - name: Compare tag with Cargo.toml version
+      - id: ver
+        name: Read workspace version and compare with tag
         run: |
-          tag="${GITHUB_REF_NAME#v}"
           ver="$(cargo metadata --format-version 1 --no-deps \
             | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="sd-app"))')"
-          echo "tag=$tag workspace=$ver"
-          if [ "$tag" != "$ver" ]; then
-            echo "::error::Tag v$tag does not match workspace version $ver (Cargo.toml [workspace.package])"
-            exit 1
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF_NAME#v}"
+            echo "tag=$tag workspace=$ver"
+            if [ "$tag" != "$ver" ]; then
+              echo "::error::Tag v$tag does not match workspace version $ver (Cargo.toml [workspace.package])"
+              exit 1
+            fi
           fi
 
   package:
     name: package (${{ matrix.name }})
     needs: verify-version
-    if: ${{ !cancelled() && (needs.verify-version.result == 'success' || needs.verify-version.result == 'skipped') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: windows-x64, os: windows-latest, runtime: WINDOWS_X64, suffix: '.exe' }
-          - { name: macos-arm64, os: macos-14, runtime: MACOS_ARM64 }
-          - { name: macos-x64, os: macos-15-intel, runtime: MACOS_X64 }
-          # AppImage/deb are built on the oldest supported Ubuntu LTS (glibc compatibility).
-          - { name: linux-x64, os: ubuntu-22.04, runtime: LINUX_X64 }
+          - name: windows-x64
+            os: windows-latest
+            runtime: WINDOWS_X64
+            qt_arch: win64_msvc2022_64
+            suffix: '.exe'
+          - name: windows-arm64
+            os: windows-11-arm
+            runtime: WINDOWS_ARM64
+            qt_arch: win64_msvc2022_arm64_cross_compiled
+            suffix: '.exe'
+          - name: macos-arm64
+            os: macos-14
+            runtime: MACOS_ARM64
+            suffix: ''
+          - name: macos-x64
+            os: macos-15-intel
+            runtime: MACOS_X64
+            suffix: ''
+          - name: linux-x64
+            os: ubuntu-22.04
+            runtime: LINUX_X64
+            linux_arch: x86_64
+            suffix: ''
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            runtime: LINUX_ARM64
+            linux_arch: aarch64
+            suffix: ''
     steps:
       - uses: actions/checkout@v5
       - uses: actions-rust-lang/setup-rust-toolchain@v1
@@ -57,49 +85,109 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.name }}
-      - name: Install Linux system dependencies
+
+      - name: Install Linux dependencies and linuxdeploy
         if: runner.os == 'Linux'
+        shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev pkg-config dpkg-dev patchelf desktop-file-utils file \
+            libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev
+          mkdir -p "$PWD/ci-tools"
+          ARCH="${{ matrix.linux_arch }}"
+          curl -fsSL -o "$PWD/ci-tools/linuxdeploy" \
+            "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${ARCH}.AppImage"
+          curl -fsSL -o "$PWD/ci-tools/linuxdeploy-plugin-qt" \
+            "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-${ARCH}.AppImage"
+          chmod +x "$PWD/ci-tools/linuxdeploy" "$PWD/ci-tools/linuxdeploy-plugin-qt"
+          echo "$PWD/ci-tools" >> "$GITHUB_PATH"
+
+      - name: Install Windows Inno Setup (if missing)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ISCC -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and
+              -not (Test-Path "${env:ProgramFiles}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
+          arch: ${{ matrix.qt_arch || '' }}
           modules: 'qtshadertools'
+
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
           cache: false
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Fetch pinned redistributable runtime
+
+      - name: Fetch optional pinned runtime archive
         shell: bash
         env:
           RUNTIME_URL: ${{ vars[format('ORPHEUS_RUNTIME_URL_{0}', matrix.runtime)] }}
           RUNTIME_SHA: ${{ vars[format('ORPHEUS_RUNTIME_SHA256_{0}', matrix.runtime)] }}
         run: |
-          python packaging/portable/runtime_archive.py
-          echo "$PWD/runtime/build-tools" >> "$GITHUB_PATH"
-      - name: Deploy Qt and build the single-file launcher
+          if [ -n "${RUNTIME_URL:-}" ] && [ -n "${RUNTIME_SHA:-}" ]; then
+            python packaging/portable/runtime_archive.py
+            if [ -d "$PWD/runtime/build-tools" ]; then
+              echo "$PWD/runtime/build-tools" >> "$GITHUB_PATH"
+            fi
+          else
+            echo "No ORPHEUS_RUNTIME_URL_${{ matrix.runtime }} configured; building self-contained Qt portable directly in CI."
+          fi
+
+      - name: Build installer package
         shell: bash
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: |
-          mkdir -p dist
+          VER="${{ needs.verify-version.outputs.version }}"
+          cargo xtask package
+          mkdir -p release-out
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            mv dist/orpheus-${VER}-*.dmg "release-out/Orpheus-${VER}-${{ matrix.name }}.dmg"
+          elif [ "${{ runner.os }}" = "Windows" ]; then
+            cp dist/Orpheus-${VER}-*-setup.exe "release-out/Orpheus-${VER}-${{ matrix.name }}-setup.exe"
+          elif [ "${{ runner.os }}" = "Linux" ]; then
+            cp dist/Orpheus-${VER}-*.deb "release-out/Orpheus-${VER}-${{ matrix.name }}.deb"
+            cp dist/orpheus-${VER}-*.tar.gz "release-out/Orpheus-${VER}-${{ matrix.name }}.tar.gz"
+          fi
+
+      - name: Build single-file Go portable launcher
+        shell: bash
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          VER="${{ needs.verify-version.outputs.version }}"
           cargo xtask portable-stage stage
-          cp -R runtime/payload/. stage/
+          PACK_ARGS=()
+          if [ -d "runtime/payload" ]; then
+            cp -R runtime/payload/. stage/
+          else
+            PACK_ARGS+=(--allow-partial)
+          fi
           cp LICENSE THIRD_PARTY_NOTICES.md stage/
-          python packaging/portable/pack.py stage "dist/Orpheus-${{ matrix.name }}${{ matrix.suffix }}"
-          "dist/Orpheus-${{ matrix.name }}${{ matrix.suffix }}" --help
+          OUT="release-out/Orpheus-${VER}-${{ matrix.name }}-portable${{ matrix.suffix }}"
+          python packaging/portable/pack.py "${PACK_ARGS[@]}" stage "$OUT"
+          "$OUT" --help
+
       - uses: actions/upload-artifact@v4
         with:
           name: package-${{ matrix.name }}
-          path: dist/Orpheus-*
+          path: release-out/*
           if-no-files-found: error
 
   universal-mac:
-    needs: package
+    name: macOS universal portable
+    needs: [verify-version, package]
+    if: ${{ !cancelled() }}
     runs-on: macos-14
     steps:
       - uses: actions/download-artifact@v4
@@ -108,14 +196,24 @@ jobs:
           merge-multiple: true
           path: inputs
       - run: |
-          lipo -create inputs/Orpheus-macos-arm64 inputs/Orpheus-macos-x64 -output Orpheus-macOS
-          chmod +x Orpheus-macOS
-          codesign -f -s - Orpheus-macOS
-          codesign --verify --strict Orpheus-macOS
+          VER="${{ needs.verify-version.outputs.version }}"
+          ARM="inputs/Orpheus-${VER}-macos-arm64-portable"
+          X64="inputs/Orpheus-${VER}-macos-x64-portable"
+          if [ -f "$ARM" ] && [ -f "$X64" ]; then
+            OUT="Orpheus-${VER}-macos-universal-portable"
+            lipo -create "$ARM" "$X64" -output "$OUT"
+            chmod +x "$OUT"
+            codesign -f -s - "$OUT"
+            codesign --verify --strict "$OUT"
+          else
+            echo "::warning::Skipping universal binary (one of arm64/x64 portable artifacts is missing)"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: universal-mac
-          path: Orpheus-macOS
+          path: Orpheus-*-macos-universal-portable
+          if-no-files-found: ignore
+
   sbom:
     name: SBOM (CycloneDX)
     runs-on: ubuntu-24.04
@@ -140,7 +238,7 @@ jobs:
 
   release:
     name: Draft GitHub Release
-    needs: [universal-mac, sbom]
+    needs: [verify-version, universal-mac, sbom]
     runs-on: ubuntu-24.04
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
@@ -153,9 +251,12 @@ jobs:
           merge-multiple: true
       - name: Collect files and checksums
         run: |
-          rm out/Orpheus-macos-arm64 out/Orpheus-macos-x64
+          VER="${{ needs.verify-version.outputs.version }}"
+          if [ -f "out/Orpheus-${VER}-macos-universal-portable" ]; then
+            rm -f "out/Orpheus-${VER}-macos-arm64-portable" "out/Orpheus-${VER}-macos-x64-portable"
+          fi
           cp THIRD_PARTY_NOTICES.md LICENSE out/
-          (cd out && zip -q "orpheus-${GITHUB_REF_NAME#v}-sbom.zip" *.cdx.json && rm -f *.cdx.json)
+          (cd out && zip -q "orpheus-${VER}-sbom.zip" *.cdx.json && rm -f *.cdx.json)
           (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - uses: softprops/action-gh-release@v2
         with:

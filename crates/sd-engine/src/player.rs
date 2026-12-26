@@ -12,7 +12,7 @@ use sd_model::ids::{BusId, CueId, PlayerId, PlaylistId, PlaylistItemId};
 use sd_model::{CommandError, Document, Event, TimeUs};
 
 use crate::MediaResolver;
-use crate::shuffle::{Rng, ShuffleBag};
+use crate::shuffle::Rng;
 
 /// Start scheduling the next gapless track this long before the current one ends.
 const GAPLESS_LOOKAHEAD: TimeUs = TimeUs::from_millis(300);
@@ -58,13 +58,21 @@ pub struct PlayerController {
     upcoming: Option<Track>,
     /// Voices fading out — their `VoiceFinished` is ignored.
     outgoing: Vec<VoiceId>,
-    queue: VecDeque<PlaylistItemId>,
-    bags: HashMap<PlaylistId, ShuffleBag<PlaylistItemId>>,
+    // The operator edits the actual play order. Keep explicit requests when rebuilding a round.
+    queue: VecDeque<Queued>,
+    rng: Rng,
+    plan: Option<PlaylistId>,
     history: Vec<(PlaylistId, PlaylistItemId)>,
     mode_override: HashMap<PlaylistId, PlaylistMode>,
     stop_after_current: bool,
     active_playlist: Option<PlaylistId>,
     standby: Option<(PlaylistId, PlaylistItemId)>,
+}
+
+#[derive(Debug, Clone)]
+struct Queued {
+    item: PlaylistItemId,
+    explicit: bool,
 }
 
 impl PlayerController {
@@ -75,8 +83,17 @@ impl PlayerController {
             current: None,
             upcoming: None,
             outgoing: Vec::new(),
-            queue: player.queue.iter().cloned().collect(),
-            bags: HashMap::new(),
+            queue: player
+                .queue
+                .iter()
+                .cloned()
+                .map(|item| Queued {
+                    item,
+                    explicit: true,
+                })
+                .collect(),
+            rng: Rng::from_time(),
+            plan: None,
             history: Vec::new(),
             mode_override: HashMap::new(),
             stop_after_current: false,
@@ -101,7 +118,54 @@ impl PlayerController {
         self.current.as_ref().map(|t| t.voice)
     }
     pub fn queue(&self) -> Vec<PlaylistItemId> {
-        self.queue.iter().cloned().collect()
+        self.queue.iter().map(|q| q.item.clone()).collect()
+    }
+    /// Catalog downloads may complete after Play materialized its finite round.
+    /// Splice only newly prepared successors into it; preserve operator queue edits.
+    pub(crate) fn sync_catalog_tail(&mut self, old: &Player, new: &Player) -> bool {
+        let Some(cur) = &self.current else {
+            return false;
+        };
+        let Some(pl) = new.playlists.iter().find(|p| {
+            p.id == cur.playlist
+                && p.extra.get("musicCatalog").and_then(|v| v.as_bool()) == Some(true)
+        }) else {
+            return false;
+        };
+        if self.mode(pl) == PlaylistMode::RepeatOne {
+            return false;
+        }
+        let Some(prev) = old.playlists.iter().find(|p| p.id == pl.id) else {
+            return false;
+        };
+        let Some(i) = pl.items.iter().position(|it| it.id == cur.item) else {
+            return false;
+        };
+        let known: std::collections::HashSet<_> = prev.items.iter().map(|it| &it.id).collect();
+        let mut changed = false;
+        for (n, item) in pl.items.iter().enumerate().skip(i + 1) {
+            if known.contains(&item.id) {
+                continue;
+            }
+            let at = pl
+                .items
+                .get(n + 1)
+                .and_then(|next| {
+                    self.queue
+                        .iter()
+                        .position(|q| !q.explicit && q.item == next.id)
+                })
+                .unwrap_or(self.queue.len());
+            self.queue.insert(
+                at,
+                Queued {
+                    item: item.id.clone(),
+                    explicit: false,
+                },
+            );
+            changed = true;
+        }
+        changed
     }
     pub fn active_playlist(&self) -> Option<&PlaylistId> {
         self.active_playlist.as_ref()
@@ -115,6 +179,9 @@ impl PlayerController {
 
     fn mode(&self, pl: &Playlist) -> PlaylistMode {
         self.mode_override.get(&pl.id).copied().unwrap_or(pl.mode)
+    }
+    pub(crate) fn mode_overrides(&self) -> &HashMap<PlaylistId, PlaylistMode> {
+        &self.mode_override
     }
 
     fn bus(&self, doc: &Document, player: &Player) -> Result<BusId, CommandError> {
@@ -241,8 +308,8 @@ impl PlayerController {
     /// Next item without consuming the queue / shuffle state (best effort for preloading).
     fn peek_next(&self, doc: &Document, after: &Track) -> Option<(PlaylistId, PlaylistItemId)> {
         if let Some(q) = self.queue.front() {
-            let (pl, _) = self.lookup(doc, q)?;
-            return Some((pl.id.clone(), q.clone()));
+            let (pl, _) = self.lookup(doc, &q.item)?;
+            return Some((pl.id.clone(), q.item.clone()));
         }
         let (pl, _) = self.lookup(doc, &after.item)?;
         match self.mode(pl) {
@@ -260,70 +327,80 @@ impl PlayerController {
         }
     }
 
-    /// Decide what plays after `after` (consumes queue / shuffle). `None` = end of playlist.
-    fn choose_next(&mut self, doc: &Document, after: Option<&Track>) -> Choice {
-        if let Some(q) = self.queue.pop_front() {
-            if let Some((pl, _)) = self.lookup(doc, &q) {
-                return Choice::Play(pl.id.clone(), q);
+    /// Materialise one finite round, so preloading, Next and the queue panel agree.
+    fn fill_round(&mut self, pl: &Playlist, after: Option<&PlaylistItemId>) {
+        self.plan = Some(pl.id.clone());
+        let mode = self.mode(pl);
+        let mut order = ids(pl);
+        match mode {
+            PlaylistMode::Shuffle => {
+                order.retain(|i| Some(i) != after);
+                for end in (1..order.len()).rev() {
+                    let pick = self.rng.below(end + 1);
+                    order.swap(pick, end);
+                }
+            }
+            PlaylistMode::RepeatOne => {
+                order = after
+                    .cloned()
+                    .or_else(|| order.first().cloned())
+                    .into_iter()
+                    .collect();
+            }
+            _ => {
+                if let Some(at) = after.and_then(|id| order.iter().position(|i| i == id)) {
+                    order.drain(..=at);
+                }
             }
         }
-        let Ok(player) = self.player(doc) else {
+        self.queue.extend(order.into_iter().map(|item| Queued {
+            item,
+            explicit: false,
+        }));
+    }
+
+    fn take_valid(&mut self, doc: &Document) -> Option<Choice> {
+        while let Some(q) = self.queue.pop_front() {
+            if let Some((pl, _)) = self.lookup(doc, &q.item) {
+                return Some(Choice::Play(pl.id.clone(), q.item));
+            }
+        }
+        None
+    }
+
+    fn choose_next(&mut self, doc: &Document, after: Option<&Track>) -> Choice {
+        if let Some(c) = self.take_valid(doc) {
+            return c;
+        }
+        let Some(pl) = self
+            .plan
+            .as_ref()
+            .or(self.active_playlist.as_ref())
+            .and_then(|id| {
+                self.player(doc)
+                    .ok()?
+                    .playlists
+                    .iter()
+                    .find(|p| &p.id == id)
+            })
+        else {
             return Choice::End(EndAction::Stop);
-        };
-        let pl = match after
-            .and_then(|t| player.playlists.iter().find(|p| p.id == t.playlist))
-            .or_else(|| {
-                self.active_playlist
-                    .as_ref()
-                    .and_then(|a| player.playlists.iter().find(|p| &p.id == a))
-            }) {
-            Some(p) => p,
-            None => return Choice::End(EndAction::Stop),
         };
         if pl.items.is_empty() {
             return Choice::End(pl.end_action.clone());
         }
-        let mode = self.mode(pl);
-        let Some(after) = after else {
-            let first = match mode {
-                PlaylistMode::Shuffle => self.bag(&pl.id).next(&ids(pl)),
-                _ => pl.items.first().map(|i| i.id.clone()),
-            };
-            return first.map_or(Choice::End(EndAction::Stop), |i| {
-                Choice::Play(pl.id.clone(), i)
-            });
-        };
-        match mode {
-            PlaylistMode::RepeatOne => Choice::Play(pl.id.clone(), after.item.clone()),
-            PlaylistMode::Shuffle => {
-                let all = ids(pl);
-                let bag = self.bag(&pl.id);
-                // A full round finished when the bag would restart; treat as end only if the
-                // end action is not Repeat (shuffle repeats by default, like AIMP).
-                bag.next(&all)
-                    .map_or(Choice::End(pl.end_action.clone()), |i| {
-                        Choice::Play(pl.id.clone(), i)
-                    })
-            }
-            PlaylistMode::Sequential | PlaylistMode::RepeatAll => {
-                let idx = pl.items.iter().position(|i| i.id == after.item);
-                match idx.and_then(|i| pl.items.get(i + 1)) {
-                    Some(n) => Choice::Play(pl.id.clone(), n.id.clone()),
-                    None if mode == PlaylistMode::RepeatAll => {
-                        pl.items.first().map_or(Choice::End(EndAction::Stop), |f| {
-                            Choice::Play(pl.id.clone(), f.id.clone())
-                        })
-                    }
-                    None => Choice::End(pl.end_action.clone()),
+        match (after, self.mode(pl)) {
+            (None, _) | (_, PlaylistMode::RepeatAll) => self.fill_round(pl, None),
+            (Some(t), PlaylistMode::RepeatOne) => self.fill_round(pl, Some(&t.item)),
+            (Some(t), PlaylistMode::Shuffle) => {
+                self.fill_round(pl, None);
+                if self.queue.len() > 1 && self.queue.front().is_some_and(|q| q.item == t.item) {
+                    self.queue.swap(0, 1);
                 }
             }
+            _ => return Choice::End(pl.end_action.clone()),
         }
-    }
-
-    fn bag(&mut self, pl: &PlaylistId) -> &mut ShuffleBag<PlaylistItemId> {
-        self.bags
-            .entry(pl.clone())
-            .or_insert_with(|| ShuffleBag::new(Rng::from_time()))
+        self.take_valid(doc).unwrap_or(Choice::End(EndAction::Stop))
     }
 
     /// Resolve an end-of-playlist action into the next thing to play, or an outcome.
@@ -336,7 +413,7 @@ impl PlayerController {
         let Ok(player) = self.player(doc) else {
             return (None, None);
         };
-        match action {
+        let result = match action {
             EndAction::Stop => (None, None),
             EndAction::Repeat => {
                 let pl = player.playlists.iter().find(|p| &p.id == finished_pl);
@@ -362,7 +439,13 @@ impl PlayerController {
                 )
             }
             EndAction::Cue { cue } => (None, Some(PlayerOutcome::StartCue(cue))),
+        };
+        if let Some((pl, item)) = &result.0
+            && let Some(p) = player.playlists.iter().find(|p| &p.id == pl)
+        {
+            self.fill_round(p, Some(item));
         }
+        result
     }
 
     // ───────────────────────────── commands ─────────────────────────────
@@ -374,7 +457,14 @@ impl PlayerController {
         playlist: Option<&str>,
         item: Option<&PlaylistItemId>,
     ) -> Result<(), CommandError> {
-        if self.state == PlayState::Paused && playlist.is_none() && item.is_none() {
+        if self.state == PlayState::Paused
+            && item.is_none()
+            && playlist.is_none_or(|key| {
+                self.current
+                    .as_ref()
+                    .is_some_and(|t| t.playlist.as_str() == key)
+            })
+        {
             return self.resume(ctx);
         }
         let player = self.player(ctx.doc)?;
@@ -383,6 +473,17 @@ impl PlayerController {
                 .playlist(key)
                 .ok_or_else(|| CommandError::not_found("playlist", key))?;
             self.active_playlist = Some(pl.id.clone());
+        }
+        let continuing = item.is_none()
+            && self
+                .standby
+                .as_ref()
+                .is_some_and(|(pl, _)| self.active_playlist.as_ref() == Some(pl));
+        if !continuing {
+            self.queue.retain(|q| q.explicit);
+            self.plan = None;
+            self.history.clear();
+            self.standby = None;
         }
         let target = match item {
             Some(i) => {
@@ -405,7 +506,14 @@ impl PlayerController {
         let Some((pl, it)) = target else {
             return Err(CommandError::invalid("the playlist is empty"));
         };
-        self.switch_to(ctx, &pl, &it, Some(SwitchMode::Crossfade))
+        if self.plan.is_none()
+            && let Some((p, _)) = self.lookup(ctx.doc, &it)
+        {
+            self.fill_round(p, Some(&it));
+        }
+        self.switch_to(ctx, &pl, &it, Some(SwitchMode::Crossfade))?;
+        self.emit_queue(ctx);
+        Ok(())
     }
 
     /// Replace whatever plays with `item`, using a switch mode (AUD-33).
@@ -443,13 +551,13 @@ impl PlayerController {
                 Some(Ramp::new(xf, Curve::EqualPower)),
             ),
         };
-        self.retire_all(ctx, stop_ramp);
-        self.standby = None;
+        let track = self.start_track(ctx, pl, item, at, fade_in)?;
         if let Some(prev) = &self.current {
             self.history
                 .push((prev.playlist.clone(), prev.item.clone()));
         }
-        let track = self.start_track(ctx, pl, item, at, fade_in)?;
+        self.retire_all(ctx, stop_ramp);
+        self.standby = None;
         self.current = Some(track);
         self.state = PlayState::Playing;
         self.emit_track(ctx);
@@ -476,7 +584,8 @@ impl PlayerController {
             return Ok(());
         }
         let fade = fade.unwrap_or(self.player(ctx.doc)?.settings.fade_us);
-        for t in self.current.iter().chain(self.upcoming.iter()) {
+        self.cancel_scheduled(ctx);
+        for t in self.current.iter() {
             ctx.audio.pause(t.voice, Ramp::new(fade, Curve::SCurve));
         }
         self.state = PlayState::Paused;
@@ -488,12 +597,8 @@ impl PlayerController {
         if self.state != PlayState::Paused {
             return Ok(());
         }
-        let fade = self.player(ctx.doc)?.settings.fade_us;
         for t in self.current.iter().chain(self.upcoming.iter()) {
-            ctx.audio.resume(
-                t.voice,
-                Ramp::new(fade.min(TimeUs::from_millis(500)), Curve::SCurve),
-            );
+            ctx.audio.resume(t.voice, Ramp::INSTANT);
         }
         self.state = PlayState::Playing;
         self.emit_track(ctx);
@@ -529,8 +634,9 @@ impl PlayerController {
         ctx: &mut PlayerCtx<'_>,
         mode: Option<SwitchMode>,
     ) -> Result<(), CommandError> {
+        self.cancel_scheduled(ctx);
         let after = self.current.clone();
-        match self.choose_next(ctx.doc, after.as_ref()) {
+        let result = match self.choose_next(ctx.doc, after.as_ref()) {
             Choice::Play(pl, it) => self.switch_to(ctx, &pl, &it, mode),
             Choice::End(action) => {
                 let finished = after
@@ -543,7 +649,9 @@ impl PlayerController {
                     None => self.stop(ctx, None, false),
                 }
             }
-        }
+        };
+        self.emit_queue(ctx);
+        result
     }
 
     pub fn prev(
@@ -556,15 +664,31 @@ impl PlayerController {
             let start = self
                 .lookup(ctx.doc, &cur.item)
                 .map_or(TimeUs::ZERO, |(_, i)| i.start_us);
-            if played - start > PREV_RESTART_THRESHOLD {
+            if !self
+                .lookup(ctx.doc, &cur.item)
+                .is_some_and(|(pl, _)| self.mode(pl) == PlaylistMode::Shuffle)
+                && played - start > PREV_RESTART_THRESHOLD
+            {
                 ctx.audio.seek(cur.voice, start);
                 return Ok(());
             }
         }
-        if let Some((pl, it)) = self.history.pop() {
-            let r = self.switch_to(ctx, &pl, &it, mode);
-            self.history.pop(); // switch_to pushed the track we left
-            return r;
+        self.cancel_scheduled(ctx);
+        while let Some((pl, it)) = self.history.pop() {
+            if self.lookup(ctx.doc, &it).is_none() {
+                continue;
+            }
+            let left = self.current.clone();
+            self.switch_to(ctx, &pl, &it, mode)?;
+            if let Some(t) = left {
+                self.history.pop();
+                self.queue.push_front(Queued {
+                    item: t.item,
+                    explicit: false,
+                });
+            }
+            self.emit_queue(ctx);
+            return Ok(());
         }
         // No history: previous index in the playlist.
         let Some(cur) = self.current.clone() else {
@@ -573,6 +697,9 @@ impl PlayerController {
         let Some((pl, _)) = self.lookup(ctx.doc, &cur.item) else {
             return Ok(());
         };
+        if self.mode(pl) == PlaylistMode::Shuffle {
+            return Ok(());
+        }
         let idx = pl.items.iter().position(|i| i.id == cur.item).unwrap_or(0);
         let target = if idx == 0 {
             pl.items.last()
@@ -591,18 +718,19 @@ impl PlayerController {
             .as_mut()
             .ok_or_else(|| CommandError::invalid("nothing is playing"))?;
         ctx.audio.seek(t.voice, pos);
-        // A scheduled successor no longer matches the new end time.
+        self.cancel_scheduled(ctx);
+        Ok(())
+    }
+
+    // A scheduled gapless voice still occupies queue slot zero until it becomes current.
+    fn cancel_scheduled(&mut self, ctx: &mut PlayerCtx<'_>) {
         if let Some(up) = self.upcoming.take() {
             ctx.audio.stop(up.voice, Ramp::INSTANT);
             self.outgoing.push(up.voice);
-            if let Some(item) = Some(up.item) {
-                self.queue.push_front(item);
-            }
         }
         if let Some(t) = self.current.as_mut() {
             t.successor_started = false;
         }
-        Ok(())
     }
 
     pub fn set_mode(
@@ -623,7 +751,14 @@ impl PlayerController {
                 .ok_or_else(|| CommandError::invalid("no active playlist"))?,
         };
         self.mode_override.insert(pl.id.clone(), mode);
-        self.bags.remove(&pl.id);
+        if let Some(t) = self.current.clone()
+            && t.playlist == pl.id
+        {
+            self.cancel_scheduled(ctx);
+            self.queue.retain(|q| q.explicit);
+            self.fill_round(pl, Some(&t.item));
+            self.emit_queue(ctx);
+        }
         Ok(())
     }
 
@@ -636,6 +771,11 @@ impl PlayerController {
         if self.lookup(ctx.doc, &item).is_none() {
             return Err(CommandError::not_found("playlist item", item.as_str()));
         }
+        self.cancel_scheduled(ctx);
+        let item = Queued {
+            item,
+            explicit: true,
+        };
         if next {
             self.queue.push_front(item)
         } else {
@@ -649,9 +789,36 @@ impl PlayerController {
         ctx: &mut PlayerCtx<'_>,
         index: usize,
     ) -> Result<(), CommandError> {
+        self.cancel_scheduled(ctx);
         self.queue
             .remove(index)
             .ok_or_else(|| CommandError::invalid("queue index out of range"))?;
+        self.emit_queue(ctx);
+        Ok(())
+    }
+    pub fn queue_insert(
+        &mut self,
+        ctx: &mut PlayerCtx<'_>,
+        items: &[PlaylistItemId],
+        index: Option<usize>,
+    ) -> Result<(), CommandError> {
+        let player = self.player(ctx.doc)?;
+        let valid: std::collections::HashSet<_> = player
+            .playlists
+            .iter()
+            .flat_map(|p| p.items.iter().map(|i| &i.id))
+            .collect();
+        if let Some(id) = items.iter().find(|i| !valid.contains(i)) {
+            return Err(CommandError::not_found("playlist item", id.as_str()));
+        }
+        self.cancel_scheduled(ctx);
+        let at = index.unwrap_or(self.queue.len()).min(self.queue.len());
+        let tail = self.queue.split_off(at);
+        self.queue.extend(items.iter().cloned().map(|item| Queued {
+            item,
+            explicit: true,
+        }));
+        self.queue.extend(tail);
         self.emit_queue(ctx);
         Ok(())
     }
@@ -661,6 +828,7 @@ impl PlayerController {
         from: usize,
         to: usize,
     ) -> Result<(), CommandError> {
+        self.cancel_scheduled(ctx);
         let it = self
             .queue
             .remove(from)
@@ -671,6 +839,7 @@ impl PlayerController {
         Ok(())
     }
     pub fn queue_clear(&mut self, ctx: &mut PlayerCtx<'_>) {
+        self.cancel_scheduled(ctx);
         self.queue.clear();
         self.emit_queue(ctx);
     }
@@ -693,7 +862,10 @@ impl PlayerController {
         let Some(cur) = self.current.clone() else {
             return out;
         };
-        if cur.successor_started || self.wants_stop_after(ctx.doc, &cur) {
+        if cur.successor_started
+            || ctx.audio.position_pending(cur.voice)
+            || self.wants_stop_after(ctx.doc, &cur)
+        {
             return out;
         }
         let Some((pl, item)) = self.lookup(ctx.doc, &cur.item) else {
@@ -719,6 +891,7 @@ impl PlayerController {
         if let Some(c) = self.current.as_mut() {
             c.successor_started = true;
         }
+        let explicit = self.queue.front().is_some_and(|q| q.explicit);
         let next = match self.choose_next(ctx.doc, Some(&cur)) {
             Choice::Play(p, i) => Some((p, i)),
             Choice::End(action) => {
@@ -730,10 +903,10 @@ impl PlayerController {
         let Some((npl, nit)) = next else { return out };
         let result = if xf > TimeUs::ZERO && gap == TimeUs::ZERO {
             let ramp = Ramp::new(remaining.max(TimeUs::from_millis(10)), curve);
-            ctx.audio.stop(cur.voice, ramp);
-            self.outgoing.push(cur.voice);
             self.start_track(ctx, &npl, &nit, None, Some(ramp))
                 .map(|t| {
+                    ctx.audio.stop(cur.voice, ramp);
+                    self.outgoing.push(cur.voice);
                     self.history.push((cur.playlist.clone(), cur.item.clone()));
                     self.current = Some(t);
                     self.emit_track(ctx);
@@ -747,8 +920,15 @@ impl PlayerController {
                 .is_some_and(|(_, i)| i.fade_in_us.is_some());
             let fade_in = (!own_fade).then_some(Ramp::INSTANT);
             self.start_track(ctx, &npl, &nit, Some(at), fade_in)
-                .map(|t| self.upcoming = Some(t))
+                .map(|t| {
+                    self.queue.push_front(Queued {
+                        item: t.item.clone(),
+                        explicit,
+                    });
+                    self.upcoming = Some(t);
+                })
         };
+        self.emit_queue(ctx);
         if let Err(e) = result {
             ctx.events.push(Event::Alert(sd_model::Alert::new(
                 sd_model::AlertLevel::Warning,
@@ -777,6 +957,15 @@ impl PlayerController {
             self.outgoing.swap_remove(pos);
             return Vec::new();
         }
+        if self.upcoming.as_ref().is_some_and(|t| t.voice == voice) {
+            self.upcoming = None;
+            self.queue.pop_front();
+            if let Some(t) = self.current.as_mut() {
+                t.successor_started = false;
+            }
+            self.emit_queue(ctx);
+            return Vec::new();
+        }
         let Some(cur) = self.current.clone() else {
             return Vec::new();
         };
@@ -785,7 +974,9 @@ impl PlayerController {
         }
         self.history.push((cur.playlist.clone(), cur.item.clone()));
         if let Some(up) = self.upcoming.take() {
+            self.queue.pop_front();
             self.current = Some(up);
+            self.emit_queue(ctx);
             self.emit_track(ctx);
             return Vec::new();
         }
@@ -798,6 +989,7 @@ impl PlayerController {
                 t
             }
         };
+        self.emit_queue(ctx);
         if self.wants_stop_after(ctx.doc, &cur) {
             self.current = None;
             self.state = PlayState::Stopped;

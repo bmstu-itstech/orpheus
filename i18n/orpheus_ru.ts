@@ -1492,7 +1492,15 @@ folders can be browsed as trees.</source>
 </context>
 <context>
     <name>PlayerView</name>
+    <message><source>Duplicate track</source><translation>Дублировать трек</translation></message>
+    <message><source>Best start</source><translation>Лучший вход</translation></message>
+    <message><source>Analyzing locally…</source><translation>Локальный анализ…</translation></message>
+    <message><source>Drop</source><translation>Дроп</translation></message>
+    <message><source>Chorus / hook</source><translation>Припев / хук</translation></message>
+    <message><source>No estimate</source><translation>Нет оценки</translation></message>
     <message><source>Sort playlist</source><translation>Сортировка</translation></message>
+    <message><source>Manual order</source><translation>Ручной порядок</translation></message>
+    <message><source>File name</source><translation>Имя файла</translation></message>
     <message><source>File name ↑</source><translation>Имя файла ↑</translation></message>
     <message><source>File name ↓</source><translation>Имя файла ↓</translation></message>
     <message><source>Track title ↑</source><translation>Название трека ↑</translation></message>
@@ -1743,6 +1751,10 @@ folders can be browsed as trees.</source>
 </context>
 <context>
     <name>PresenterPanel</name>
+    <message><source>Open file</source><translation>Открыть файл</translation></message>
+    <message><source>Refresh from file</source><translation>Обновить из файла</translation></message>
+    <message><source>Refreshing…</source><translation>Обновление…</translation></message>
+    <message><source>Show updated slide</source><translation>Показать обновлённый слайд</translation></message>
     <message>
         <source>Under control: %1</source>
         <translation>Под управлением: %1</translation>
@@ -3204,6 +3216,13 @@ folders can be browsed as trees.</source>
     <message>
         <source>Delete</source>
         <translation>Удалить</translation>
+    </message>
+</context>
+<context>
+    <name>MasterSpectrum</name>
+    <message>
+        <source>Master spectrum</source>
+        <translation>Спектр мастера</translation>
     </message>
 </context>
 <context>

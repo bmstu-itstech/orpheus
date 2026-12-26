@@ -11,6 +11,7 @@ Sheet {
     height: 560
     property var rows: []
     onOpened: Backend.request("plugins", "")
+    Timer { id: refreshAfterToggle; interval: 400; onTriggered: if(d.opened) Backend.request("plugins","") }
     Connections {
         target: Backend
         function onReply(kind, json) { if (kind === "plugins") d.rows = JSON.parse(json) || [] }
@@ -119,7 +120,7 @@ Sheet {
                 Toggle {
                     text: qsTr("Enabled")
                     checked: p.modelData.enabled
-                    onToggled: (v) => Backend.setPluginEnabled(p.modelData.id, v)
+                    onToggled: (v) => { Backend.setPluginEnabled(p.modelData.id, v); refreshAfterToggle.restart() }
                 }
             }
         }

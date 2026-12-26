@@ -21,6 +21,7 @@ pub mod control_out;
 pub mod demo;
 pub mod diagnostics;
 pub mod midi;
+mod yandex_music;
 pub mod null_video;
 pub mod offline;
 pub mod plugins;

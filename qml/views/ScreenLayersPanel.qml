@@ -289,9 +289,10 @@ ColumnLayout {
             DropArea {
                 id: drop
                 anchors.fill: parent
-                keys: ["asset"]
+                keys: ["asset","mediaFile"]
                 onDropped: (d) => {
-                    if (d.keys.indexOf("asset") >= 0) lp.play(l.uid, d.source.payload)
+                    const asset=d.source.assetId()
+                    if(asset) lp.play(l.uid,asset)
                     d.accept()
                 }
             }

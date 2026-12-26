@@ -175,6 +175,7 @@ impl ShowRunner {
                     self.docs.insert(
                         slot.clone(),
                         crate::runner::DocState {
+                            edition: Default::default(),
                             asset: asset.clone(),
                             page: 1,
                             total,
@@ -486,6 +487,7 @@ impl ShowRunner {
             }
         }
         rekey(&mut self.slide_audio, &remap);
+        rekey(&mut self.slide_paused, &remap);
         rekey(&mut self.layer_media, &remap);
         rekey(&mut self.slot_owner, &remap);
         rekey(&mut self.docs, &remap);

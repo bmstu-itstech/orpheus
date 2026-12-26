@@ -485,6 +485,65 @@ fn deck() -> Vec<u8> {
 }
 
 #[test]
+fn reload_preserves_live_pages_then_switches_to_a_pinned_revision() {
+    let rig = Rig::new();
+    let mut e = rig.engine();
+    let asset = AssetId::new();
+    let path = rig.file("show.pptx", &deck());
+    e.open(&asset, &path).unwrap();
+    let old = info_of(&wait_for(&mut e, opened(&asset)));
+    let rev = e.revision(&asset).unwrap();
+    let new = build_pptx(
+        &[
+            TestSlide::new("Updated").notes("revised notes"),
+            TestSlide::new("B"),
+            TestSlide::new("C"),
+        ],
+        true,
+    );
+    std::fs::write(&path, new).unwrap();
+    e.reload(&asset, &path).unwrap();
+    assert!(e.reload(&asset, &path).is_err());
+    assert_eq!(e.info(&asset).unwrap(), old);
+    assert!(e.render_page(&asset, 2, 160, 90).is_ok());
+    let events = wait_for(&mut e, |ev| matches!(ev, DocEvent::Reloaded { .. }));
+    assert!(
+        events
+            .iter()
+            .any(|ev| matches!(ev,DocEvent::Progress{progress,..} if *progress>0. && *progress<1.))
+    );
+    assert!(events.iter().any(
+        |ev| matches!(ev,DocEvent::Reloaded{previous_ids,..} if previous_ids==&old.slide_ids)
+    ));
+    assert_ne!(e.revision(&asset).unwrap(), rev);
+    assert_eq!(e.info(&asset).unwrap().notes[0], "revised notes");
+    let mut presenter = rig.engine();
+    let mut config = rig.config();
+    config.prefetch_radius = 0;
+    let mut reopened = rig.engine_with(config);
+    let conversions = rig.conv.calls.load(Ordering::SeqCst);
+    let renders = rig.renders();
+    assert_eq!(
+        reopened.open(&asset, &path).unwrap().unwrap().notes[0],
+        "revised notes"
+    );
+    reopened.render_page(&asset, 1, 1920, 1080).unwrap();
+    assert_eq!(conversions, rig.conv.calls.load(Ordering::SeqCst));
+    assert_eq!(
+        renders,
+        rig.renders(),
+        "opening frame should survive a restart"
+    );
+    assert_eq!(
+        presenter
+            .open_cached_revision(&AssetId::new(), &rev)
+            .unwrap()
+            .notes[0],
+        "say hello"
+    );
+}
+
+#[test]
 fn doc_04_05_07_21_pptx_converts_with_progress_notes_warning_and_cache() {
     let rig = Rig::new();
     let pptx = rig.file("show.pptx", &deck());

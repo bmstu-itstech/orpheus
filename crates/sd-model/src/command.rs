@@ -215,6 +215,13 @@ pub enum CommandPayload {
     },
     #[serde(rename = "playlist.remove")]
     PlaylistRemove { player: PlayerId, id: PlaylistId },
+    /// Move an existing tab before another one, or to the end.
+    #[serde(rename = "playlist.move")]
+    PlaylistMove {
+        player: PlayerId,
+        id: PlaylistId,
+        before: Option<PlaylistId>,
+    },
     #[serde(rename = "playlist.items.insert")]
     PlaylistItemsInsert {
         player: PlayerId,
@@ -231,6 +238,8 @@ pub enum CommandPayload {
     /// Move items (possibly to another playlist of the same player).
     #[serde(rename = "playlist.items.move")]
     PlaylistItemsMove {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sort_mode: Option<PlaylistSort>,
         player: PlayerId,
         ids: Vec<PlaylistItemId>,
         to_playlist: PlaylistId,
@@ -415,6 +424,13 @@ pub enum CommandPayload {
     },
     #[serde(rename = "player.queue.remove")]
     QueueRemove { target: String, index: usize },
+    /// Insert one drop in source order. No index means append to the current tail.
+    #[serde(rename = "player.queue.insert")]
+    QueueInsert {
+        target: String,
+        items: Vec<PlaylistItemId>,
+        index: Option<usize>,
+    },
     #[serde(rename = "player.queue.move")]
     QueueMove {
         target: String,
@@ -512,6 +528,8 @@ pub enum CommandPayload {
     // ─── runtime: documents (DOC-12) — target `presenter` = document under control ───
     #[serde(rename = "doc.next")]
     DocNext { target: String },
+    #[serde(rename = "doc.reload")]
+    DocReload { target: String },
     #[serde(rename = "doc.prev")]
     DocPrev { target: String },
     #[serde(rename = "doc.first")]
@@ -560,6 +578,7 @@ impl CommandPayload {
             | PlaylistAdd { .. }
             | PlaylistUpdate { .. }
             | PlaylistRemove { .. }
+            | PlaylistMove { .. }
             | PlaylistItemsInsert { .. }
             | PlaylistItemsRemove { .. }
             | PlaylistItemsMove { .. }

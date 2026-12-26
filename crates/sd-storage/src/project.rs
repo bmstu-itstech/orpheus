@@ -345,6 +345,85 @@ fn schema_version_of(v: &Value) -> Option<u32> {
 /// Builds a [`Document`] from the combined value (see [`crate::migrate`]). `root` is only
 /// used to attribute errors to files.
 pub fn value_to_document(mut value: Value, root: &Path) -> Result<Document> {
+    // Older versions automatically created a provider bus. Only migrate the
+    // marked strip (never a user bus which happens to have the same name).
+    if let Some(buses) = value["buses"]["buses"].as_array_mut() {
+        let master = buses
+            .iter()
+            .find(|b| b["parent"].is_null())
+            .and_then(|b| b["id"].as_str())
+            .map(str::to_owned);
+        let music = buses
+            .iter()
+            .find(|b| b["name"] == "Music")
+            .and_then(|b| b["id"].as_str())
+            .map(str::to_owned);
+        let mut old = Vec::new();
+        if let Some(master) = master {
+            buses.retain(|b| {
+                if b["orpheusProvider"] == Buses::YM_PLUGIN && !b["parent"].is_null() {
+                    old.extend(
+                        [b["id"].as_str(), b["name"].as_str()]
+                            .into_iter()
+                            .flatten()
+                            .map(str::to_owned),
+                    );
+                    false
+                } else {
+                    true
+                }
+            });
+            if !old.is_empty() {
+                let music = music.as_deref().unwrap_or(&master);
+                for b in buses {
+                    if b["parent"]
+                        .as_str()
+                        .is_some_and(|id| old.iter().any(|o| o == id))
+                    {
+                        b["parent"] = master.clone().into()
+                    }
+                    if b["ducking"]["source"]
+                        .as_str()
+                        .is_some_and(|id| old.iter().any(|o| o == id))
+                    {
+                        b["ducking"]["source"] = music.into()
+                    }
+                }
+                fn reroute(v: &mut Value, old: &[String], music: &str) {
+                    match v {
+                        Value::Array(a) => a.iter_mut().for_each(|v| reroute(v, old, music)),
+                        Value::Object(m) => {
+                            let bus_cmd = m
+                                .get("kind")
+                                .and_then(Value::as_str)
+                                .is_some_and(|s| s.starts_with("bus."));
+                            for (k, v) in m {
+                                if (k == "bus" || (bus_cmd && k == "target"))
+                                    && v.as_str().is_some_and(|s| old.iter().any(|o| o == s))
+                                {
+                                    *v = music.into()
+                                } else {
+                                    reroute(v, old, music)
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                for k in [
+                    PLAYERS_DIR,
+                    SEQUENCES_DIR,
+                    TIMELINES_DIR,
+                    "mappings",
+                    SCREENS_DIR,
+                ] {
+                    if let Some(v) = value.get_mut(k) {
+                        reroute(v, &old, music)
+                    }
+                }
+            }
+        }
+    }
     let mut take = |k: &str| value.get_mut(k).map(Value::take).unwrap_or(Value::Null);
     let or_default = |v: Value| {
         if v.is_null() {
@@ -355,7 +434,8 @@ pub fn value_to_document(mut value: Value, root: &Path) -> Result<Document> {
     };
     let project: Project = from_value(take("show"), &root.join(SHOW_FILE))?;
     let library: Library = from_value(or_default(take("library")), &root.join(LIBRARY_FILE))?;
-    let buses: Buses = from_value(or_default(take("buses")), &root.join(BUSES_FILE))?;
+    let mut buses: Buses = from_value(or_default(take("buses")), &root.join(BUSES_FILE))?;
+    buses.ensure_presentation();
     let outputs: Outputs = from_value(or_default(take("outputs")), &root.join(OUTPUTS_FILE))?;
     let mappings: Mappings = from_value(or_default(take("mappings")), &root.join(MAPPINGS_FILE))?;
     let players: Vec<Player> = parse_array(take(PLAYERS_DIR), root, PLAYERS_DIR)?;

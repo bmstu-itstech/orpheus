@@ -53,6 +53,10 @@ pub fn sine(freq: f32, amp: f32, rate: usize) -> impl Fn(usize) -> f32 {
 /// Default buses; `limiter = false` removes the master limiter (sample-exact comparisons).
 pub fn buses(limiter: bool) -> Buses {
     let mut b = Buses::default_set();
+    for n in ["Speech", "SFX"] {
+        b.buses
+            .push(sd_model::entities::Bus::new(n, Some(b.buses[0].id.clone())));
+    }
     if !limiter {
         b.buses[0].limiter = None;
     }

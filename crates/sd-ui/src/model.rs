@@ -122,6 +122,9 @@ pub struct Worker {
     alert_seq: u64,
     new_alerts: Vec<String>,
     jobs: HashMap<String, Job>,
+    rows_dirty: bool,
+    library_dirty: bool,
+    tracks_dirty: bool,
     sent: HashMap<String, String>,
     sent_state: String,
     started: Instant,
@@ -157,6 +160,9 @@ impl Worker {
             alert_seq: 0,
             new_alerts: Vec::new(),
             jobs: HashMap::new(),
+            rows_dirty: true,
+            library_dirty: true,
+            tracks_dirty: true,
             sent: HashMap::new(),
             sent_state: String::new(),
             started: Instant::now(),
@@ -164,9 +170,32 @@ impl Worker {
     }
 
     pub fn apply_event(&mut self, ev: &Event) {
+        self.rows_dirty |= !matches!(ev, Event::JobProgress { .. });
         match ev {
-            Event::DocumentChanged { .. } => self.doc = self.core.snapshot(),
-            Event::RuntimeChanged(r) => self.rt.apply(r),
+            Event::DocumentChanged { changes } => {
+                let next = self.core.snapshot();
+                let library = !Arc::ptr_eq(&next.library, &self.doc.library);
+                self.library_dirty |= library;
+                self.tracks_dirty |= library
+                    || changes.is_empty()
+                    || changes.iter().any(|c| {
+                        matches!(
+                            c,
+                            sd_model::event::DocChange::All
+                                | sd_model::event::DocChange::Player(_)
+                                | sd_model::event::DocChange::Players
+                        )
+                    });
+                self.doc = next;
+            }
+            Event::RuntimeChanged(r) => {
+                self.tracks_dirty |= matches!(
+                    r,
+                    sd_model::event::RuntimeEvent::PlayerQueue { .. }
+                        | sd_model::event::RuntimeEvent::PlayerTrack { .. }
+                );
+                self.rt.apply(r);
+            }
             Event::Alert(a) => {
                 self.alert_seq += 1;
                 let row = rows::alert_row(a, self.alert_seq, &clock_hms(self.started.elapsed()));
@@ -198,6 +227,12 @@ impl Worker {
     }
 
     pub fn apply_view(&mut self, change: ViewChange) {
+        self.tracks_dirty |= matches!(
+            &change,
+            ViewChange::Player(_) | ViewChange::Playlist(_) | ViewChange::PlaylistFilter(_)
+        );
+        self.library_dirty |= matches!(&change, ViewChange::LibraryFilter(_));
+        self.rows_dirty = true;
         let opt = |s: String| (!s.is_empty()).then_some(s);
         match change {
             ViewChange::Player(p) => {
@@ -225,34 +260,41 @@ impl Worker {
 
     /// Clear acknowledged alerts (keeps critical ones, UI-16).
     pub fn clear_alerts(&mut self) {
+        self.rows_dirty = true;
         self.alerts.retain(|a| a["critical"] == json!(true));
     }
 
     /// Build every model and return the parts that differ from what was last delivered.
     pub fn diff(&mut self) -> UiUpdate {
-        let d = &self.doc;
-        let rt = &self.rt;
-        let v = &self.view;
-        let models: [(&str, Vec<Value>); 12] = [
-            ("cues", rows::cue_rows(d, rt, v)),
-            ("cueLists", crate::cue_lists::list_rows(d, rt)),
-            ("board", rows::board_rows(d, rt)),
-            ("assets", rows::asset_rows(d, &v.library_filter)),
-            ("playlists", rows::playlist_rows(d, v)),
-            ("playlistItems", rows::playlist_item_rows(d, rt, v)),
-            ("queue", rows::queue_rows(d, rt, v)),
-            ("buses", rows::bus_rows(d)),
-            ("screens", rows::screen_rows(d, rt)),
-            ("layers", rows::layer_rows(d, v)),
-            ("outputs", rows::output_rows(d, rt)),
-            ("alerts", self.alerts.clone()),
-        ];
         let mut out = UiUpdate::default();
-        for (name, rows) in models {
-            let s = Value::Array(rows).to_string();
-            if self.sent.get(name) != Some(&s) {
-                self.sent.insert(name.to_owned(), s.clone());
-                out.rows.push((name.to_owned(), s));
+        if std::mem::take(&mut self.rows_dirty) {
+            let d = &self.doc;
+            let rt = &self.rt;
+            let v = &self.view;
+            let mut models = vec![
+                ("cues", rows::cue_rows(d, rt, v)),
+                ("cueLists", crate::cue_lists::list_rows(d, rt)),
+                ("board", rows::board_rows(d, rt)),
+                ("playlists", rows::playlist_rows(d, v)),
+                ("buses", rows::bus_rows(d)),
+                ("screens", rows::screen_rows(d, rt)),
+                ("layers", rows::layer_rows(d, v)),
+                ("outputs", rows::output_rows(d, rt)),
+                ("alerts", self.alerts.clone()),
+            ];
+            if std::mem::take(&mut self.library_dirty) {
+                models.push(("assets", rows::asset_rows(d, &v.library_filter)));
+            }
+            if std::mem::take(&mut self.tracks_dirty) {
+                models.push(("queue", rows::queue_rows(d, rt, v)));
+                models.push(("playlistItems", rows::playlist_item_rows(d, rt, v)));
+            }
+            for (name, rows) in models {
+                let s = Value::Array(rows).to_string();
+                if self.sent.get(name) != Some(&s) {
+                    self.sent.insert(name.to_owned(), s.clone());
+                    out.rows.push((name.to_owned(), s));
+                }
             }
         }
         let st = self.state_json().to_string();
@@ -277,6 +319,8 @@ impl Worker {
             let asset = p.asset.as_ref().and_then(|a| d.asset(a));
             json!({
                 "target": p.target,
+                "edition":p.edition,
+                "presentation":asset.is_some_and(|a| a.kind==sd_model::entities::AssetKind::Pptx),
                 "asset": p.asset.as_ref().map(|a| a.as_str().to_owned()).unwrap_or_default(),
                 "assetName": asset.map(|a| a.display_name().to_owned()).unwrap_or_default(),
                 "page": p.page,
@@ -326,10 +370,8 @@ impl Worker {
                         .unwrap_or_else(|| a.display_name().to_owned())
                 })
                 .unwrap_or_default();
-            let mode = rows::playlist_rows(d, &self.view)
-                .into_iter()
-                .find(|r| r["current"] == json!(true))
-                .map(|r| r["mode"].clone())
+            let mode = rows::current_playlist(p, &self.view)
+                .and_then(|pl| serde_json::to_value(pl.mode).ok())
                 .unwrap_or(Value::Null);
             json!({
                 "id": p.id.as_str(),

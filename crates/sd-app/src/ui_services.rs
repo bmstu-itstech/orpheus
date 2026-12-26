@@ -23,6 +23,10 @@ use crate::resolver::ProjectResolver;
 
 /// Owns the running [`AppRuntime`] for the lifetime of the UI.
 pub struct AppServices {
+    music_jobs: Mutex<MusicJobs>,
+    music_wake: std::sync::Condvar,
+    music_token: Mutex<String>,
+    phone: Mutex<Option<sd_io_control::phone::PhoneRemote>>,
     rt: Mutex<Option<AppRuntime>>,
     core: sd_core::CoreHandle,
     root: PathBuf,
@@ -30,10 +34,16 @@ pub struct AppServices {
     registries: Arc<sd_core::registry::Registries>,
     warnings: Vec<String>,
     audio_ok: bool,
+    wave_jobs: Mutex<std::collections::HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
     /// Second document engine for Presenter View pages (shares the project cache).
     docs: Mutex<Option<sd_docs::DocsEngine>>,
     debounce: Mutex<sd_io_control::keyboard::Debouncer>,
     midi: Arc<MidiControl>,
+}
+#[derive(Default)]
+struct MusicJobs {
+    downloading: std::collections::BTreeMap<String, (String, u64, Option<u64>)>,
+    prepared: std::collections::HashMap<String, Asset>,
 }
 
 impl std::fmt::Debug for AppServices {
@@ -59,6 +69,12 @@ impl AppServices {
             .as_micros()
             .max(0) as u64;
         Self {
+            music_jobs: Default::default(),
+            music_wake: Default::default(),
+            music_token: Mutex::new(
+                std::env::var("ORPHEUS_YANDEX_MUSIC_TOKEN").unwrap_or_default(),
+            ),
+            phone: Mutex::default(),
             core: rt.core.clone(),
             root: rt.root.clone(),
             plugins: rt.plugins.clone(),
@@ -69,6 +85,7 @@ impl AppServices {
                 .any(|w| w.starts_with("audio device unavailable")),
             warnings: rt.warnings.clone(),
             docs: Mutex::new(docs),
+            wave_jobs: Mutex::default(),
             debounce: Mutex::new(sd_io_control::keyboard::Debouncer::new(
                 Duration::from_micros(debounce_us),
             )),
@@ -79,6 +96,7 @@ impl AppServices {
 
     /// Take the runtime back after the UI has exited (to shut it down).
     pub fn take_runtime(&self) -> Option<AppRuntime> {
+        self.phone.lock().unwrap_or_else(|e| e.into_inner()).take();
         self.rt.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
@@ -103,6 +121,9 @@ impl AppServices {
         docs: &mut sd_docs::DocsEngine,
         asset: &AssetId,
     ) -> Option<sd_core::engines::DocInfo> {
+        if let Some((_, sha)) = asset.as_str().rsplit_once("@revision:") {
+            return docs.open_cached_revision(asset, sha);
+        }
         if let Some(info) = docs.info(asset) {
             return Some(info);
         }
@@ -114,7 +135,12 @@ impl AppServices {
         while Instant::now() < deadline {
             for ev in docs.poll() {
                 match ev {
-                    DocEvent::Opened { asset: a, info } if &a == asset => return Some(info),
+                    DocEvent::Opened { asset: a, info }
+                    | DocEvent::StillsReady { asset: a, info }
+                        if &a == asset =>
+                    {
+                        return Some(info);
+                    }
                     DocEvent::Failed { asset: a, .. } if &a == asset => return None,
                     _ => {}
                 }
@@ -125,10 +151,11 @@ impl AppServices {
     }
 }
 
-fn probe_file(path: &Path, kind: AssetKind) -> Result<Probe, String> {
+pub(crate) fn probe_file(path: &Path, kind: AssetKind) -> Result<Probe, String> {
     match kind {
         AssetKind::Audio => {
-            let i = sd_audio::probe(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let i = sd_audio::decode::probe_tags(path)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
             Ok(Probe {
                 duration_us: i.duration,
                 codec: Some(i.codec),
@@ -194,34 +221,496 @@ fn collect_files_recursive(p: &std::path::Path, out: &mut Vec<PathBuf>) {
 }
 
 impl UiServices for AppServices {
+    fn phone_remote(&self, player: &str, stop: bool) -> serde_json::Value {
+        use serde_json::json;
+        let mut phone = self.phone.lock().unwrap_or_else(|e| e.into_inner());
+        if stop {
+            phone.take();
+            return json!({"stopped":true});
+        }
+        if let Some(remote) = phone.as_ref() {
+            return remote.pairing();
+        }
+        let rt = self.rt.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(rt) = rt.as_ref() else {
+            return json!({"error":"Проект закрыт"});
+        };
+        let doc = self.core.snapshot();
+        let pid = doc
+            .player(player)
+            .or_else(|| doc.players.first())
+            .map(|p| p.id.as_str())
+            .unwrap_or("")
+            .to_owned();
+        let slot = rt.telemetry.slot(&format!("player.{pid}"));
+        let page = rt.telemetry.slot("presenter.slide");
+        let core = self.core.clone();
+        match sd_io_control::phone::PhoneRemote::start(
+            pid.clone(),
+            Arc::new(core.clone()),
+            {
+                let core = core.clone();
+                move |cmd| {
+                    if let Some(edit) = crate::midi::persist_edit(&core.snapshot(), cmd) {
+                        let _ = core
+                            .request(sd_model::Command::new(sd_model::CommandSource::Http, edit));
+                    }
+                }
+            },
+            {
+                let hub = rt.telemetry.clone();
+                move || {
+                    let doc = core.snapshot();
+                    let p = doc.player(&pid);
+                    let status = slot.get();
+                    let status = status.as_deref();
+                    let track = status
+                        .and_then(|s| s["item"].as_str())
+                        .and_then(|id| p?.find_item(&sd_model::ids::PlaylistItemId::from_raw(id)))
+                        .and_then(|(_, it)| doc.asset(&it.asset))
+                        .map(|a| a.display_name());
+                    let live = hub.bus_gains.read().unwrap_or_else(|e| e.into_inner());
+                    let mut buses: Vec<_> = doc.buses.buses.iter().collect();
+                    buses.sort_by_key(|b| b.parent.is_none());
+                    let buses=buses.into_iter().map(|b| {
+                    let db=live.get(b.id.as_str()).copied().unwrap_or(b.gain_db);
+                    json!({"id":b.id,"name":b.name,"pos":sd_ui::fader::db_to_pos(db.into()),"db":sd_ui::fader::db_label(db.into())})
+                }).collect::<Vec<_>>();
+                    json!({"buses":buses,"track":track,"player":p.is_some(),"state":status.map(|s|&s["state"]),"doc":page.get().as_deref()})
+                }
+            },
+        ) {
+            Ok(remote) => {
+                let info = remote.pairing();
+                *phone = Some(remote);
+                info
+            }
+            Err(error) => json!({"error":error}),
+        }
+    }
+    fn entry_enabled(&self) -> bool {
+        self.plugins
+            .as_ref()
+            .and_then(|h| h.state("org.orpheus.best-entry"))
+            .is_some_and(|s| s.is_active())
+    }
+    fn reserve_audio_job(&self, key: &str) -> Arc<std::sync::atomic::AtomicBool> {
+        let token = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if let Some(old) = self
+            .wave_jobs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.into(), token.clone())
+        {
+            old.store(true, std::sync::atomic::Ordering::Release);
+        }
+        token
+    }
+    fn highlights_enabled(&self) -> bool {
+        self.plugins
+            .as_ref()
+            .and_then(|h| h.state("org.orpheus.track-highlights"))
+            .is_some_and(|s| s.is_active())
+    }
+
+    fn highlights(&self, player: &str, item: &str) -> Vec<[u8; 3]> {
+        self.analysis_job(
+            player,
+            item,
+            &self.reserve_audio_job(&format!("analysis:{player}")),
+        )
+    }
+    fn analysis_job(
+        &self,
+        player: &str,
+        item: &str,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Vec<[u8; 3]> {
+        use sd_storage::cache::{CacheKey, ContentCache, DEFAULT_CACHE_LIMIT};
+        use std::sync::atomic::Ordering;
+        let active = || self.highlights_enabled() || self.entry_enabled();
+        (|| {
+            if item.is_empty() || cancel.load(Ordering::Acquire) || !active() {
+                return None;
+            }
+            let doc = self.core.snapshot();
+            let (_, it) = doc
+                .player(player)?
+                .find_item(&sd_model::ids::PlaylistItemId::from_raw(item))?;
+            let asset = doc.asset(&it.asset)?;
+            let path = self.resolver().resolve(asset)?;
+            let meta = std::fs::metadata(&path).ok()?;
+            let stamp = format!(
+                "{}:{}:{:?}",
+                path.display(),
+                meta.len(),
+                meta.modified().ok()
+            );
+            let key = CacheKey::new(
+                asset.media_ref.sha256.as_deref().unwrap_or(""),
+                "track-features",
+                "1",
+                &stamp,
+                "json",
+            );
+            let cache = ContentCache::for_project(&self.root, DEFAULT_CACHE_LIMIT);
+            let frames = cache
+                .get(&key)
+                .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.len() <= 65536))
+                .and_then(|p| std::fs::read(p).ok())
+                .and_then(|b| serde_json::from_slice::<Vec<[f32; 6]>>(&b).ok())
+                .filter(|v| !v.is_empty() && v.len() <= 512);
+            let frames = match frames {
+                Some(v) => v,
+                None => {
+                    // Also cancel when disabled from another client, even while the
+                    // player UI is hidden and no further analysis request arrives.
+                    let mut checked = Instant::now();
+                    let v = sd_audio::track_features::extract_while(&path, || {
+                        if cancel.load(Ordering::Relaxed) {
+                            return false;
+                        }
+                        if checked.elapsed() >= Duration::from_millis(50) {
+                            checked = Instant::now();
+                            return active();
+                        }
+                        true
+                    })
+                    .ok()?;
+                    if cancel.load(Ordering::Relaxed) || !active() {
+                        return None;
+                    }
+                    let _ = cache.put(&key, &serde_json::to_vec(&v).ok()?);
+                    v
+                }
+            };
+            if cancel.load(Ordering::Relaxed) || !active() {
+                return None;
+            }
+            let host = self.plugins.as_ref()?;
+            let mut rows = vec![[0, 0, 0]; frames.len()];
+            let mut received = false;
+            if self.highlights_enabled()
+                && let Some(v) = host.analyze_track("org.orpheus.track-highlights", frames.clone())
+            {
+                received |= !v.is_empty();
+                for (row, r) in rows.iter_mut().zip(v) {
+                    row[0] = r[0];
+                    row[1] = r[1];
+                }
+            }
+            if !cancel.load(Ordering::Acquire)
+                && self.entry_enabled()
+                && let Some(v) = host.analyze_track("org.orpheus.best-entry", frames)
+            {
+                received |= !v.is_empty();
+                for (row, r) in rows.iter_mut().zip(v) {
+                    row[2] = r[2];
+                }
+            }
+            received.then_some(rows)
+        })()
+        .unwrap_or_default()
+    }
+    fn waveform(&self, player: &str, item: &str) -> Vec<u8> {
+        self.waveform_progress(player, item, &mut |_| {})
+    }
+    fn waveform_progress(
+        &self,
+        player: &str,
+        item: &str,
+        preview: &mut dyn FnMut(Vec<u8>),
+    ) -> Vec<u8> {
+        self.waveform_job(player, item, &self.reserve_audio_job(player), preview)
+    }
+    fn waveform_job(
+        &self,
+        player: &str,
+        item: &str,
+        cancel: &std::sync::atomic::AtomicBool,
+        preview: &mut dyn FnMut(Vec<u8>),
+    ) -> Vec<u8> {
+        use sd_storage::cache::{CacheKey, ContentCache, DEFAULT_CACHE_LIMIT};
+        if cancel.load(std::sync::atomic::Ordering::Acquire) || item.is_empty() {
+            return vec![];
+        }
+        (|| {
+            let doc = self.core.snapshot();
+            let (_, it) = doc
+                .player(player)?
+                .find_item(&sd_model::ids::PlaylistItemId::from_raw(item))?;
+            let asset = doc.asset(&it.asset)?;
+            let path = self.resolver().resolve(asset)?;
+            let meta = std::fs::metadata(&path).ok()?;
+            let stamp = format!(
+                "{}:{}:{:?}",
+                path.display(),
+                meta.len(),
+                meta.modified().ok()
+            );
+            let key = CacheKey::new(
+                asset.media_ref.sha256.as_deref().unwrap_or(""),
+                "waveform-bars",
+                "2",
+                &stamp,
+                "bin",
+            );
+            let cache = ContentCache::for_project(&self.root, DEFAULT_CACHE_LIMIT);
+            if let Some(bytes) = cache
+                .get(&key)
+                .and_then(|p| std::fs::read(p).ok())
+                .filter(|b| !b.is_empty() && b.len() <= 512)
+            {
+                return Some(bytes);
+            }
+            let bars = sd_audio::peaks::loudness_bars_progress(&path, cancel, preview).ok()?;
+            let _ = cache.put(&key, &bars);
+            Some(bars)
+        })()
+        .unwrap_or_default()
+    }
     fn import_files(&self, paths: &[PathBuf]) -> Vec<Result<Asset, String>> {
+        use rayon::prelude::*;
+        // Shared by concurrent drops; leave cores for audio/video and the Qt thread.
+        static READERS: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
         let roots = MediaRoots::new(Self::load_settings().media_roots);
         let mut expanded = Vec::new();
         for p in paths {
             collect_files_recursive(p, &mut expanded);
         }
-        expanded
-            .iter()
-            .map(|p| {
-                let kind = AssetKind::from_extension(
-                    &p.extension()
-                        .map(|e| e.to_string_lossy().into_owned())
-                        .unwrap_or_default(),
-                );
-                let probe = probe_file(p, kind)?;
-                let media_ref = sd_storage::media::media_ref_for(p, &self.root, &roots)
-                    .map_err(|e| format!("{}: {e}", p.display()))?;
-                Ok(Asset {
-                    id: AssetId::new(),
-                    kind,
-                    name: None,
-                    media_ref,
-                    probe,
-                    tags: Vec::new(),
-                    extra: Default::default(),
-                })
+        let probe_one = |p: &PathBuf| {
+            let kind = AssetKind::from_extension(
+                &p.extension()
+                    .map(|e| e.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            );
+            let probe = probe_file(p, kind)?;
+            let media_ref = sd_storage::media::media_ref_for(p, &self.root, &roots)
+                .map_err(|e| format!("{}: {e}", p.display()))?;
+            Ok(Asset {
+                id: AssetId::new(),
+                kind,
+                name: None,
+                media_ref,
+                probe,
+                tags: Vec::new(),
+                extra: Default::default(),
             })
-            .collect()
+        };
+        if expanded.len() >= 4
+            && let Some(pool) = READERS.get_or_init(|| {
+                rayon::ThreadPoolBuilder::new()
+                    .num_threads(
+                        std::thread::available_parallelism()
+                            .map_or(2, |n| n.get().saturating_sub(1).clamp(1, 4)),
+                    )
+                    .thread_name(|i| format!("orpheus-tags-{i}"))
+                    .build()
+                    .ok()
+            })
+        {
+            pool.install(|| expanded.par_iter().map(probe_one).collect())
+        } else {
+            expanded.iter().map(probe_one).collect()
+        }
+    }
+    fn yandex_token(&self, value: String) {
+        *self.music_token.lock().unwrap_or_else(|e| e.into_inner()) = value.trim().to_owned();
+    }
+    fn music_downloads(&self) -> Vec<serde_json::Value> {
+        self.music_jobs.lock().unwrap_or_else(|e|e.into_inner()).downloading.values().map(|(name,n,total)|
+            serde_json::json!({"name":name,"bytes":n,"percent":total.filter(|v|*v>0).map(|t|(100*n/t).min(100))})).collect()
+    }
+    fn import_yandex_many(&self, links: &[String]) -> Vec<Result<Asset, String>> {
+        use rayon::prelude::*;
+        links.par_iter().map(|u| self.import_yandex(u)).collect()
+    }
+    fn music_catalog(
+        &self,
+        kind: &str,
+        q: &str,
+        page: usize,
+    ) -> Result<Vec<serde_json::Value>, String> {
+        if !self
+            .plugins
+            .as_ref()
+            .and_then(|h| h.state(sd_model::entities::Buses::YM_PLUGIN))
+            .is_some_and(|s| s.is_active())
+        {
+            return Err("Плагин выключен".into());
+        }
+        if kind == "saved" {
+            return Ok(self.core.snapshot().library.assets.iter().filter_map(|a|{
+                Some(serde_json::json!({"id":a.extra.get("yandexTrackId")?.as_str()?,"title":a.display_name(),"artist":a.probe.artist}))
+            }).skip(page.saturating_mul(50)).take(50).collect());
+        }
+        let token = self
+            .music_token
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        crate::yandex_music::catalog(kind, q, page, &token)
+    }
+    fn music_prepare(
+        &self,
+        pid: &str,
+        link: &str,
+        after: &str,
+    ) -> Result<serde_json::Value, String> {
+        use sd_model::{
+            Command, CommandPayload as C,
+            entities::{Playlist, PlaylistItem},
+        };
+        let a = self.import_yandex(link)?;
+        let doc = self.core.snapshot();
+        let p = doc.player(pid).ok_or("Плеер закрыт")?;
+        let mut edits = vec![];
+        let asset = if let Some(existing) = doc
+            .library
+            .assets
+            .iter()
+            .find(|x| x.media_ref.path_rel == a.media_ref.path_rel)
+        {
+            existing.id.clone()
+        } else {
+            let id = a.id.clone();
+            edits.push(C::AssetAdd { asset: a });
+            id
+        };
+        let item = PlaylistItem::new(asset.clone());
+        let (pl, id) = if let Some(pl) = p
+            .playlists
+            .iter()
+            .find(|pl| pl.extra.get("musicCatalog") == Some(&serde_json::Value::Bool(true)))
+        {
+            let at = if after.is_empty() {
+                None
+            } else {
+                Some(
+                    pl.items
+                        .iter()
+                        .position(|i| i.id.as_str() == after)
+                        .ok_or("Очередь каталога изменилась")?
+                        + 1,
+                )
+            };
+            let existing = match at {
+                None => pl.items.iter().find(|i| i.asset == asset),
+                Some(i) => pl.items.get(i).filter(|i| i.asset == asset),
+            };
+            let id = if let Some(i) = existing {
+                i.id.clone()
+            } else {
+                let id = item.id.clone();
+                edits.push(C::PlaylistItemsInsert {
+                    player: p.id.clone(),
+                    playlist: pl.id.clone(),
+                    index: at,
+                    items: vec![item],
+                });
+                id
+            };
+            (pl.id.clone(), id)
+        } else {
+            if !after.is_empty() {
+                return Err("Очередь каталога удалена".into());
+            }
+            let mut pl = Playlist::new("Яндекс Музыка");
+            pl.extra.insert("musicCatalog".into(), true.into());
+            let ids = (pl.id.clone(), item.id.clone());
+            pl.items.push(item);
+            edits.push(C::PlaylistAdd {
+                player: p.id.clone(),
+                playlist: pl,
+                index: None,
+            });
+            ids
+        };
+        if !edits.is_empty() {
+            self.core
+                .request(Command::ui(C::Batch {
+                    label: "Яндекс Музыка".into(),
+                    commands: edits,
+                }))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(serde_json::json!({"playlist":pl,"item":id}))
+    }
+    fn import_yandex(&self, link: &str) -> Result<Asset, String> {
+        if !self
+            .plugins
+            .as_ref()
+            .and_then(|h| h.state(sd_model::entities::Buses::YM_PLUGIN))
+            .is_some_and(|s| s.is_active())
+        {
+            return Err("Включите плагин Яндекс Музыки".into());
+        }
+        let token = self
+            .music_token
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let id = crate::yandex_music::track_id(link)
+            .ok_or("Нужна ссылка на отдельный трек Яндекс Музыки")?;
+        if let Some(asset) =
+            self.core.snapshot().library.assets.iter().find(|a| {
+                a.extra.get("yandexTrackId").and_then(|v| v.as_str()) == Some(id.as_str())
+            })
+            && self.resolver().resolve(asset).is_some_and(|p| p.is_file())
+        {
+            return Ok(asset.clone());
+        }
+        let mut jobs = self.music_jobs.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(asset) = jobs.prepared.get(&id)
+                && self.root.join(&asset.media_ref.path_rel).is_file()
+            {
+                return Ok(asset.clone());
+            }
+            if jobs.downloading.len() < 4 && !jobs.downloading.contains_key(&id) {
+                break;
+            }
+            jobs = self
+                .music_wake
+                .wait(jobs)
+                .unwrap_or_else(|e| e.into_inner());
+        }
+        jobs.downloading.insert(id.clone(), (id.clone(), 0, None));
+        drop(jobs);
+        let result = (|| {
+            let t = crate::yandex_music::fetch(&self.root, link, &token, |name, n, total| {
+                if let Some(job) = self
+                    .music_jobs
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .downloading
+                    .get_mut(&id)
+                {
+                    if job.0 != name {
+                        job.0 = name.to_owned()
+                    }
+                    job.1 = n;
+                    job.2 = total;
+                }
+            })?;
+            let mut a = self
+                .import_files(&[t.path])
+                .into_iter()
+                .next()
+                .ok_or("Не удалось импортировать трек")??;
+            a.name = Some(t.title.clone());
+            a.probe.title = Some(t.title);
+            a.probe.artist = Some(t.artist);
+            a.extra.insert("yandexTrackId".into(), t.id.into());
+            Ok(a)
+        })();
+        let mut jobs = self.music_jobs.lock().unwrap_or_else(|e| e.into_inner());
+        jobs.downloading.remove(&id);
+        if let Ok(a) = &result {
+            jobs.prepared.insert(id, a.clone());
+        }
+        self.music_wake.notify_all();
+        result
     }
 
     fn page_image(&self, asset: &AssetId, page: u32, max_px: u32) -> Option<RgbaImage> {
@@ -236,6 +725,19 @@ impl UiServices for AppServices {
         let docs = guard.as_mut()?;
         let info = self.ensure_open(docs, asset)?;
         Some(DocSummary {
+            handle: asset.to_string(),
+            source: self
+                .doc_path(&AssetId::from_raw(
+                    asset.as_str().split("@revision:").next()?,
+                ))
+                .and_then(|p| p.canonicalize().ok())
+                .filter(|p| {
+                    p.extension().and_then(|s| s.to_str()).is_some_and(|s| {
+                        matches!(s.to_ascii_lowercase().as_str(), "pptx" | "ppt" | "odp")
+                    })
+                })
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default(),
             pages: info.pages,
             notes: info.notes,
             warnings: info.warnings,
@@ -431,8 +933,13 @@ impl UiServices for AppServices {
         rt.recover_now().map(|_| ()).map_err(|e| format!("{e:#}"))
     }
 
-    fn cover_art(&self, path: &Path) -> Option<(String, Vec<u8>)> {
-        let cover = sd_audio::probe(path).ok()?.cover?;
+    fn cover_art(&self, player: &str, item: &str) -> Option<(String, Vec<u8>)> {
+        let doc = self.core.snapshot();
+        let (_, it) = doc
+            .player(player)?
+            .find_item(&sd_model::ids::PlaylistItemId::from_raw(item))?;
+        let path = self.resolver().resolve(doc.asset(&it.asset)?)?;
+        let cover = sd_audio::probe(&path).ok()?.cover?;
         let mime = cover
             .media_type
             .clone()

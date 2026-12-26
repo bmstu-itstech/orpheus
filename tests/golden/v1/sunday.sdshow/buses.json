@@ -38,6 +38,11 @@
       "name": "SFX",
       "mute": true,
       "parent": "0194f3a0-7000-7000-8000-000000000001"
+    },
+    {
+      "id": "orpheus-presentation",
+      "name": "Presentation",
+      "parent": "0194f3a0-7000-7000-8000-000000000001"
     }
   ]
 }

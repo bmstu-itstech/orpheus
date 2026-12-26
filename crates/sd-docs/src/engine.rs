@@ -79,6 +79,11 @@ struct OpenDoc {
 /// Messages from workers to the engine.
 #[derive(Debug)]
 enum Internal {
+    Stills {
+        key: u64,
+        asset: AssetId,
+        cached: CachedDoc,
+    },
     Opened {
         key: u64,
         asset: AssetId,
@@ -130,6 +135,7 @@ enum RenderMsg {
 
 #[derive(Debug)]
 struct ConvertJob {
+    snapshot: bool,
     key: u64,
     asset: AssetId,
     source: PathBuf,
@@ -142,6 +148,7 @@ type VersionCell = Arc<OnceLock<Result<String, DocsError>>>;
 /// The document engine. Several documents may be open at once, each independent (DOC-17).
 #[derive(Debug)]
 pub struct DocsEngine {
+    pending_reload: HashMap<AssetId, (u64, Arc<AtomicBool>)>,
     config: Arc<DocsConfig>,
     docs: HashMap<AssetId, OpenDoc>,
     cache: Arc<Mutex<PageCache>>,
@@ -201,7 +208,8 @@ impl DocsEngine {
         let config = Arc::new(config);
         let cache = Arc::new(Mutex::new(PageCache::new(config.page_cache_bytes)));
         let conv_cache = ConversionCache::new(config.cache_dir.clone());
-        let _ = std::fs::remove_dir_all(conv_cache.tmp_dir()); // leftovers of a crash
+        // The presenter and audience engines share this cache. Each conversion
+        // removes its own workspace; another engine may still be using its files.
         let (internal_tx, internal_rx) = crossbeam_channel::unbounded();
         let (render_hi, hi_rx) = crossbeam_channel::unbounded();
         let (render_lo, lo_rx) = crossbeam_channel::bounded(PREFETCH_QUEUE);
@@ -250,6 +258,7 @@ impl DocsEngine {
             converter_version,
             conv_cache,
             next_key: 1,
+            pending_reload: HashMap::new(),
             threads,
         })
     }
@@ -288,13 +297,56 @@ impl DocsEngine {
     /// DOC-05 instant path: known content hash + known converter version + cache entry.
     fn fast_lookup(&self, path: &Path) -> Option<CachedDoc> {
         let sha = self.conv_cache.memo_get(path)?;
-        match self.converter_version.get()? {
-            Ok(v) => self.conv_cache.lookup(&sha, Some(v)),
-            Err(_) => self.conv_cache.lookup(&sha, None).map(|mut c| {
+        match self.converter_version.get() {
+            None => self.conv_cache.lookup(&sha, None),
+            Some(Ok(v)) => self.conv_cache.lookup(&sha, Some(v)),
+            Some(Err(_)) => self.conv_cache.lookup(&sha, None).map(|mut c| {
                 c.info.warnings.push(NO_CONVERTER_WARNING.into());
                 c
             }),
         }
+    }
+
+    /// Operator panes reference the immutable conversion selected by the show runner,
+    /// not the live PowerPoint file (which may already have been saved again).
+    pub fn open_cached_revision(&mut self, handle: &AssetId, sha: &str) -> Option<DocInfo> {
+        if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        if let Some(info) = self.info(handle) {
+            return Some(info);
+        }
+        let c = self
+            .conv_cache
+            .lookup(sha, None)
+            .or_else(|| self.conv_cache.stills().lookup(sha, None))?;
+        // A presenter can edit a deck repeatedly during a long session. Each handle
+        // owns an open PDF backend; the immutable on-disk editions remain available.
+        if self.docs.len() >= 12
+            && let Some(old) = self
+                .docs
+                .iter()
+                .filter(|(id, _)| id.as_str().contains("@revision:"))
+                .min_by_key(|(_, d)| d.key)
+                .map(|(id, _)| id.clone())
+        {
+            self.close(&old);
+        }
+        let key = self.next_key;
+        self.next_key += 1;
+        self.docs.insert(
+            handle.clone(),
+            OpenDoc {
+                key,
+                source: c.pdf.clone(),
+                pdf: Some(c.pdf),
+                stamp: (0, None),
+                info: Some(c.info.clone()),
+                failed: None,
+                cancel: Arc::new(AtomicBool::new(false)),
+            },
+        );
+        Some(c.info)
     }
 
     fn open_inner(&mut self, asset: &AssetId, path: &Path) -> Result<Option<DocInfo>, DocsError> {
@@ -345,6 +397,7 @@ impl DocsEngine {
                     .as_ref()
                     .ok_or(DocsError::Internal("engine stopped".into()))?;
                 tx.send(ConvertJob {
+                    snapshot: false,
                     key,
                     asset: asset.clone(),
                     source: path.to_owned(),
@@ -488,6 +541,55 @@ impl DocsEngine {
 }
 
 impl DocumentEngine for DocsEngine {
+    fn revision(&self, asset: &AssetId) -> Option<String> {
+        let d = self.docs.get(asset)?;
+        if !matches!(kind_of(&d.source), Ok(Kind::Presentation { .. })) {
+            return None;
+        }
+        Some(
+            d.pdf
+                .as_ref()?
+                .parent()?
+                .parent()?
+                .file_name()?
+                .to_str()?
+                .to_owned(),
+        )
+    }
+
+    fn reload(&mut self, asset: &AssetId, path: &Path) -> Result<(), EngineError> {
+        if self.info(asset).is_none() {
+            return Err(EngineError::UnknownHandle);
+        }
+        let Kind::Presentation { ooxml } = kind_of(path)? else {
+            return Err(EngineError::Unsupported(
+                "reload requires a presentation".into(),
+            ));
+        };
+        if self.pending_reload.contains_key(asset) {
+            return Err(EngineError::Other(
+                "Presentation is already being refreshed".into(),
+            ));
+        }
+        self.check_file(path)?;
+        let key = self.next_key;
+        self.next_key += 1;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.convert_tx
+            .as_ref()
+            .ok_or(EngineError::UnknownHandle)?
+            .send(ConvertJob {
+                snapshot: true,
+                key,
+                asset: asset.clone(),
+                source: path.to_owned(),
+                ooxml,
+                cancel: cancel.clone(),
+            })
+            .map_err(|_| EngineError::Other("conversion worker stopped".into()))?;
+        self.pending_reload.insert(asset.clone(), (key, cancel));
+        Ok(())
+    }
     /// PDF: validated synchronously (exists, size limit, `%PDF` magic), then opened on the
     /// render worker → `DocEvent::Opened`. Presentations: `Some(info)` immediately on a DOC-05
     /// cache hit, otherwise queued for conversion → `Progress…`, then `Opened`/`Failed`.
@@ -497,6 +599,9 @@ impl DocumentEngine for DocsEngine {
 
     /// Also cancels a pending/running conversion (kills LibreOffice).
     fn close(&mut self, asset: &AssetId) {
+        if let Some((_, cancel)) = self.pending_reload.remove(asset) {
+            cancel.store(true, Ordering::Relaxed);
+        }
         if let Some(d) = self.docs.remove(asset) {
             d.cancel.store(true, Ordering::Relaxed);
             let _ = self.render_hi.send(RenderMsg::Close { key: d.key });
@@ -541,12 +646,43 @@ impl DocumentEngine for DocsEngine {
         let mut out = Vec::new();
         while let Ok(msg) = self.internal_rx.try_recv() {
             match msg {
+                Internal::Stills { key, asset, cached } => {
+                    if let Some(d) = self.docs.get_mut(&asset).filter(|d| d.key == key) {
+                        d.pdf = Some(cached.pdf);
+                        d.info = Some(cached.info.clone());
+                        out.push(DocEvent::StillsReady {
+                            asset,
+                            info: cached.info,
+                        });
+                    }
+                }
                 Internal::Opened {
                     key,
                     asset,
                     pdf,
                     info,
                 } => {
+                    if self.pending_reload.get(&asset).is_some_and(|p| p.0 == key) {
+                        self.pending_reload.remove(&asset);
+                        if let Some(d) = self.docs.get_mut(&asset) {
+                            let previous_ids =
+                                d.info.take().map(|i| i.slide_ids).unwrap_or_default();
+                            let _ = self.render_hi.send(RenderMsg::Close { key: d.key });
+                            d.cancel.store(true, Ordering::Relaxed);
+                            lock_cache(&self.cache).remove_doc(d.key);
+                            d.key = key;
+                            d.cancel = Arc::new(AtomicBool::new(false));
+                            d.pdf = Some(pdf);
+                            d.info = Some(info.clone());
+                            d.failed = None;
+                            out.push(DocEvent::Reloaded {
+                                asset,
+                                previous_ids,
+                                info,
+                            });
+                        }
+                        continue;
+                    }
                     if let Some(d) = self.docs.get_mut(&asset).filter(|d| d.key == key) {
                         d.pdf = Some(pdf);
                         d.info = Some(info.clone());
@@ -554,6 +690,15 @@ impl DocumentEngine for DocsEngine {
                     }
                 }
                 Internal::Failed { key, asset, error } => {
+                    if self.pending_reload.get(&asset).is_some_and(|p| p.0 == key) {
+                        self.pending_reload.remove(&asset);
+                        out.push(DocEvent::Failed {
+                            asset,
+                            error: error.to_string(),
+                            hint: error.hint(),
+                        });
+                        continue;
+                    }
                     if let Some(d) = self.docs.get_mut(&asset).filter(|d| d.key == key) {
                         d.failed = Some(error.clone());
                         out.push(DocEvent::Failed {
@@ -568,7 +713,9 @@ impl DocumentEngine for DocsEngine {
                     asset,
                     progress,
                 } => {
-                    if self.docs.get(&asset).is_some_and(|d| d.key == key) {
+                    if self.docs.get(&asset).is_some_and(|d| d.key == key)
+                        || self.pending_reload.get(&asset).is_some_and(|p| p.0 == key)
+                    {
                         out.push(DocEvent::Progress { asset, progress });
                     }
                 }
@@ -585,6 +732,9 @@ impl DocumentEngine for DocsEngine {
 
 impl Drop for DocsEngine {
     fn drop(&mut self) {
+        for (_, cancel) in self.pending_reload.values() {
+            cancel.store(true, Ordering::Relaxed);
+        }
         for d in self.docs.values() {
             d.cancel.store(true, Ordering::Relaxed);
         }
@@ -711,6 +861,7 @@ impl RenderWorker {
         let notes =
             notes::load_notes_md(pdf, pages).unwrap_or_else(|| vec![String::new(); pages as usize]);
         Ok(DocInfo {
+            slide_ids: vec![],
             pages,
             page_sizes,
             notes,
@@ -736,6 +887,17 @@ impl RenderWorker {
             return Ok(img);
         }
         let dim = self.config.max_render_dim.max(1);
+        let (bw, bh) = (max_w.min(dim), max_h.min(dim));
+        let disk = pdf
+            .starts_with(self.config.cache_dir.join("pptx"))
+            .then(|| crate::pagefile::file(pdf, page, bw, bh));
+        if let Some(img) = disk
+            .as_ref()
+            .and_then(|path| crate::pagefile::load(path, bw, bh))
+        {
+            lock_cache(&self.cache).insert(rkey, img.clone());
+            return Ok(img);
+        }
         let doc = self.doc(key, pdf)?;
         let pages = doc.page_count();
         if page == 0 || page > pages {
@@ -754,6 +916,9 @@ impl RenderWorker {
             Ok(img)
         })?;
         lock_cache(&self.cache).insert(rkey, img.clone());
+        if let Some(path) = disk {
+            crate::pagefile::save(&path, &img);
+        }
         Ok(img)
     }
 }
@@ -770,11 +935,68 @@ struct ConvertWorker {
 }
 
 impl ConvertWorker {
-    fn handle(&self, job: ConvertJob) {
+    fn handle(&self, mut job: ConvertJob) {
         if job.cancel.load(Ordering::Relaxed) {
             return;
         }
-        let res = guarded("converting a presentation", || self.convert(&job));
+        let res = guarded("converting a presentation", || {
+            if !job.snapshot {
+                return self.convert(&job, None);
+            }
+            // A repeated Refresh on an unchanged file needs no staging or conversion.
+            // Confirm the bytes, not just mtime (network drives may round timestamps).
+            if let Some(expected) = self.cache.memo_get(&job.source)
+                && let Some(hit) = self.cache.lookup(
+                    &expected,
+                    self.version
+                        .get()
+                        .and_then(|v| v.as_ref().ok())
+                        .map(String::as_str),
+                )
+                && util::sha256_file(&job.source, &job.cancel)? == expected
+            {
+                return Ok(hit);
+            }
+            // PowerPoint replaces the file on save. Hash, convert and extract media
+            // from one private copy, even if the user saves again during conversion.
+            let work = util::unique_dir(&self.cache.tmp_dir(), "refresh")?;
+            let memo_key = ConversionCache::memo_key(&job.source);
+            let result = (|| {
+                let path = work
+                    .join("snapshot")
+                    .with_extension(job.source.extension().unwrap_or_default());
+                let sha = util::copy_hashed(
+                    &mut std::fs::File::open(&job.source)?,
+                    &path,
+                    self.config.max_file_bytes,
+                    &job.cancel,
+                )?
+                .1;
+                if job.ooxml {
+                    let mut zip = zip::ZipArchive::new(std::fs::File::open(&path)?)
+                        .map_err(|e| DocsError::Corrupt(e.to_string()))?;
+                    zip.by_name("ppt/presentation.xml")
+                        .map_err(|e| DocsError::Corrupt(e.to_string()))?;
+                }
+                let unchanged =
+                    memo_key.is_some() && memo_key == ConversionCache::memo_key(&job.source);
+                job.source = path;
+                let cached = self.convert(&job, Some(sha))?;
+                if unchanged
+                    && let Some(sha) = cached
+                        .pdf
+                        .parent()
+                        .and_then(Path::parent)
+                        .and_then(Path::file_name)
+                        .and_then(|s| s.to_str())
+                {
+                    self.cache.memo_put_key(memo_key, sha);
+                }
+                Ok(cached)
+            })();
+            let _ = std::fs::remove_dir_all(work);
+            result
+        });
         let ev = match res {
             Ok(c) => Internal::Opened {
                 key: job.key,
@@ -799,13 +1021,19 @@ impl ConvertWorker {
         });
     }
 
-    fn convert(&self, job: &ConvertJob) -> Result<CachedDoc, DocsError> {
+    fn convert(
+        &self,
+        job: &ConvertJob,
+        snapshot_sha: Option<String>,
+    ) -> Result<CachedDoc, DocsError> {
         self.progress(job, 0.0);
-        let sha = match self.cache.memo_get(&job.source) {
+        let sha = match snapshot_sha.or_else(|| self.cache.memo_get(&job.source)) {
             Some(s) => s,
             None => {
                 let s = util::sha256_file(&job.source, &job.cancel)?;
-                self.cache.memo_put(&job.source, &s);
+                if !job.snapshot {
+                    self.cache.memo_put(&job.source, &s);
+                }
                 s
             }
         };
@@ -843,7 +1071,7 @@ impl ConvertWorker {
         version: &str,
         work: &Path,
     ) -> Result<CachedDoc, DocsError> {
-        let mut report = |p: f32| self.progress(job, 0.05 + 0.85 * p.clamp(0.0, 1.0));
+        let mut report = |p: f32| self.progress(job, 0.05 + 0.65 * p.clamp(0.0, 1.0));
         let pdf = self.converter.convert(
             &job.source,
             work,
@@ -854,7 +1082,7 @@ impl ConvertWorker {
         if job.cancel.load(Ordering::Relaxed) {
             return Err(DocsError::Cancelled);
         }
-        self.progress(job, 0.92);
+        self.progress(job, 0.71);
         let doc = self.backend.open(&pdf)?;
         let pages = doc.page_count();
         if pages == 0 {
@@ -873,19 +1101,56 @@ impl ConvertWorker {
             .collect::<Result<Vec<_>, _>>()?;
 
         let mut warnings = vec![PPTX_LIMITATIONS_WARNING.to_owned()];
+        let mut slide_ids = vec![];
         let notes = if job.ooxml {
             match notes::pptx_notes(&job.source) {
                 Ok(n) => {
                     let (aligned, exact) = notes::align_notes(n.visible(), pages);
                     if exact {
+                        slide_ids = n
+                            .slides
+                            .iter()
+                            .filter(|s| !s.hidden)
+                            .map(|s| s.slide_id)
+                            .collect();
+                        if !job.snapshot
+                            && n.slides
+                                .iter()
+                                .filter(|s| !s.hidden)
+                                .next()
+                                .is_some_and(|s| !s.may_have_media)
+                            && n.slides.iter().any(|s| !s.hidden && s.may_have_media)
+                        {
+                            let info = DocInfo {
+                                slide_ids: slide_ids.clone(),
+                                pages,
+                                page_sizes: page_sizes.clone(),
+                                notes: aligned.clone(),
+                                warnings: warnings.clone(),
+                            };
+                            let stage = util::unique_dir(work, "stills")?.join("document.pdf");
+                            if std::fs::hard_link(&pdf, &stage).is_err() {
+                                std::fs::copy(&pdf, &stage)?;
+                            }
+                            let cached = self.cache.stills().store(sha, version, &stage, &info)?;
+                            let _ = self.events.send(Internal::Stills {
+                                key: job.key,
+                                asset: job.asset.clone(),
+                                cached,
+                            });
+                        }
                         notes::prepare_movies(
                             &job.source,
                             &n,
                             doc.as_ref(),
                             pdf.parent().unwrap_or(work),
+                            &self.config.cache_dir.join("media-slides-v1"),
                             &job.cancel,
                             self.config.conversion_timeout,
                             &mut warnings,
+                            &mut |percent| {
+                                self.progress(job, 0.72 + 0.25 * f32::from(percent) / 100.)
+                            },
                         )?;
                     }
                     if !exact {
@@ -905,12 +1170,24 @@ impl ConvertWorker {
             vec![String::new(); pages as usize]
         };
         let info = DocInfo {
+            slide_ids,
             pages,
             page_sizes,
             notes,
             warnings,
         };
+        // Prepare the opening frame once; other pages/resolutions are retained as
+        // the audience and presenter request or prefetch them.
+        self.progress(job, 0.98);
+        let dim = self.config.max_render_dim.max(1);
+        let (bw, bh) = (1920.min(dim), 1080.min(dim));
+        let opening = fit_inside(info.page_sizes[0].0, info.page_sizes[0].1, bw, bh)
+            .and_then(|(w, h)| doc.render(0, w, h).ok());
+        drop(doc);
         let stored = self.cache.store(sha, version, &pdf, &info)?;
+        if let Some(img) = opening {
+            crate::pagefile::save(&crate::pagefile::file(&stored.pdf, 1, bw, bh), &img);
+        }
         self.progress(job, 1.0);
         Ok(stored)
     }

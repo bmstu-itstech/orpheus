@@ -175,18 +175,24 @@ impl Engine {
         match spare {
             Some(mut f) => {
                 f.attach(producer, Arc::clone(&src_shared), 0);
-                self.io.send_voice(id, IoCmd::Attach { id, feeder: f });
+                self.io.attach(id, spec.clock_locked, f);
             }
-            None => self.io.send_voice(
-                id,
-                IoCmd::Open {
+            None => {
+                let open = IoCmd::Open {
                     id,
                     req: request(&spec, 0, head_frames),
                     producer,
                     shared: Arc::clone(&src_shared),
                     voice: Arc::clone(&voice_shared),
-                },
-            ),
+                };
+                // Opening a movie may scan large MP4 tables before yielding PCM.
+                // Never do that on a worker also feeding an audible music voice.
+                if spec.clock_locked {
+                    self.io.prepare_movie(open);
+                } else {
+                    self.io.prepare_start(open);
+                }
+            }
         }
         let source = Box::new(Source::new(head, consumer, Arc::clone(&src_shared), 0));
         let params = VoiceParams {
@@ -202,7 +208,8 @@ impl Engine {
         };
         let voice = Box::new(Voice::new(params, source, Arc::clone(&voice_shared)));
         if let Err(e) = self.send(Cmd::AddVoice(voice)) {
-            self.io.send_voice(id, IoCmd::Remove(id));
+            voice_shared.finished.store(true, Ordering::Release);
+            self.io.remove(id);
             return Err(e);
         }
         self.seq += 1;
@@ -223,6 +230,13 @@ impl Engine {
         let Some(v) = self.voices.get(&id) else {
             return;
         };
+        if v.stopping || v.shared.finished.load(Ordering::Acquire) {
+            return;
+        }
+        if self.cmd_tx.is_full() {
+            self.deferred_seeks.insert(id, position);
+            return;
+        }
         let mut origin = position.saturating_sub(v.spec.start).to_samples(rate);
         let loop_len = v.source.loop_frames.load(Ordering::Relaxed);
         if loop_len > 0 {
@@ -238,18 +252,20 @@ impl Engine {
         if self.send(Cmd::Seek { id, source, fade }).is_err() {
             return;
         }
-        // Same worker as the voice: replaces the old feeder.
-        self.io.send_voice(
+        let open = IoCmd::Open {
             id,
-            IoCmd::Open {
-                id,
-                req: request(&spec, origin, 0),
-                producer,
-                shared: Arc::clone(&src_shared),
-                voice: voice_shared,
-            },
-        );
+            req: request(&spec, origin, 0),
+            producer,
+            shared: Arc::clone(&src_shared),
+            voice: voice_shared,
+        };
+        if spec.clock_locked {
+            self.io.prepare_movie(open)
+        } else {
+            self.io.prepare_seek(open)
+        }
         if let Some(v) = self.voices.get_mut(&id) {
+            v.source.superseded.store(true, Ordering::Release);
             v.source = src_shared;
         }
     }

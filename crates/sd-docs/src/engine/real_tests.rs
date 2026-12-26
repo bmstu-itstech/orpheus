@@ -39,6 +39,16 @@ fn lit_share(img: &RgbaImage) -> f64 {
 #[test]
 #[ignore = "requires ffmpeg, ffprobe, LibreOffice and Poppler"]
 fn embedded_movie_gif_and_audio_are_prepared_for_audience_only() {
+    check_embedded_movies(true)
+}
+
+#[test]
+#[ignore = "requires ffmpeg, ffprobe and Poppler"]
+fn mixed_media_preparation_from_exported_pdf() {
+    check_embedded_movies(false)
+}
+
+fn check_embedded_movies(real_office: bool) {
     use std::{
         io::{Cursor, Read, Write},
         process::Command,
@@ -72,6 +82,7 @@ fn embedded_movie_gif_and_audio_are_prepared_for_audience_only() {
     }
     let src = build_pptx(
         &[
+            TestSlide::new("Opening"),
             TestSlide::new("Movie and sound"),
             TestSlide::new("GIF"),
             TestSlide::new("Still"),
@@ -88,9 +99,9 @@ fn embedded_movie_gif_and_audio_are_prepared_for_audience_only() {
         f.read_to_string(&mut xml).unwrap();
         let name = f.name();
         for (page, id, media, tag, kind) in [
-            (1, 81, "clip.mp4", "a:videoFile r:link", "video"),
-            (1, 82, "tone.wav", "a:audioFile r:link", "audio"),
-            (2, 83, "anim.gif", "a:blip r:embed", "image"),
+            (2, 81, "clip.mp4", "a:videoFile r:link", "video"),
+            (2, 82, "tone.wav", "a:audioFile r:link", "audio"),
+            (3, 83, "anim.gif", "a:blip r:embed", "image"),
         ] {
             if name == format!("ppt/slides/slide{page}.xml") {
                 let tag = format!("<{tag}=\"rId{id}\"/>");
@@ -119,21 +130,66 @@ fn embedded_movie_gif_and_audio_are_prepared_for_audience_only() {
             .unwrap();
     }
     z.finish().unwrap();
-    let mut e = DocsEngine::new(DocsConfig::new(root.join("cache"))).unwrap();
+    #[derive(Debug)]
+    struct PdfFixture;
+    impl PresentationConverter for PdfFixture {
+        fn detect(&self) -> Result<String, DocsError> {
+            Ok("pdf-fixture".into())
+        }
+        fn convert(
+            &self,
+            _: &Path,
+            dir: &Path,
+            _: Duration,
+            _: &AtomicBool,
+            _: &mut dyn FnMut(f32),
+        ) -> Result<PathBuf, DocsError> {
+            let path = dir.join("fixture.pdf");
+            std::fs::write(&path, build_pdf(&[(960., 540.); 4]))?;
+            Ok(path)
+        }
+    }
+    let cfg = DocsConfig::new(root.join("cache"));
+    let mut e = if real_office {
+        DocsEngine::new(cfg)
+    } else {
+        DocsEngine::with_parts(
+            cfg,
+            Arc::new(PopplerBackend::new(None, Duration::from_secs(30))),
+            Arc::new(PdfFixture),
+        )
+    }
+    .unwrap();
     let a = AssetId::new();
     e.open(&a, &path).unwrap();
+    let start = Instant::now();
+    wait_event(&mut e, 180, |ev| {
+        matches!(ev, DocEvent::StillsReady { .. }).then_some(())
+    });
+    assert!(e.render_page(&a, 1, 320, 180).is_ok());
+    let still_time = start.elapsed();
     let info = wait_event(&mut e, 180, |ev| match ev {
         DocEvent::Opened { info, .. } => Some(info.clone()),
         _ => None,
     });
-    assert_eq!(info.pages, 3);
-    let (movie, false) = e.page_movie(&a, 1).expect(&format!("{:?}", info.warnings)) else {
+    assert_eq!(info.pages, 4);
+    eprintln!(
+        "static page {still_time:?}; complete with video/GIF/audio {:?}",
+        start.elapsed()
+    );
+    let (movie, false) = e
+        .page_movie(&a, 2)
+        .unwrap_or_else(|| panic!("{:?}", info.warnings))
+    else {
         panic!("video should play once")
     };
-    let (gif, true) = e.page_movie(&a, 2).expect(&format!("{:?}", info.warnings)) else {
+    let (gif, true) = e
+        .page_movie(&a, 3)
+        .unwrap_or_else(|| panic!("{:?}", info.warnings))
+    else {
         panic!("GIF should loop")
     };
-    assert!(e.page_movie(&a, 3).is_none());
+    assert!(e.page_movie(&a, 4).is_none());
     for path in [movie.as_path(), gif.as_path()] {
         let frames = Command::new("ffmpeg")
             .args(["-v", "error", "-i"])
@@ -155,12 +211,52 @@ fn embedded_movie_gif_and_audio_are_prepared_for_audience_only() {
     }
     let pcm = Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
-        .arg(movie)
+        .arg(&movie)
         .args(["-map", "0:a", "-f", "s16le", "-"])
         .output()
         .unwrap();
     assert!(pcm.status.success() && pcm.stdout.iter().any(|b| *b != 0));
     assert_eq!(e.render_page(&a, 2, 320, 180).unwrap().width, 320);
+
+    // Resizing the embedded video must invalidate that encode; the
+    // independent GIF must be linked from the previous encode after refresh.
+    let updated = root.join("edit.pptx");
+    let mut orig = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&updated).unwrap());
+    for i in 0..orig.len() {
+        let mut f = orig.by_index(i).unwrap();
+        if f.name() == "ppt/slides/slide2.xml" {
+            let mut xml = String::new();
+            f.read_to_string(&mut xml).unwrap();
+            z.start_file(f.name(), options).unwrap();
+            z.write_all(xml.replace("cx=\"3000000\"", "cx=\"1500000\"").as_bytes())
+                .unwrap();
+        } else {
+            z.raw_copy_file(f).unwrap();
+        }
+    }
+    z.finish().unwrap();
+    drop(orig);
+    std::fs::rename(updated, &path).unwrap();
+    e.reload(&a, &path).unwrap();
+    wait_event(&mut e, 180, |ev| {
+        matches!(ev, DocEvent::Reloaded { .. }).then_some(())
+    });
+    let edited = e.page_movie(&a, 2).unwrap().0;
+    assert!(
+        std::fs::read(movie).unwrap() != std::fs::read(edited).unwrap(),
+        "resized video must be regenerated"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(
+            std::fs::metadata(gif).unwrap().ino(),
+            std::fs::metadata(e.page_movie(&a, 3).unwrap().0)
+                .unwrap()
+                .ino()
+        );
+    }
 }
 
 /// DOC-10 with the production engine (`DocsEngine::new` → PDFium or poppler): the first page
@@ -261,6 +357,39 @@ fn doc_04_real_pptx_to_pdf_to_poppler_pipeline() {
         lit * 100.0
     );
     assert!(lit > 0.001, "the slide title must be drawn");
+
+    // PowerPoint saves to the same filename. Existing output stays readable
+    // while the new deck is converted, including on an unsuccessful second save.
+    let updated = [
+        TestSlide::new("Updated title").notes("updated notes"),
+        TestSlide::new("New second slide"),
+    ];
+    std::fs::write(&pptx, build_pptx(&updated, false)).unwrap();
+    e.reload(&a, &pptx).unwrap();
+    assert_eq!(e.render_page(&a, 1, 1920, 1080).unwrap(), img);
+    let info = wait_event(&mut e, 150, |ev| match ev {
+        DocEvent::Reloaded { info, .. } => Some(info.clone()),
+        _ => None,
+    });
+    assert_eq!(info.pages, 2);
+    assert_eq!(info.notes[0], "updated notes");
+    let new_img = e.render_page(&a, 1, 1920, 1080).unwrap();
+    assert!(
+        img.pixels.as_ref() != new_img.pixels.as_ref(),
+        "updated slide pixels"
+    );
+    std::fs::write(&pptx, b"interrupted save").unwrap();
+    e.reload(&a, &pptx).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(150);
+    while !e
+        .poll()
+        .iter()
+        .any(|ev| matches!(ev, DocEvent::Failed { .. }))
+    {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(e.render_page(&a, 1, 1920, 1080).unwrap(), new_img);
 }
 
 /// The active renderer is reported (pre-show / About) and is poppler when PDFium is absent.

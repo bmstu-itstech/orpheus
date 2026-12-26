@@ -5,6 +5,12 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
+#ifndef ArchSuffix
+  #define ArchSuffix "x64"
+#endif
+#ifndef ArchAllowed
+  #define ArchAllowed "x64compatible"
+#endif
 #ifndef SourceDir
   #error SourceDir must point at the staged dist directory (bin\orpheus.exe, Qt DLLs)
 #endif
@@ -25,10 +31,10 @@ DefaultGroupName=Orpheus
 UninstallDisplayIcon={app}\bin\orpheus.exe
 SetupIconFile={#IconFile}
 OutputDir={#OutputDir}
-OutputBaseFilename=orpheus-{#AppVersion}-setup
+OutputBaseFilename=Orpheus-{#AppVersion}-windows-{#ArchSuffix}-setup
 Compression=lzma2
 SolidCompression=yes
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesInstallIn64BitMode={#ArchAllowed}
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 LicenseFile={#SourceDir}\LICENSE

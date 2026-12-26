@@ -17,6 +17,7 @@ pub struct Mixer {
     evt_tx: Producer<RtEvent>,
     garbage_tx: Producer<Garbage>,
     scratch: Vec<f32>,
+    spectrum: Option<crate::spectrum::Tap>,
     shared: Arc<EngineShared>,
     /// Smoothing ramp for mute/pan/graph changes (RT-02).
     param_ramp: u32,
@@ -41,6 +42,7 @@ impl Mixer {
             evt_tx,
             garbage_tx,
             scratch: vec![0.0; MAX_BLOCK * 2],
+            spectrum: None,
             shared,
             param_ramp,
         }
@@ -48,6 +50,10 @@ impl Mixer {
 
     pub fn shared(&self) -> &Arc<EngineShared> {
         &self.shared
+    }
+
+    pub(crate) fn set_spectrum_tap(&mut self, tap: crate::spectrum::Tap) {
+        self.spectrum = Some(tap);
     }
 
     /// Number of occupied voice slots (diagnostics).
@@ -209,6 +215,9 @@ impl Mixer {
         }
         let meters = self.shared.meters_enabled.load(Ordering::Relaxed);
         self.graph.process(n, out, meters);
+        if let Some(tap) = &mut self.spectrum {
+            tap.record(out);
+        }
     }
 
     /// RT-05 recovery, called from the control thread while it holds the mixer lock: install

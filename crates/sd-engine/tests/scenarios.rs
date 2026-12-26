@@ -44,6 +44,14 @@ impl Rig {
     }
 
     fn with(build: impl FnOnce(&mut Document), resolver: FakeResolver) -> Self {
+        Self::with_docs(build, resolver, |_| {})
+    }
+
+    fn with_docs(
+        build: impl FnOnce(&mut Document),
+        resolver: FakeResolver,
+        configure: impl FnOnce(&mut FakeDocs),
+    ) -> Self {
         let mut doc = Document::new_default("Test", "2026-01-01T00:00:00Z", "0.1.0");
         {
             let lib = Arc::make_mut(&mut doc.library);
@@ -62,10 +70,12 @@ impl Rig {
         let clock = ManualClock::new();
         let calls: CallLog = Arc::default();
         let audio = FakeAudio::new(clock.clone(), calls.clone());
+        let mut docs = FakeDocs::new(calls.clone(), 5);
+        configure(&mut docs);
         let engines = EngineSet {
             audio: Box::new(audio),
             video: Box::new(FakeVideo::new(clock.clone(), calls.clone())),
-            docs: Box::new(FakeDocs::new(calls.clone(), 5)),
+            docs: Box::new(docs),
             control: Box::new(NoControl),
             plugins: None,
         };
@@ -409,6 +419,128 @@ fn fade_cue_ramps_bus_and_stop_when_done_restores_level() {
 }
 
 #[test]
+fn freeze_holds_only_this_presentations_picture_and_sound() {
+    let mut r = Rig::with_docs(
+        |d| {
+            push(d,vec![Cue::new(kinds::DOCUMENT,"deck").with_number("1").with_params(json!({"asset":"deck.pdf","screen":"Main","layer":1,"action":"open","page":1}))]);
+            Arc::make_mut(&mut d.players[0]).playlists[0]
+                .items
+                .push(PlaylistItem::new(AssetId::from_raw("a1.wav")));
+        },
+        FakeResolver::default(),
+        |d| {
+            for page in [1, 2] {
+                d.movies.insert(
+                    (AssetId::from_raw("deck.pdf"), page),
+                    (format!("slide{page}.mp4").into(), false),
+                );
+            }
+        },
+    );
+    r.cmd(C::PlayerPlay {
+        target: "Main".into(),
+        item: None,
+        playlist: None,
+    })
+    .unwrap();
+    r.cmd(C::Go).unwrap();
+    let voice = |r: &Rig| {
+        r.calls()
+            .iter()
+            .rev()
+            .find_map(|c| match c {
+                Call::Start { voice, bus, .. }
+                    if bus == &r.doc.buses.by_name_or_id("Presentation").unwrap().id =>
+                {
+                    Some(*voice)
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    let music = r
+        .runner
+        .player(&r.doc.players[0].id)
+        .unwrap()
+        .current_voice()
+        .unwrap();
+    let freeze = |on| C::ScreenFreeze {
+        target: "Main".into(),
+        on,
+    };
+    r.advance(TimeUs::from_secs(1));
+    let first = voice(&r);
+    r.cmd(freeze(true)).unwrap();
+    let pos = r.runner.audio().position(first);
+    r.advance(TimeUs::from_secs(1));
+    assert_eq!(r.runner.audio().position(first), pos);
+    assert!(!r.calls().contains(&Call::Pause(music)));
+    r.cmd(C::DocNext {
+        target: "presenter".into(),
+    })
+    .unwrap();
+    let second = voice(&r);
+    assert_ne!(first, second);
+    assert!(r.calls().contains(&Call::Pause(second)));
+    r.cmd(freeze(false)).unwrap();
+    assert!(r.calls().contains(&Call::Resume(second)));
+    r.advance(TimeUs::from_secs(1));
+    assert!(r.runner.audio().position(second).unwrap() > TimeUs::ZERO);
+}
+
+#[test]
+fn paused_music_keeps_its_seek_position_across_slide_navigation() {
+    let mut r = Rig::new(|d| {
+        push(
+            d,
+            vec![
+                Cue::new(kinds::DOCUMENT, "deck")
+                    .with_number("1")
+                    .with_params(json!({
+                        "asset":"deck.pdf","screen":"Main","layer":1,"action":"open","page":1
+                    })),
+            ],
+        );
+        Arc::make_mut(&mut d.players[0]).playlists[0]
+            .items
+            .push(PlaylistItem::new(AssetId::from_raw("a1.wav")));
+    });
+    r.cmd(C::Go).unwrap();
+    r.cmd(C::PlayerPlay {
+        target: "Main".into(),
+        playlist: None,
+        item: None,
+    })
+    .unwrap();
+    let pid = r.doc.players[0].id.clone();
+    let voice = r.runner.player(&pid).unwrap().current_voice().unwrap();
+    r.advance(TimeUs::from_secs(1));
+    r.cmd(C::PlayerPause {
+        target: "Main".into(),
+        fade_us: Some(TimeUs::ZERO),
+    })
+    .unwrap();
+    r.cmd(C::PlayerSeek {
+        target: "Main".into(),
+        position_us: TimeUs::from_secs(4),
+    })
+    .unwrap();
+    r.cmd(C::DocNext {
+        target: "presenter".into(),
+    })
+    .unwrap();
+    assert_eq!(r.runner.presenter_doc().unwrap().page, 2);
+    r.advance(TimeUs::from_secs(12));
+    assert_eq!(r.runner.audio().position(voice), Some(TimeUs::from_secs(4)));
+    r.cmd(C::PlayerResume {
+        target: "Main".into(),
+    })
+    .unwrap();
+    r.advance(TimeUs::from_secs(1));
+    assert_eq!(r.runner.audio().position(voice), Some(TimeUs::from_secs(5)));
+}
+
+#[test]
 fn doc_12_14_document_navigation_and_end_behaviour() {
     let mut r = Rig::new(|d| {
         push(
@@ -452,6 +584,45 @@ fn doc_12_14_document_navigation_and_end_behaviour() {
         !r.runner.presenter_doc().unwrap().black,
         "navigation clears black screen"
     );
+}
+
+#[test]
+fn reload_preserves_output_and_tracks_live_slide_across_insert() {
+    let mut r = Rig::new(|d| {
+        Arc::make_mut(&mut d.library)
+            .assets
+            .push(asset(AssetKind::Pptx, "show.pptx"));
+        push(
+            d,
+            vec![Cue::new(kinds::DOCUMENT, "deck").with_params(
+                json!({"asset":"show.pptx","screen":"Main","layer":1,"action":"open","page":2}),
+            )],
+        );
+    });
+    r.cmd(C::Go).unwrap();
+    r.cmd(C::DocReload {
+        target: "presenter".into(),
+    })
+    .unwrap();
+    // Even while conversion is pending, advancing uses the still-active deck.
+    r.cmd(C::DocNext {
+        target: "presenter".into(),
+    })
+    .unwrap();
+    let before = r.calls().len();
+    r.advance(TimeUs::from_millis(200));
+    let d = r.runner.presenter_doc().unwrap();
+    assert_eq!((d.edition.shown_page, d.page, d.total), (3, 4, 6));
+    assert!(!d.edition.loading);
+    assert!(!r.calls()[before..].iter().any(|c| matches!(
+        c,
+        Call::Clear(_) | Call::Show { .. } | Call::Stop { .. } | Call::RenderPage(..)
+    )));
+    r.cmd(C::DocNext {
+        target: "presenter".into(),
+    })
+    .unwrap();
+    assert_eq!(r.runner.presenter_doc().unwrap().page, 5);
 }
 
 #[test]
@@ -549,6 +720,59 @@ fn run_06_chase_restores_layers_pages_and_players() {
 }
 
 #[test]
+fn imported_music_and_local_files_follow_the_selected_player_bus() {
+    let mut r = Rig::new(|d| {
+        let buses = Arc::make_mut(&mut d.buses);
+        let bus = Bus::new("Round 2", Some(buses.master().unwrap().id.clone()));
+        Arc::make_mut(&mut d.players[0]).bus = bus.id.to_string();
+        buses.buses.push(bus);
+        Arc::make_mut(&mut d.players[0]).playlists[0]
+            .extra
+            .insert("musicCatalog".into(), true.into());
+        Arc::make_mut(&mut d.library).assets[0]
+            .extra
+            .insert("yandexTrackId".into(), "123".into());
+        for id in ["a1.wav", "a2.wav"] {
+            Arc::make_mut(&mut d.players[0]).playlists[0]
+                .items
+                .push(PlaylistItem::new(AssetId::from_raw(id)))
+        }
+    });
+    for i in 0..2 {
+        let id = r.doc.players[0].playlists[0].items[i].id.clone();
+        r.cmd(C::PlayerPlay {
+            target: "Main".into(),
+            playlist: None,
+            item: Some(id),
+        })
+        .unwrap();
+    }
+    let starts: Vec<_> = r
+        .calls()
+        .into_iter()
+        .filter_map(|c| {
+            if let Call::Start { bus, .. } = c {
+                Some(bus)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            r.doc.buses.by_name_or_id("Round 2").unwrap().id.clone(),
+            r.doc
+                .buses
+                .by_name_or_id(&r.doc.players[0].bus)
+                .unwrap()
+                .id
+                .clone()
+        ]
+    );
+}
+
+#[test]
 fn player_aud_31_crossfade_starts_before_end() {
     let mut r = Rig::new(|d| {
         let player = Arc::make_mut(&mut d.players[0]);
@@ -605,6 +829,113 @@ fn player_aud_31_gapless_schedules_sample_accurate_start_and_aud_34_gap() {
         Some(TimeUs::from_secs(11)),
         "end (10 s) + gap (1 s), scheduled ahead on the engine clock"
     );
+}
+
+#[test]
+fn shuffle_queue_back_and_forward_replay_the_same_occurrences() {
+    let mut r = Rig::new(|d| {
+        let pl = &mut Arc::make_mut(&mut d.players[0]).playlists[0];
+        pl.mode = PlaylistMode::Shuffle;
+        for f in ["a2.wav", "a3.wav", "a1.wav"] {
+            pl.items.push(PlaylistItem::new(AssetId::from_raw(f)));
+        }
+    });
+    let pid = r.doc.players[0].id.clone();
+    r.cmd(C::PlayerPlay {
+        target: "Main".into(),
+        playlist: None,
+        item: None,
+    })
+    .unwrap();
+    let p = r.runner.player(&pid).unwrap();
+    let first = p.current_item().unwrap().clone();
+    let order = p.queue();
+    assert_eq!(order.len(), 2);
+    assert_ne!(order[0], order[1]);
+    assert!(!order.contains(&first));
+    let next = || C::PlayerNext {
+        target: "Main".into(),
+        mode: None,
+    };
+    let prev = || C::PlayerPrev {
+        target: "Main".into(),
+        mode: None,
+    };
+    r.cmd(next()).unwrap();
+    r.cmd(next()).unwrap();
+    r.advance(TimeUs::from_secs(4));
+    assert_eq!(
+        r.runner.player(&pid).unwrap().current_item(),
+        Some(&order[1])
+    );
+    r.cmd(prev()).unwrap();
+    assert_eq!(
+        r.runner.player(&pid).unwrap().current_item(),
+        Some(&order[0])
+    );
+    r.cmd(prev()).unwrap();
+    assert_eq!(r.runner.player(&pid).unwrap().current_item(), Some(&first));
+    assert_eq!(r.runner.player(&pid).unwrap().queue(), order);
+    r.cmd(next()).unwrap();
+    r.cmd(next()).unwrap();
+    assert_eq!(
+        r.runner.player(&pid).unwrap().current_item(),
+        Some(&order[1])
+    );
+}
+
+#[test]
+fn edited_queue_is_the_play_order_even_after_the_original_tail() {
+    let mut r = Rig::new(|d| {
+        let pl = &mut Arc::make_mut(&mut d.players[0]).playlists[0];
+        for f in ["a2.wav", "a3.wav", "a1.wav"] {
+            pl.items.push(PlaylistItem::new(AssetId::from_raw(f)));
+        }
+    });
+    let pid = r.doc.players[0].id.clone();
+    let ids: Vec<_> = r.doc.players[0].playlists[0]
+        .items
+        .iter()
+        .map(|i| i.id.clone())
+        .collect();
+    r.cmd(C::PlayerPlay {
+        target: "Main".into(),
+        playlist: None,
+        item: None,
+    })
+    .unwrap();
+    assert_eq!(r.runner.player(&pid).unwrap().queue(), ids[1..]);
+    r.cmd(C::QueueMove {
+        target: "Main".into(),
+        from: 1,
+        to: 0,
+    })
+    .unwrap();
+    r.cmd(C::QueueInsert {
+        target: "Main".into(),
+        items: vec![ids[0].clone()],
+        index: None,
+    })
+    .unwrap();
+    r.cmd(C::QueueRemove {
+        target: "Main".into(),
+        index: 1,
+    })
+    .unwrap();
+    for wanted in [&ids[2], &ids[0]] {
+        r.cmd(C::PlayerNext {
+            target: "Main".into(),
+            mode: None,
+        })
+        .unwrap();
+        assert_eq!(r.runner.player(&pid).unwrap().current_item(), Some(wanted));
+    }
+    r.cmd(C::PlayerNext {
+        target: "Main".into(),
+        mode: None,
+    })
+    .unwrap();
+    assert!(r.runner.player(&pid).unwrap().current_item().is_none());
 }
 
 #[test]

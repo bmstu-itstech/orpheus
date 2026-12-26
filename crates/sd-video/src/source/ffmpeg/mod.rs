@@ -19,7 +19,7 @@ use super::timeline::Timeline;
 use super::{OpenParams, SourceInfo, SourceStatus, VideoSource};
 use crate::error::VideoError;
 use crate::texture::Texture;
-pub use decoder::output_size;
+pub use decoder::{effective_rate, output_size};
 use decoder::{DecodeJob, DecodedFrame, DecoderEvent, DecoderHandle};
 pub use locate::{FfmpegPaths, locate};
 pub use probe::{MediaProbe, probe, probe_with};
@@ -99,6 +99,7 @@ impl FfmpegSource {
             out_point: spec.out_point,
             plays: timeline.total_plays(),
             max_size: params.canvas,
+            display_fps: params.display_fps.max(1),
             hw_decode: cfg.hw_decode,
             queue_frames: cfg.queue_frames,
         };
@@ -125,9 +126,8 @@ impl FfmpegSource {
             match self.decoder.events.try_recv() {
                 Ok(DecoderEvent::Probed(p)) => {
                     self.timeline.set_duration(p.duration);
-                    if let Some((n, d)) = p.frame_rate {
-                        self.frame_dur = TimeUs(1_000_000 * i64::from(d) / i64::from(n).max(1));
-                    }
+                    let (n, d) = effective_rate(p.frame_rate, self.display_fps);
+                    self.frame_dur = TimeUs(1_000_000 * i64::from(d) / i64::from(n).max(1));
                     self.probe = Some(*p);
                 }
                 Ok(DecoderEvent::Frame(f)) if f.generation == self.generation => {

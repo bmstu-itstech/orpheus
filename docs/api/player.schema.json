@@ -223,6 +223,16 @@
         },
         "name": {
           "type": "string"
+        },
+        "sort_mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlaylistSort"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": true,
@@ -301,6 +311,15 @@
         "repeat_one",
         "repeat_all",
         "shuffle"
+      ]
+    },
+    "PlaylistSort": {
+      "type": "string",
+      "enum": [
+        "fileAsc",
+        "fileDesc",
+        "titleAsc",
+        "titleDesc"
       ]
     },
     "SwitchMode": {

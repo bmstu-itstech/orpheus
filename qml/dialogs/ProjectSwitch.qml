@@ -42,13 +42,13 @@ Item {
         id: saveDialog
         title: qsTr("New project")
         fileMode: FileDialog.SaveFile
-        currentFolder: ps.folder !== "" ? "file://" + ps.folder : ""
+        currentFolder: ps.folder
         onAccepted: ps.createAt(selectedFile.toString())
     }
     FolderDialog {
         id: openDialog
         title: qsTr("Open project (the .orpheus / .sdshow folder)")
-        currentFolder: ps.folder !== "" ? "file://" + ps.folder : ""
+        currentFolder: ps.folder
         onAccepted: ps.openAt(selectedFolder.toString())
     }
     Sheet {

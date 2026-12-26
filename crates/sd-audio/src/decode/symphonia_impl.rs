@@ -2,14 +2,15 @@
 //! OGG Vorbis (+ ALAC/AIFF) — AUD-01.
 
 use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use symphonia::core::codecs::audio::well_known::CODEC_ID_AAC;
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_MP3};
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
-use symphonia::core::errors::Error as SymError;
+use symphonia::core::errors::{Error as SymError, SeekErrorKind};
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::{MetadataOptions, StandardTag};
 use symphonia::core::units::{Time, TimeBase};
 
@@ -43,8 +44,66 @@ struct Opened {
 const AAC_PRIMING: u64 = 1024;
 
 fn open_reader(path: &Path) -> Result<Opened, AudioError> {
+    reader_with_art(path, false)
+}
+
+// Only set during preparation, never on a thread filling an audible ring.
+// The MP3 demuxer's accurate seek scans packets inside a single blocking call.
+type Preparation = (
+    std::sync::Arc<crate::rt::SourceShared>,
+    std::sync::Arc<crate::rt::VoiceShared>,
+);
+thread_local! {
+    static SEEK_JOB: std::cell::RefCell<Option<Preparation>> = const { std::cell::RefCell::new(None) };
+}
+pub(crate) fn preparing_seek<T>(
+    job: std::sync::Arc<crate::rt::SourceShared>,
+    voice: std::sync::Arc<crate::rt::VoiceShared>,
+    f: impl FnOnce() -> T,
+) -> T {
+    SEEK_JOB.with(|slot| {
+        slot.replace(Some((job, voice)));
+        let result = f();
+        slot.replace(None);
+        result
+    })
+}
+struct SeekFile(File);
+impl Read for SeekFile {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if SEEK_JOB.with(|s| {
+            s.borrow().as_ref().is_some_and(|(j, v)| {
+                j.superseded.load(std::sync::atomic::Ordering::Acquire)
+                    || v.finished.load(std::sync::atomic::Ordering::Acquire)
+            })
+        }) {
+            return Err(io::Error::other("seek superseded"));
+        }
+        self.0.read(buf)
+    }
+}
+impl Seek for SeekFile {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        self.0.seek(pos)
+    }
+}
+impl MediaSource for SeekFile {
+    fn is_seekable(&self) -> bool {
+        self.0.is_seekable()
+    }
+    fn byte_len(&self) -> Option<u64> {
+        self.0.byte_len()
+    }
+}
+
+fn reader_with_art(path: &Path, art: bool) -> Result<Opened, AudioError> {
     let file = File::open(path).map_err(|e| AudioError::io(path, &e))?;
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let file: Box<dyn MediaSource> = if SEEK_JOB.with(|s| s.borrow().is_some()) {
+        Box::new(SeekFile(file))
+    } else {
+        Box::new(file)
+    };
+    let mss = MediaSourceStream::new(file, Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
@@ -54,7 +113,12 @@ fn open_reader(path: &Path) -> Result<Opened, AudioError> {
             &hint,
             mss,
             FormatOptions::default(),
-            MetadataOptions::default(),
+            if art {
+                MetadataOptions::default()
+            } else {
+                MetadataOptions::default()
+                    .limit_visual_bytes(symphonia::core::common::Limit::Maximum(0))
+            },
         )
         .map_err(|e| map_err(path, e))?;
     let track = reader
@@ -117,6 +181,7 @@ pub struct SymphoniaDecoder {
     pos: u64,
     /// A seek happened and no packet decoded since (enables the reopen fallback).
     just_seeked: bool,
+    seek_eof: bool,
     /// Encoder delay dropped at the start (frame 0 = first real frame).
     delay: u64,
 }
@@ -144,6 +209,7 @@ impl SymphoniaDecoder {
             skip: o.delay,
             pos: 0,
             just_seeked: false,
+            seek_eof: false,
             delay: o.delay,
         })
     }
@@ -191,16 +257,33 @@ impl Decoder for SymphoniaDecoder {
     }
 
     fn seek(&mut self, frame: u64) -> Result<(), AudioError> {
+        self.seek_eof = false;
         let rate = u128::from(self.format.sample_rate);
         // Position on the decoder's own timeline (which still includes the encoder delay).
         let raw = frame + self.delay;
-        let ns = (u128::from(raw) * 1_000_000_000 / rate).min(i64::MAX as u128) as i64;
+        // Layer III frames can reference the preceding bit reservoir. Decode a short
+        // lead-in off the RT thread and discard it up to `raw` before publishing PCM.
+        let landing = if self.decoder.codec_params().codec == CODEC_ID_MP3 {
+            raw.saturating_sub(10 * 1152)
+        } else {
+            raw
+        };
+        let ns = (u128::from(landing) * 1_000_000_000 / rate).min(i64::MAX as u128) as i64;
         let to = SeekTo::Time {
             time: Time::from_nanos(ns),
             track_id: Some(self.track_id),
         };
         let seeked = match self.reader.seek(SeekMode::Accurate, to) {
             Ok(s) => s,
+            // A headerless VBR MP3 may have an estimated duration beyond its real
+            // last frame. The accurate MP3 demuxer already scanned to the end.
+            Err(SymError::SeekError(SeekErrorKind::OutOfRange))
+                if self.decoder.codec_params().codec == CODEC_ID_MP3 =>
+            {
+                self.seek_eof = true;
+                self.pos = frame;
+                return Ok(());
+            }
             Err(_) => {
                 // Some demuxers (e.g. isomp4 after EOF) cannot seek from their current state:
                 // reopen the file and retry once.
@@ -233,6 +316,9 @@ impl Decoder for SymphoniaDecoder {
     }
 
     fn read(&mut self, out: &mut Vec<f32>) -> Result<usize, AudioError> {
+        if self.seek_eof {
+            return Ok(0);
+        }
         loop {
             let packet = match self.reader.next_packet() {
                 Ok(Some(p)) => p,
@@ -301,8 +387,8 @@ fn first_tag(revision_tags: &[symphonia::core::meta::Tag], info: &mut MediaInfo)
     }
 }
 
-pub(super) fn probe(path: &Path) -> Result<MediaInfo, AudioError> {
-    let mut o = open_reader(path)?;
+pub(super) fn probe(path: &Path, art: bool) -> Result<MediaInfo, AudioError> {
+    let mut o = reader_with_art(path, art)?;
     let mut info = MediaInfo {
         path: path.to_path_buf(),
         duration: o.format.duration(),
@@ -322,7 +408,7 @@ pub(super) fn probe(path: &Path) -> Result<MediaInfo, AudioError> {
         for t in &rev.per_track {
             first_tag(&t.metadata.tags, &mut info);
         }
-        if let Some(v) = rev.media.visuals.first() {
+        if art && let Some(v) = rev.media.visuals.first() {
             info.cover = Some(CoverArt {
                 media_type: v.media_type.clone(),
                 data: v.data.to_vec(),

@@ -244,8 +244,8 @@ mod tests {
         t.set_solo(&music, true);
         let m = t.solo_mutes();
         let muted: Vec<bool> = m.iter().map(|x| x.1).collect();
-        // order: Master, Music, Speech, SFX
-        assert_eq!(muted, vec![false, false, true, true]);
+        // order: Master, Music, Presentation
+        assert_eq!(muted, vec![false, false, true]);
     }
 
     #[test]
@@ -253,10 +253,10 @@ mod tests {
         let buses = Buses::default_set();
         let mut t = BusTable::default();
         t.build(&buses, 48_000, 0).unwrap();
-        let sfx = buses.by_name_or_id("SFX").unwrap().id.clone();
+        let sfx = buses.by_name_or_id("Presentation").unwrap().id.clone();
         let s1 = t.slot_of(&sfx).unwrap();
         t.build(&buses, 48_000, 0).unwrap();
         assert_eq!(t.slot_of(&sfx), Some(s1));
-        assert_eq!(t.slot_of(&BusId::from_raw("sfx")), Some(s1));
+        assert_eq!(t.slot_of(&BusId::from_raw("presentation")), Some(s1));
     }
 }

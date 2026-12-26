@@ -83,7 +83,10 @@ fn check_qt() -> PathBuf {
         }
     }
     // lrelease lives next to qmake in Homebrew/installer layouts; QT_HOST_BINS otherwise.
-    match qmake.parent().filter(|p| p.join("lrelease").exists()) {
+    match qmake.parent().filter(|p| {
+        p.join(format!("lrelease{}", std::env::consts::EXE_SUFFIX))
+            .is_file()
+    }) {
         Some(dir) => dir.to_path_buf(),
         None => query(&qmake, "QT_HOST_BINS")
             .map(PathBuf::from)
@@ -94,7 +97,7 @@ fn check_qt() -> PathBuf {
 fn compile_translations(bins: &Path, root: &Path, out: &Path) {
     let lrelease = ["lrelease", "lrelease6"]
         .iter()
-        .map(|n| bins.join(n))
+        .map(|n| bins.join(format!("{n}{}", std::env::consts::EXE_SUFFIX)))
         .find(|p| p.exists());
     for lang in ["ru", "en"] {
         let ts = root.join(format!("i18n/orpheus_{lang}.ts"));
@@ -172,6 +175,14 @@ fn main() {
         let singleton = f.ends_with("/Theme.qml") || f.ends_with("/Labels.qml");
         module = module.qml_file(cxx_qt_build::QmlFile::from(f.as_str()).singleton(singleton));
     }
+    let audience_impl = if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=WebKit");
+        println!("cargo:rustc-link-lib=framework=MediaPlayer");
+        "cpp/audiencewindow_mac.mm"
+    } else {
+        "cpp/audiencewindow.cpp"
+    };
     CxxQtBuilder::new_qml_module(module)
         .qt_module("Quick")
         .files([
@@ -183,6 +194,20 @@ fn main() {
             "src/bridge/timeline.rs",
         ])
         .cpp_file(m("cpp/frameitem.h"))
+        .cpp_file(m("cpp/audiencewindow.h"))
+        .cpp_file(m(audience_impl))
+        .cpp_file(m("cpp/musicwindow.h"))
+        .cpp_file(m("cpp/systemmedia.h"))
+        .cpp_file(m(if audience_impl.ends_with(".mm") {
+            "cpp/systemmedia_mac.mm"
+        } else {
+            "cpp/systemmedia.cpp"
+        }))
+        .cpp_file(m(if audience_impl.ends_with(".mm") {
+            "cpp/musicwindow_mac.mm"
+        } else {
+            "cpp/musicwindow.cpp"
+        }))
         .cpp_file(m("cpp/frameitem.cpp"))
         .cpp_file(m("cpp/helpers.cpp"))
         .cpp_file(m("cpp/timelinecanvas.h"))

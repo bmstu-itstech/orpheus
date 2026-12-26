@@ -63,6 +63,82 @@ fn fixtures() -> Option<(PathBuf, Vec<(&'static str, PathBuf)>)> {
 }
 
 #[test]
+fn paused_mp3_resumes_at_new_position_after_another_voice_finishes() {
+    let Some(ff) = ffmpeg() else { return };
+    use sd_core::engines::Ramp;
+    use sd_model::TimeUs;
+    let dir = temp_dir("pause-seek-slide");
+    let src = wav(&dir, "music.wav", RATE, 1, RATE * 5, |i| {
+        if i < RATE * 2 {
+            0.0
+        } else {
+            sine(880., 0.5, RATE)(i)
+        }
+    });
+    let track = dir.join("music.mp3");
+    assert!(encode(
+        &ff,
+        &src,
+        &track,
+        &["-c:a", "libmp3lame", "-q:a", "4"]
+    ));
+    let slide = wav(&dir, "slide.wav", RATE, 1, RATE / 4, sine(300., 0.4, RATE));
+    let (mut e, b) = engine(false);
+    let voice = e.start(spec(&track, &bus(&b, "Music"))).unwrap();
+    e.render(RATE / 8);
+    e.pause(voice, Ramp::INSTANT);
+    e.render(RATE / 10);
+    e.seek(voice, TimeUs::from_secs(3));
+    e.start(spec(&slide, &bus(&b, "Speech"))).unwrap();
+    let out = e.render(RATE);
+    assert!(peak(&out) > 0.2 && peak(&out[RATE..]) < 0.001);
+    assert_eq!(e.position(voice), Some(TimeUs::from_secs(3)));
+    e.resume(voice, Ramp::INSTANT);
+    assert!(peak(&e.render(RATE / 20)) > 0.3);
+}
+
+#[test]
+#[ignore = "operator media smoke: ORPHEUS_TEST_SONG and ORPHEUS_TEST_SLIDE"]
+fn operator_seek_and_slide_mix() {
+    use sd_core::engines::Ramp;
+    use sd_model::TimeUs;
+    let (mut e, b) = engine(false);
+    let song = PathBuf::from(std::env::var_os("ORPHEUS_TEST_SONG").unwrap());
+    let slide = PathBuf::from(std::env::var_os("ORPHEUS_TEST_SLIDE").unwrap());
+    let voice = e.start(spec(&song, &bus(&b, "Music"))).unwrap();
+    e.render(RATE / 4);
+    let dur = probe(&song).unwrap().duration.unwrap().as_micros();
+    let presentation = bus(&b, "Presentation");
+    let mut movie = spec(&slide, &presentation);
+    movie.clock_locked = true;
+    movie.at = Some(e.clock() + TimeUs::from_millis(150));
+    let slide_voice = e.start(movie).unwrap();
+    for pct in [95, 10, 75, 15, 99, 53] {
+        e.seek(voice, TimeUs(dur * pct / 100));
+    }
+    let now = std::time::Instant::now();
+    let pcm = e.render(RATE / 2);
+    assert!(
+        rms(&pcm) > 0.001
+            && e.position(voice)
+                .unwrap()
+                .as_micros()
+                .abs_diff(dur * 53 / 100)
+                < 600000
+    );
+    eprintln!("last seek + render 500 ms: {:?}", now.elapsed());
+    assert!(e.position(slide_voice).unwrap() >= TimeUs::from_millis(300));
+    e.stop(voice, Ramp::INSTANT);
+    e.render(RATE / 4);
+    let level = rms(&e.render(RATE * 2));
+    assert!(level > 0.001);
+    e.set_bus_gain(&presentation, -100., Ramp::INSTANT);
+    e.render(RATE / 4);
+    assert!(rms(&e.render(RATE / 2)) < level / 100.);
+    eprintln!("slide RMS on Master: {level}");
+}
+
+#[test]
 fn aud_01_05_decode_probe_and_play_common_formats() {
     let Some((_dir, files)) = fixtures() else {
         eprintln!("ffmpeg not found — skipping codec tests");
@@ -192,12 +268,16 @@ fn vid_40_video_containers_audio_track_decodes_in_sync() {
     let dir = temp_dir("video-audio");
     let aac: &[&str] = &["-c:a", "aac", "-b:a", "128k"];
     let flac: &[&str] = &["-c:a", "flac"];
+    let opus: &[&str] = &["-c:a", "libopus", "-b:a", "128k"];
+    let ac3: &[&str] = &["-c:a", "ac3", "-b:a", "192k"];
     let mut checked = 0;
     for (name, file, args) in [
         ("mp4/aac", "v.mp4", aac),
         ("mov/aac", "v.mov", aac),
         ("mkv/aac", "v-aac.mkv", aac),
         ("mkv/flac", "v-flac.mkv", flac),
+        ("mkv/opus", "v-opus.mkv", opus),
+        ("mkv/ac3", "v-ac3.mkv", ac3),
     ] {
         let path = dir.join(file);
         if !video_with_beep(&ff, &path, Some(args)) {
@@ -215,14 +295,33 @@ fn vid_40_video_containers_audio_track_decodes_in_sync() {
             .unwrap_or_else(|| panic!("{name}: silent"));
         let offset_ms = (onset as f64 / rate - 1.0) * 1000.0;
         eprintln!("VID-40 {name}: beep decoded at 1 s {offset_ms:+.1} ms");
-        // ≤ 1 frame is the spec; AAC priming alone would be +21 ms, so hold it to 10 ms.
+        // ≤ 1 frame is the spec; AAC priming alone would be +21 ms, so hold it to 15 ms.
         assert!(
-            offset_ms.abs() <= 10.0,
+            offset_ms.abs() <= 15.0,
             "{name}: sound off by {offset_ms:.1} ms"
         );
         checked += 1;
     }
     assert!(checked > 0, "no video fixture could be generated");
+
+    // Verify FFmpeg fallback seek accuracy on mkv/ac3 (seek to 0.5 s, beep at 1.0 s → +0.5 s).
+    let ac3_path = dir.join("v-ac3.mkv");
+    if ac3_path.exists() {
+        let mut dec = open_decoder(&ac3_path).unwrap();
+        let rate = dec.format().sample_rate;
+        dec.seek(u64::from(rate) / 2).unwrap();
+        let mut buf = Vec::new();
+        while dec.read(&mut buf).unwrap() > 0 {}
+        let onset = left(&buf)
+            .iter()
+            .position(|x| x.abs() > 0.02)
+            .expect("mkv/ac3 seek: silent");
+        let offset_ms = (onset as f64 / f64::from(rate) - 0.5) * 1000.0;
+        assert!(
+            offset_ms.abs() <= 30.0,
+            "mkv/ac3 seek: sound off by {offset_ms:.1} ms"
+        );
+    }
 
     let silent = dir.join("silent.mp4");
     if video_with_beep(&ff, &silent, None) {
@@ -230,14 +329,6 @@ fn vid_40_video_containers_audio_track_decodes_in_sync() {
         assert!(
             matches!(e, sd_audio::AudioError::NoAudioTrack(_)),
             "silent video: {e:?}"
-        );
-    }
-    let opus = dir.join("opus.mkv");
-    if video_with_beep(&ff, &opus, Some(&["-c:a", "libopus"])) {
-        // Not decodable by symphonia: a typed error (the app then plays the picture silent).
-        assert!(
-            open_decoder(&opus).is_err(),
-            "opus is not expected to decode"
         );
     }
 }

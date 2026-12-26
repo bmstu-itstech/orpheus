@@ -696,15 +696,16 @@ Rectangle {
                                 DropArea {
                                     id: cellDrop
                                     anchors.fill: parent
-                                    keys: ["asset", "text/uri-list"]
+                                    keys: ["asset", "mediaFile","text/uri-list"]
                                     enabled: view.editable
                                     onDropped: (d) => {
                                         if (rowDefs && rowDefs[cellBox.rowIndex]) {
                                             const row = rowDefs[cellBox.rowIndex]
                                             const screenId = row.screen_id || ""
                                             const layerNum = String((row.layer_index || 0) + 1)
-                                            if (d.keys.indexOf("asset") >= 0 && d.source && d.source.payload) {
-                                                Backend.setBoardCell(colCellCol.colIndex, screenId, layerNum, d.source.payload)
+                                            if ((d.keys.indexOf("asset") >= 0 || d.keys.indexOf("mediaFile") >= 0) && d.source && d.source.payload) {
+                                                const asset=d.source.assetId()
+                                                if(asset) Backend.setBoardCell(colCellCol.colIndex, screenId, layerNum, asset)
                                                 d.accept()
                                             } else if (d.hasUrls && d.urls.length > 0) {
                                                 const path = FsBrowser.toPath(d.urls[0].toString())

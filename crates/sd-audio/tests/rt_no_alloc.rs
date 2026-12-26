@@ -106,7 +106,13 @@ fn rt_01_callback_does_not_allocate_with_many_voices_and_fades() {
         max_voices: 40,
         ..Default::default()
     };
-    let (mut e, b) = engine_with(cfg, true);
+    let hub = sd_core::telemetry::TelemetryHub::new();
+    hub.spectrum_visible
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let mut e = sd_audio::OfflineAudioEngine::new(cfg, hub).unwrap();
+    let b = buses(true);
+    e.configure(&b, &Default::default()).unwrap();
+    e.render(512);
     let music = bus(&b, "Music");
     let sfx = bus(&b, "SFX");
     // one preloaded voice (RAM head) among the streamed ones

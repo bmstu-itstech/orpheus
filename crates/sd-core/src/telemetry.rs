@@ -41,6 +41,11 @@ pub struct MeterReading {
 /// Generic named telemetry values (JSON) — for the web remote and plugins.
 #[derive(Debug, Default)]
 pub struct TelemetryHub {
+    /// Live fader overrides between document configurations (including Show mode).
+    pub bus_gains: RwLock<BTreeMap<String, f32>>,
+    /// Local mixer display: log-spaced 40 Hz–20 kHz bands, -72..0 dBFS.
+    pub master_spectrum: Slot<Vec<f32>>,
+    pub spectrum_visible: Arc<std::sync::atomic::AtomicBool>,
     slots: RwLock<BTreeMap<String, Arc<Slot<serde_json::Value>>>>,
     meters: RwLock<BTreeMap<String, Arc<Slot<MeterReading>>>>,
 }

@@ -29,6 +29,10 @@ fn state(show: &sd_app::offline::OfflineShow, n: &str) -> CueState {
 fn s4_rehearsal_jump_to_the_middle_chase_and_run_from_there() {
     let dir = tempfile::tempdir().unwrap();
     let (root, doc) = project(dir.path(), |root, d| {
+        let master = d.buses.master().unwrap().id.clone();
+        Arc::make_mut(&mut d.buses)
+            .buses
+            .push(sd_model::entities::Bus::new("SFX", Some(master)));
         let bed = tone(root, "bed.wav", 220.0, 4.0);
         let s7 = tone(root, "scene7.wav", 440.0, 1.5);
         let s8 = tone(root, "scene8.wav", 660.0, 1.5);

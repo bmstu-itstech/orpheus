@@ -84,6 +84,7 @@ pub struct AppRuntime {
     /// Unsaved work from a previous session exists and was *not* restored (the UI offers it).
     pub recovery_pending: bool,
     _lock: Option<ProjectLock>,
+    _bundled_plugins: tempfile::TempDir,
 }
 
 impl std::fmt::Debug for AppRuntime {
@@ -229,6 +230,32 @@ impl AppRuntime {
         let registries = Arc::new(sd_core::registry::Registries::with_builtins());
         let mut host_cfg = sd_plugin_host::HostConfig::new(cache.join("plugins"));
         host_cfg.user_dirs = settings.plugin_dirs.clone();
+        let bundled = tempfile::Builder::new()
+            .prefix("orpheus-plugins-")
+            .tempdir()?;
+        for (dir, manifest, script) in [
+            (
+                "yandex-music",
+                include_str!("../../../plugins/yandex-music/plugin.toml"),
+                include_str!("../../../plugins/yandex-music/main.luau"),
+            ),
+            (
+                "track-highlights",
+                include_str!("../../../plugins/track-highlights/plugin.toml"),
+                include_str!("../../../plugins/track-highlights/main.luau"),
+            ),
+            (
+                "best-entry",
+                include_str!("../../../plugins/best-entry/plugin.toml"),
+                include_str!("../../../plugins/best-entry/main.luau"),
+            ),
+        ] {
+            let plugin = bundled.path().join(dir);
+            std::fs::create_dir(&plugin)?;
+            std::fs::write(plugin.join("plugin.toml"), manifest)?;
+            std::fs::write(plugin.join("main.luau"), script)?;
+        }
+        host_cfg.user_dirs.push(bundled.path().to_owned());
         host_cfg.safe_mode = opts.safe_mode;
         host_cfg.host_version = env!("CARGO_PKG_VERSION").to_owned();
         let plugin_host = match sd_plugin_host::PluginHost::new(
@@ -269,7 +296,12 @@ impl AppRuntime {
         let mappings = sd_io_control::SharedMappings::new(
             sd_io_control::MappingResolver::for_document(&handle.snapshot()),
         );
-        spawn_mapping_refresh(&handle, Arc::clone(&mappings), Arc::clone(&stop));
+        spawn_mapping_refresh(
+            &handle,
+            Arc::clone(&mappings),
+            Arc::clone(&stop),
+            plugin_host.clone(),
+        );
         let midi = Arc::new(crate::midi::MidiControl::new(
             handle.clone(),
             Arc::clone(&mappings),
@@ -292,6 +324,7 @@ impl AppRuntime {
             registries,
             recovery_pending,
             _lock: Some(lock),
+            _bundled_plugins: bundled,
         })
     }
 
@@ -418,9 +451,11 @@ fn spawn_mapping_refresh(
     core: &CoreHandle,
     mappings: Arc<sd_io_control::SharedMappings>,
     stop: Arc<AtomicBool>,
+    plugins: Option<Arc<sd_plugin_host::PluginHost>>,
 ) {
     let events = core.subscribe();
     let core = core.clone();
+    let mut refs = core.snapshot().project.plugins.clone();
     let spawned = std::thread::Builder::new()
         .name("orpheus-mappings".into())
         .spawn(move || {
@@ -429,6 +464,23 @@ fn spawn_mapping_refresh(
                     Ok(ev) if matches!(&*ev, sd_model::Event::DocumentChanged { .. }) => {
                         let doc = core.snapshot();
                         mappings.set_resolver(sd_io_control::MappingResolver::for_document(&doc));
+                        if let Some(host) = &plugins
+                            && refs != doc.project.plugins
+                        {
+                            for r in &doc.project.plugins {
+                                if !refs.contains(r) {
+                                    host.apply_plugin_ref(r, &doc);
+                                }
+                            }
+                            for old in &refs {
+                                if !doc.project.plugins.iter().any(|r| r.id == old.id) {
+                                    let mut disabled = old.clone();
+                                    disabled.enabled = false;
+                                    host.apply_plugin_ref(&disabled, &doc);
+                                }
+                            }
+                            refs = doc.project.plugins.clone();
+                        }
                     }
                     Ok(_) | Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
                     Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,

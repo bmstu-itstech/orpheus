@@ -16,6 +16,7 @@ pub mod engines;
 pub mod events;
 pub mod handle;
 pub mod jobs;
+pub mod scheduling;
 pub mod registry;
 pub mod telemetry;
 pub mod timeline_edit;

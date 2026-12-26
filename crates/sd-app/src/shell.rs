@@ -25,9 +25,34 @@ pub fn settings_path() -> Option<PathBuf> {
 
 /// Current settings (defaults when the file is missing or broken).
 pub fn load_settings() -> AppSettings {
-    settings_path()
+    let mut settings: AppSettings = settings_path()
         .map(|p| AppSettings::load_or_default(&p).0)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if let Some(root) = std::env::var_os("ORPHEUS_PORTABLE_ROOT") {
+        for path in &mut settings.recent_projects {
+            // Older versions recorded absolute paths, including the previous drive
+            // letter or the mount point on a different OS.
+            let text = path.to_string_lossy().replace('\\', "/");
+            let parts: Vec<_> = text.split('/').collect();
+            if let Some(i) = parts
+                .windows(2)
+                .rposition(|p| p == ["OrpheusData", "Shows"])
+            {
+                let suffix = &parts[i + 2..];
+                if !suffix.is_empty()
+                    && suffix
+                        .iter()
+                        .all(|c| !c.is_empty() && *c != "." && *c != ".." && !c.contains(':'))
+                {
+                    let candidate = Path::new(&root).join("Shows").join(suffix.join("/"));
+                    if is_project(&candidate) {
+                        *path = candidate;
+                    }
+                }
+            }
+        }
+    }
+    settings
 }
 
 pub(crate) fn save_settings(s: &AppSettings) -> Result<(), String> {

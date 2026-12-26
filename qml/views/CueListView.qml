@@ -172,10 +172,11 @@ Rectangle {
         id: drop
         anchors.fill: parent
         anchors.topMargin: 68 + tabs.height
-        keys: ["asset", "cue", "text/uri-list"]
+        keys: ["asset", "mediaFile", "cue", "text/uri-list"]
         onDropped: (d) => {
             const before = view.beforeIdAt(d.y)
             if (d.hasUrls) Backend.importUrls(JSON.stringify(d.urls.map(u => u.toString())), "cues:" + before)
+            else if (d.keys.indexOf("mediaFile") >= 0) Backend.importUrls(JSON.stringify([d.source.payload]), "cues:" + before)
             else if (d.keys.indexOf("asset") >= 0) Backend.dropAssetOnCues(d.source.payload, before)
             else if (d.keys.indexOf("cue") >= 0) Backend.moveCue(d.source.payload, before)
             d.accept()

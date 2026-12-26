@@ -206,13 +206,7 @@ pub fn asset_rows(doc: &Document, filter: &str) -> Vec<Value> {
         "document" => 3,
         _ => 4,
     };
-    v.sort_by(|a, b| {
-        order(a.kind).cmp(&order(b.kind)).then_with(|| {
-            a.display_name()
-                .to_lowercase()
-                .cmp(&b.display_name().to_lowercase())
-        })
-    });
+    v.sort_by_cached_key(|a| (order(a.kind), a.display_name().to_lowercase()));
     v.into_iter()
         .map(|a| {
             let p = &a.probe;
@@ -288,6 +282,7 @@ pub fn playlist_rows(doc: &Document, view: &ViewParams) -> Vec<Value> {
                 "current": Some(&p.id) == cur.as_ref(),
                 "mode": serde_json::to_value(p.mode).unwrap_or(Value::Null),
                 "locked": p.locked,
+                "sortMode": serde_json::to_value(&p.sort_mode).ok().and_then(|v|v.as_str().map(str::to_owned)).unwrap_or_default(),
             })
         })
         .collect()
@@ -317,17 +312,18 @@ pub fn playlist_item_rows(doc: &Document, rt: &RuntimeView, view: &ViewParams) -
     };
     let f = view.playlist_filter.trim().to_lowercase();
     let track = rt.players.get(&player.id);
-    let queue = rt
-        .queues
-        .get(&player.id)
-        .cloned()
-        .unwrap_or_else(|| player.queue.clone());
+    let queue = rt.queues.get(&player.id).unwrap_or(&player.queue);
+    let mut positions = std::collections::HashMap::with_capacity(queue.len());
+    for (i, id) in queue.iter().enumerate() {
+        positions.entry(id).or_insert(i + 1);
+    }
 
     struct ItemData<'a> {
         it: &'a sd_model::entities::PlaylistItem,
         asset_present: bool,
         num: usize,
         title: String,
+        filename: String,
         artist: String,
         duration: Option<TimeUs>,
         gain_db: f32,
@@ -338,20 +334,28 @@ pub fn playlist_item_rows(doc: &Document, rt: &RuntimeView, view: &ViewParams) -
     }
 
     let mut filtered = Vec::new();
+    let assets: std::collections::HashMap<_, _> =
+        doc.library.assets.iter().map(|a| (&a.id, a)).collect();
     for (i, it) in pl.items.iter().enumerate() {
-        let asset = doc.asset(&it.asset);
+        let asset = assets.get(&it.asset).copied();
         let title = asset
             .map(|a| {
                 a.probe
                     .title
                     .clone()
+                    .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| a.display_name().to_owned())
             })
             .unwrap_or_else(|| "?".to_owned());
         let artist = asset
             .and_then(|a| a.probe.artist.clone())
             .unwrap_or_default();
+        let filename = asset
+            .and_then(|a| a.media_ref.path_rel.rsplit(['/', '\\']).next())
+            .unwrap_or("?")
+            .to_owned();
         if !f.is_empty()
+            && !filename.to_lowercase().contains(&f)
             && !title.to_lowercase().contains(&f)
             && !artist.to_lowercase().contains(&f)
         {
@@ -362,7 +366,7 @@ pub fn playlist_item_rows(doc: &Document, rt: &RuntimeView, view: &ViewParams) -
             end.saturating_sub(it.start_us)
         });
         let current = track.is_some_and(|t| t.item.as_ref() == Some(&it.id));
-        let qpos = queue.iter().position(|q| q == &it.id).map(|p| p + 1);
+        let qpos = positions.get(&it.id).copied();
         let folder = asset
             .map(|a| folder_from_path(&a.media_ref.path_rel))
             .unwrap_or_default();
@@ -372,6 +376,7 @@ pub fn playlist_item_rows(doc: &Document, rt: &RuntimeView, view: &ViewParams) -
             asset_present: asset.is_some(),
             num: i + 1,
             title,
+            filename,
             artist,
             duration: dur,
             gain_db: it.gain_db,
@@ -416,6 +421,7 @@ pub fn playlist_item_rows(doc: &Document, rt: &RuntimeView, view: &ViewParams) -
                 "id": item.it.id.as_str(),
                 "num": item.num,
                 "title": item.title,
+                "filename":item.filename,
                 "artist": item.artist,
                 "duration": fmt_dur(item.duration),
                 "gain": if item.gain_db == 0.0 { String::new() } else { format!("{:+.1}", item.gain_db) },
@@ -438,18 +444,24 @@ pub fn queue_rows(doc: &Document, rt: &RuntimeView, view: &ViewParams) -> Vec<Va
     let Some(player) = current_player(doc, view) else {
         return Vec::new();
     };
-    let queue = rt
-        .queues
-        .get(&player.id)
-        .cloned()
-        .unwrap_or_else(|| player.queue.clone());
+    let queue = rt.queues.get(&player.id).unwrap_or(&player.queue);
+    if queue.is_empty() {
+        return Vec::new();
+    }
+    let items: std::collections::HashMap<_, _> = player
+        .playlists
+        .iter()
+        .flat_map(|pl| pl.items.iter().map(|it| (&it.id, &it.asset)))
+        .collect();
+    let assets: std::collections::HashMap<_, _> =
+        doc.library.assets.iter().map(|a| (&a.id, a)).collect();
     queue
         .iter()
         .enumerate()
         .map(|(i, id)| {
-            let (title, dur) = player
-                .find_item(id)
-                .and_then(|(_, it)| doc.asset(&it.asset))
+            let (title, dur) = items
+                .get(id)
+                .and_then(|a| assets.get(a))
                 .map(|a| {
                     (
                         a.probe

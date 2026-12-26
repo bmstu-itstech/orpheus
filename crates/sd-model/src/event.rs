@@ -9,6 +9,18 @@ use crate::cue::CueState;
 use crate::entities::RunMode;
 use crate::ids::*;
 
+/// Revisions for the still in the operator's NOW pane and the deck used for navigation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DocEdition {
+    /// Next advances to the replacement at this position when the live slide was deleted.
+    #[serde(default)]
+    pub next_at_cursor: bool,
+    pub shown: String,
+    pub shown_page: u32,
+    pub ready: String,
+    pub loading: bool,
+}
+
 /// Which part of the document changed. Enough for UI models to refresh selectively.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "scope", content = "id", rename_all = "snake_case")]
@@ -123,6 +135,8 @@ pub enum RuntimeEvent {
         queue: Vec<PlaylistItemId>,
     },
     DocPage {
+        #[serde(default)]
+        edition: DocEdition,
         target: String,
         asset: Option<AssetId>,
         page: u32,

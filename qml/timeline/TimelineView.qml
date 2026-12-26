@@ -192,10 +192,12 @@ FocusScope {
 
                 DropArea {
                     anchors.fill: parent
-                    keys: ["asset"]
+                    keys: ["asset","mediaFile"]
                     onDropped: (d) => {
-                        if (root.editable)
-                            root.act("dropAsset", JSON.stringify({ asset: (d.source as DragGhost).payload, x: d.x, y: d.y }))
+                        if (root.editable) {
+                            const asset=(d.source as DragGhost).assetId()
+                            if(asset) root.act("dropAsset", JSON.stringify({ asset:asset, x: d.x, y: d.y }))
+                        }
                         d.accept()
                     }
                 }

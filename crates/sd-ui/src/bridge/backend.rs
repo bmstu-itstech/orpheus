@@ -62,7 +62,19 @@ pub mod qobject {
             playlist: &QString,
         );
         #[qinvokable]
+        fn queue_asset(
+            self: &Backend,
+            asset: &QString,
+            player: &QString,
+            playlist: &QString,
+            index: i32,
+        );
+        #[qinvokable]
         fn import_urls(self: &Backend, urls: &QString, target: &QString);
+        #[qinvokable]
+        fn yandex_token(self: &Backend, value: &QString);
+        #[qinvokable]
+        fn music_downloads(self: &Backend) -> QString;
         #[qinvokable]
         fn import_file_now(self: &Backend, path: &QString) -> QString;
         #[qinvokable]
@@ -75,6 +87,8 @@ pub mod qobject {
         fn has_cue_clipboard(self: &Backend) -> bool;
         #[qinvokable]
         fn duplicate_playlist(self: &Backend, player_id: &QString, playlist_id: &QString);
+        #[qinvokable]
+        fn duplicate_track(self: &Backend, player: &QString, playlist: &QString, item: &QString);
         #[qinvokable]
         fn create_playlist(self: &Backend, player_id: &QString, name: &QString);
         #[qinvokable]
@@ -143,13 +157,17 @@ pub mod qobject {
         #[qinvokable]
         fn remove_bus(self: &Backend, bus_id: &QString);
         #[qinvokable]
-        fn track_cover(self: &Backend, player_id: &QString) -> QString;
-        #[qinvokable]
         fn fader_label(self: &Backend, pos: f64) -> QString;
         #[qinvokable]
         fn meters(self: &Backend) -> QString;
         #[qinvokable]
+        fn set_spectrum_visible(self: &Backend, visible: bool);
+        #[qinvokable]
+        fn master_spectrum(self: &Backend) -> QString;
+        #[qinvokable]
         fn player_status(self: &Backend, player: &QString) -> QString;
+        #[qinvokable]
+        fn media_metadata(self: &Backend, player: &QString, item: &QString) -> QString;
         #[qinvokable]
         fn panic_press(self: Pin<&mut Backend>);
         #[qinvokable]
@@ -291,6 +309,9 @@ fn spawn_reply(
     let _ = std::thread::Builder::new()
         .name("orpheus-ui-job".into())
         .spawn(move || {
+            if matches!(kind.as_str(), "waveform" | "highlights" | "cover") {
+                sd_core::scheduling::set_worker_class(sd_core::scheduling::WorkClass::Analysis);
+            }
             let v = f().to_string();
             if let Some(qt) = qt {
                 let _ = qt.queue(move |b| b.reply(QString::from(&kind), QString::from(&v)));
@@ -494,13 +515,40 @@ impl qobject::Backend {
             actions::playlist_add(doc, &player, &playlist, &ids).map(|c| vec![c])
         });
     }
+    pub fn queue_asset(&self, asset: &QString, player: &QString, playlist: &QString, index: i32) {
+        let (asset, player, playlist) = (AssetId::from_raw(s(asset)), s(player), s(playlist));
+        self.build(move |doc| {
+            actions::queue_assets(
+                doc,
+                &player,
+                &playlist,
+                &[asset],
+                index.try_into().ok(),
+                vec![],
+            )
+        });
+    }
 
     /// UI-11: files dropped from the OS file manager → probe/import in the background →
     /// `asset.add` (+ cue or playlist items depending on the drop target).
+    pub fn yandex_token(&self, value: &QString) {
+        if let Some(ctx) = ctx() {
+            ctx.services.yandex_token(s(value))
+        }
+    }
+    pub fn music_downloads(&self) -> QString {
+        QString::from(
+            json!(
+                ctx()
+                    .map(|c| c.services.music_downloads())
+                    .unwrap_or_default()
+            )
+            .to_string(),
+        )
+    }
     pub fn import_urls(&self, urls: &QString, target: &QString) {
         let Some(ctx) = ctx() else { return };
         let urls: Vec<String> = serde_json::from_str(&s(urls)).unwrap_or_default();
-        let paths: Vec<PathBuf> = urls.iter().map(|u| path_from_url(u)).collect();
         let target = s(target);
         let services = Arc::clone(&ctx.services);
         let tx = self.rust().cmd_tx.clone();
@@ -508,7 +556,57 @@ impl qobject::Backend {
         let _ = std::thread::Builder::new()
             .name("orpheus-ui-import".into())
             .spawn(move || {
-                let results = services.import_files(&paths);
+                let mut results = Vec::new();
+                let mut paths = Vec::new();
+                let online = |u: &String| u.starts_with("https://") || u.starts_with("http://");
+                for group in urls.chunk_by(|a, b| online(a) == online(b)) {
+                    if online(&group[0]) {
+                        if !paths.is_empty() {
+                            results.extend(services.import_files(&paths));
+                            paths.clear()
+                        }
+                        if target.starts_with("playlist:") || target.starts_with("queue:") {
+                            toast_from(
+                                &qt,
+                                "info",
+                                "Загрузка трека Яндекс Музыки…".into(),
+                                String::new(),
+                            );
+                            results.extend(services.import_yandex_many(group));
+                        }
+                    } else {
+                        paths.extend(group.iter().map(|u| path_from_url(u)))
+                    }
+                }
+                if let Some(dir) = target.strip_prefix("library-copy:") {
+                    let dest = std::path::Path::new(dir);
+                    paths = paths
+                        .into_iter()
+                        .filter_map(|p| {
+                            let directory = p.is_dir();
+                            let result = if directory {
+                                crate::fsbrowse::copy_dir_to(&p, dest)
+                            } else {
+                                crate::fsbrowse::copy_file_to(&p, dest)
+                            };
+                            match result {
+                                Ok(p) if !directory => Some(p),
+                                Ok(_) => None,
+                                Err(e) => {
+                                    toast_from(&qt, "warning", e.detail, String::new());
+                                    None
+                                }
+                            }
+                        })
+                        .collect();
+                    if let Some(q) = &qt {
+                        let dir = json!(dir).to_string();
+                        let _ = q.queue(move |b| {
+                            b.reply(QString::from("libraryCopied"), QString::from(&dir))
+                        });
+                    }
+                }
+                results.extend(services.import_files(&paths));
                 let mut assets = Vec::new();
                 for r in results {
                     match r {
@@ -522,39 +620,60 @@ impl qobject::Backend {
                 let n = assets.len();
                 let Some(tx) = tx else { return };
                 let build: Build = Box::new(move |doc: &Document| {
-                    let mut cmds = vec![CommandPayload::Batch {
-                        label: format!("import {n} file(s)"),
-                        commands: assets
-                            .iter()
-                            .cloned()
-                            .map(|asset| CommandPayload::AssetAdd { asset })
-                            .collect(),
-                    }];
-                    // Cue/playlist commands need the assets in the document: build them on
-                    // a document that already contains them.
-                    let mut next = doc.clone();
-                    Arc::make_mut(&mut next.library)
+                    let mut cmds = Vec::new();
+                    let mut known: HashMap<_, _> = doc
+                        .library
                         .assets
-                        .extend(assets.iter().cloned());
+                        .iter()
+                        .map(|a| (a.media_ref.path_rel.clone(), a.id.clone()))
+                        .collect();
+                    let mut additions = Vec::new();
+                    let mut assets = assets;
+                    for a in &mut assets {
+                        if let Some(id) = known.get(&a.media_ref.path_rel) {
+                            a.id = id.clone();
+                        } else {
+                            known.insert(a.media_ref.path_rel.clone(), a.id.clone());
+                            additions.push(CommandPayload::AssetAdd { asset: a.clone() });
+                        }
+                    }
+                    if !additions.is_empty() {
+                        cmds.push(CommandPayload::Batch {
+                            label: format!("import {n} file(s)"),
+                            commands: additions,
+                        });
+                    }
                     if let Some(before) = target.strip_prefix("cues:") {
-                        let mut before = before.to_owned();
                         let list = crate::cue_lists::current_id();
-                        for a in assets.iter().rev() {
+                        let at = cmds.len();
+                        for a in &assets {
                             if let Ok(c) =
-                                actions::cue_for_asset(&next, list.as_ref(), a, Some(&before))
+                                actions::cue_for_asset(doc, list.as_ref(), a, Some(before))
                             {
-                                if let CommandPayload::CueInsert { cue, .. } = &c {
-                                    before = cue.id.as_str().to_owned();
-                                }
                                 cmds.push(c);
                             }
                         }
+                        if !before.is_empty() {
+                            cmds[at..].reverse();
+                        }
+                    } else if let Some(rest) = target.strip_prefix("queue:") {
+                        let (p, rest) = rest.split_once(':').ok_or("invalid queue target")?;
+                        let (pl, pos) = rest.split_once(':').ok_or("invalid queue index")?;
+                        let ids: Vec<_> = assets.into_iter().map(|a| a.id).collect();
+                        return actions::queue_assets(doc, p, pl, &ids, pos.parse().ok(), cmds);
                     } else if let Some(rest) = target.strip_prefix("playlist:") {
                         let (player, playlist) = rest.split_once(':').unwrap_or((rest, ""));
                         let ids: Vec<AssetId> = assets.iter().map(|a| a.id.clone()).collect();
-                        cmds.push(actions::playlist_add(&next, player, playlist, &ids)?);
+                        cmds.push(actions::playlist_add(doc, player, playlist, &ids)?);
                     }
-                    Ok(cmds)
+                    if cmds.len() > 1 && target.starts_with("playlist:") {
+                        Ok(vec![CommandPayload::Batch {
+                            label: format!("import {n} track(s)"),
+                            commands: cmds,
+                        }])
+                    } else {
+                        Ok(cmds)
+                    }
                 });
                 let _ = tx.send(CmdJob::Build(build));
                 toast_from(&qt, "info", format!("imported:{n}"), String::new());
@@ -571,6 +690,14 @@ impl qobject::Backend {
             return QString::default();
         };
         let p = PathBuf::from(s(path));
+        if let Some(a) = ctx.core.snapshot().library.assets.iter().find(|a| {
+            a.media_ref
+                .path_abs_hint
+                .as_deref()
+                .is_some_and(|s| std::path::Path::new(s) == p)
+        }) {
+            return QString::from(a.id.as_str());
+        }
         let asset = match ctx.services.import_files(std::slice::from_ref(&p)).pop() {
             Some(Ok(a)) => a,
             Some(Err(e)) => {
@@ -657,6 +784,31 @@ impl qobject::Backend {
             Ok(cmd) => self.job(CmdJob::Send(Box::new(cmd))),
             Err(e) => toast_from(&self.qt(), "warning", e, String::new()),
         }
+    }
+
+    pub fn duplicate_track(&self, player: &QString, playlist: &QString, item: &QString) {
+        let (player, playlist, item) = (s(player), s(playlist), s(item));
+        self.build(move |doc| {
+            let p = doc.player(&player).ok_or("player not found")?;
+            let pl = p
+                .playlists
+                .iter()
+                .find(|pl| pl.id.as_str() == playlist)
+                .ok_or("playlist not found")?;
+            let index = pl
+                .items
+                .iter()
+                .position(|it| it.id.as_str() == item)
+                .ok_or("track not found")?;
+            let mut copy = pl.items[index].clone();
+            copy.id = sd_model::ids::PlaylistItemId::new();
+            Ok(vec![CommandPayload::PlaylistItemsInsert {
+                player: p.id.clone(),
+                playlist: pl.id.clone(),
+                index: Some(index + 1),
+                items: vec![copy],
+            }])
+        });
     }
 
     pub fn create_playlist(&self, player_id: &QString, name: &QString) {
@@ -771,7 +923,7 @@ impl qobject::Backend {
             put(1, 2, actions::board_timer_cell(doc, "", 2, 30));
             if let Some(a) = &audio {
                 if let Ok(mut c) = actions::board_cell_for_asset(doc, a, "", 1) {
-                    c.params["bus"] = serde_json::json!("SFX");
+                    c.params["bus"] = serde_json::json!("Music");
                     put(2, 1, Ok(c));
                 }
             }
@@ -921,63 +1073,6 @@ impl qobject::Backend {
         })));
     }
 
-    pub fn track_cover(&self, player_id: &QString) -> QString {
-        let pid = s(player_id);
-        let ctx = match ctx() {
-            Some(c) => c,
-            None => return QString::from(""),
-        };
-        let doc = ctx.core.snapshot();
-        let p = doc
-            .player_by_id(&sd_model::ids::PlayerId::from_raw(&pid))
-            .or_else(|| doc.players.iter().find(|p| p.name == pid))
-            .or_else(|| doc.players.first());
-        let Some(p) = p else {
-            return QString::from("");
-        };
-        let item_id = ctx
-            .telemetry
-            .slot(&format!("player.{}", p.id.as_str()))
-            .get()
-            .and_then(|v| v.get("item").and_then(|i| i.as_str()).map(String::from));
-        let Some(item_id) = item_id else {
-            return QString::from("");
-        };
-        let item_id = sd_model::ids::PlaylistItemId::from_raw(&item_id);
-        let Some((_, item)) = p.find_item(&item_id) else {
-            return QString::from("");
-        };
-        let Some(asset) = doc.asset(&item.asset) else {
-            return QString::from("");
-        };
-        let Some(path) = media_path(&ctx.options.project_path, &asset.media_ref) else {
-            return QString::from("");
-        };
-        // Called on the Qt thread on every track change: probe each file once.
-        thread_local! {
-            static COVER: std::cell::RefCell<Option<(PathBuf, String)>> =
-                const { std::cell::RefCell::new(None) };
-        }
-        if let Some(hit) = COVER.with(|c| {
-            c.borrow()
-                .as_ref()
-                .filter(|(p, _)| *p == path)
-                .map(|(_, url)| url.clone())
-        }) {
-            return QString::from(&hit);
-        }
-        // Probing goes through the app services (§8.8: the UI does not depend on sd-audio).
-        let url = ctx
-            .services
-            .cover_art(&path)
-            // A data URL of a huge embedded picture stalls QML; show no cover instead.
-            .filter(|(_, data)| !data.is_empty() && data.len() <= MAX_COVER_BYTES)
-            .map(|(mime, data)| format!("data:{mime};base64,{}", to_base64(&data)))
-            .unwrap_or_default();
-        COVER.with(|c| *c.borrow_mut() = Some((path, url.clone())));
-        QString::from(&url)
-    }
-
     pub fn set_bus_gain(&self, bus: &QString, pos: f64) {
         let db = fader::db_for_command(fader::pos_to_db(pos));
         self.job(CmdJob::Send(Box::new(CommandPayload::BusGain {
@@ -1048,6 +1143,22 @@ impl qobject::Backend {
         QString::from(&fader::db_label(fader::pos_to_db(pos)))
     }
 
+    pub fn set_spectrum_visible(&self, visible: bool) {
+        if let Some(ctx) = ctx() {
+            ctx.telemetry
+                .spectrum_visible
+                .store(visible, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    pub fn master_spectrum(&self) -> QString {
+        let bands = ctx().and_then(|ctx| ctx.telemetry.master_spectrum.get());
+        QString::from(
+            serde_json::to_string(bands.as_deref().map(Vec::as_slice).unwrap_or_default())
+                .unwrap_or_else(|_| "[]".into()),
+        )
+    }
+
     /// AUD-52 meters of every bus: `{name: {peakL, peakR, rmsL, rmsR, holdL, holdR, clip}}`
     /// with positions on the meter scale.
     pub fn meters(&self) -> QString {
@@ -1066,20 +1177,47 @@ impl qobject::Backend {
                 }),
             );
         }
+        let gains = ctx
+            .telemetry
+            .bus_gains
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        let positions: serde_json::Map<_, _> = gains
+            .iter()
+            .map(|(id, db)| (id.clone(), json!(fader::db_to_pos(f64::from(*db)))))
+            .collect();
+        m.insert("_positions".into(), Value::Object(positions));
         QString::from(&Value::Object(m).to_string())
     }
 
     /// Player position from telemetry (`player.<id>` slot published by the Show Runner).
+    pub fn media_metadata(&self, player: &QString, item: &QString) -> QString {
+        let Some(ctx) = ctx() else {
+            return QString::from("{}");
+        };
+        let doc = ctx.core.snapshot();
+        let asset = doc
+            .player(&s(player))
+            .and_then(|p| p.find_item(&sd_model::ids::PlaylistItemId::from_raw(s(item))))
+            .and_then(|(_, i)| doc.asset(&i.asset));
+        QString::from(asset.map(|a|json!({
+            "title": a.probe.title.as_deref().filter(|s|!s.trim().is_empty()).unwrap_or_else(||a.display_name()),
+            "artist": a.probe.artist
+        })).unwrap_or_default().to_string())
+    }
+
     pub fn player_status(&self, player: &QString) -> QString {
         let Some(ctx) = ctx() else {
             return QString::from("{}");
         };
-        let v = ctx
+        let mut v = ctx
             .telemetry
             .slot(&format!("player.{}", s(player)))
             .get()
             .map(|v| (*v).clone())
             .unwrap_or_else(|| json!({}));
+        v["highlights"] = json!(ctx.services.highlights_enabled());
+        v["entry"] = json!(ctx.services.entry_enabled());
         QString::from(&v.to_string())
     }
 
@@ -1181,8 +1319,22 @@ impl qobject::Backend {
         let sv = Arc::clone(&ctx.services);
         let qt = self.qt();
         let k = kind.clone();
+        let progress_qt = qt.clone();
         let windowed = ctx.options.windowed_outputs;
-        spawn_reply(qt, kind, move || match k.as_str() {
+        // Reserve in Qt dispatch order, before jobs can start out of order.
+        let audio = matches!(k.as_str(), "waveform" | "highlights").then(|| {
+            let args: Vec<String> = serde_json::from_str(&arg).unwrap_or_default();
+            let player = args.first().cloned().unwrap_or_default();
+            let item = args.get(1).cloned().unwrap_or_default();
+            let key = if k == "waveform" {
+                player.clone()
+            } else {
+                format!("analysis:{player}")
+            };
+            (player, item, sv.reserve_audio_job(&key))
+        });
+        spawn_reply(qt, kind, move || {
+            match k.as_str() {
             "preshow" => {
                 let displays: Vec<DisplayFact> = serde_json::from_str(&arg).unwrap_or_default();
                 let lang = crate::i18n::current();
@@ -1199,16 +1351,59 @@ impl qobject::Backend {
                 serde_json::to_value(rows).unwrap_or(Value::Null)
             }
             "plugins" => serde_json::to_value(sv.plugins()).unwrap_or(Value::Null),
+            "musicCatalog"|"musicRadioMore"|"musicPrepare"|"musicPrefetch"=>{
+                let req:Value=serde_json::from_str(&arg).unwrap_or(Value::Null);
+                let string=|key:&str|req[key].as_str().unwrap_or("");
+                let page=req["page"].as_u64().unwrap_or(0) as usize;
+                let result=match k.as_str(){
+                    "musicPrepare"=>sv.music_prepare(string("player"),string("link"),string("after")),
+                    "musicPrefetch"=>sv.import_yandex(string("link")).map(|_|Value::Null),
+                    _=>sv.music_catalog(string("section"),string("query"),page).map(Value::Array)
+                };
+                match result{Ok(data)=>json!({"serial":req["serial"],"data":data}),Err(error)=>json!({"serial":req["serial"],"error":error})}
+            }
+            "phoneRemote" => sv.phone_remote(&arg,false),
+            "phoneStop" => sv.phone_remote("",true),
             "settings" => serde_json::to_value(sv.settings()).unwrap_or(Value::Null),
             "audioDevices" => serde_json::to_value(sv.audio_devices()).unwrap_or(Value::Null),
+            "libraryDir" => {
+                let (dir,token):(String,u64)=serde_json::from_str(&arg).unwrap_or_default();
+                match crate::fsbrowse::list_dir(std::path::Path::new(&dir),false){
+                    Ok(entries)=>json!({"dir":dir,"token":token,"entries":entries,"error":""}),
+                    Err(e)=>json!({"dir":dir,"token":token,"entries":[],"error":e.code,"detail":e.detail})
+                }
+            }
+            "cover" => {
+                let (player,item):(String,String)=serde_json::from_str(&arg).unwrap_or_default();
+                let url=sv.cover_art(&player,&item).filter(|(_,data)|!data.is_empty() && data.len()<=MAX_COVER_BYTES)
+                    .map(|(mime,data)|format!("data:{mime};base64,{}",to_base64(&data))).unwrap_or_default();
+                json!({"key":arg,"url":url})
+            }
+            "waveform" => {
+                let (player,item,cancel)=audio.as_ref().expect("reserved waveform job");
+                let bars=sv.waveform_job(player,item,cancel,&mut |bars|{
+                    let result=json!({"key":arg,"bars":bars}).to_string();
+                    if let Some(q)=&progress_qt {let _=q.queue(move |b|b.reply(QString::from("wavePreview"),QString::from(&result)));}
+                });
+                json!({"key":arg,"bars":bars})
+            }
+            "highlights" => {
+                let (player,item,cancel)=audio.as_ref().expect("reserved analysis job");
+                json!({"key":arg,"scores":sv.analysis_job(player,item,cancel)})
+            }
             "docSummary" => {
-                serde_json::to_value(sv.doc_summary(&AssetId::from_raw(arg))).unwrap_or(Value::Null)
+                sv.doc_summary(&AssetId::from_raw(arg)).map_or(Value::Null,|summary|{
+                    let url=cxx_qt_lib::QUrl::from_local_file(&QString::from(&summary.source));
+                    let source_url=String::from_utf8_lossy(url.to_encoded().as_slice()).into_owned();
+                    serde_json::json!({"handle":summary.handle,"notes":summary.notes,"sourceUrl":source_url,"pages":summary.pages,"warnings":summary.warnings})
+                })
             }
             "recovery" => serde_json::to_value(sv.recovery()).unwrap_or(Value::Null),
             "warnings" => serde_json::to_value(sv.warnings()).unwrap_or(Value::Null),
             "actions" => serde_json::to_value(sv.actions()).unwrap_or(Value::Null),
 
             _ => Value::Null,
+        }
         });
     }
 
@@ -1305,7 +1500,12 @@ impl qobject::Backend {
                 Ok(()) => json!({"ok": true, "error": ""}),
                 Err(e) => json!({"ok": false, "error": messages::tr_ui(&e)}),
             },
-            "projectsFolder" => json!(sh.projects_folder().display().to_string()),
+            "projectsFolder" => {
+                let url = cxx_qt_lib::QUrl::from_local_file(&QString::from(
+                    &*sh.projects_folder().to_string_lossy(),
+                ));
+                json!(String::from_utf8_lossy(url.to_encoded().as_slice()))
+            }
             _ => Value::Null,
         });
     }
@@ -1524,7 +1724,13 @@ fn start_option(name: &str) -> String {
 
 /// A path from QML: `file://` URL (dialogs, drag & drop) or a plain path.
 fn path_from_url(u: &str) -> PathBuf {
-    let p = u.strip_prefix("file://").unwrap_or(u);
+    let Some(p) = u.strip_prefix("file://") else {
+        return PathBuf::from(u);
+    };
+    #[cfg(windows)]
+    if let Some(local) = cxx_qt_lib::QUrl::from(u).to_local_file() {
+        return PathBuf::from(local.to_string());
+    }
     // Windows: file:///C:/x → C:/x
     let p = match p.as_bytes() {
         [b'/', _, b':', ..] => &p[1..],
@@ -1555,29 +1761,6 @@ fn percent_decode(s: &str) -> String {
 
 /// Largest embedded cover art turned into a data URL for the player view.
 const MAX_COVER_BYTES: usize = 4 * 1024 * 1024;
-
-/// Where a stored media path is on disk: project-relative paths resolve against the project
-/// folder, absolute ones are used as-is; `{MEDIA}/…` (media roots, unknown to the UI) and
-/// missing files fall back to the absolute hint recorded at import.
-fn media_path(project: &str, m: &sd_model::entities::MediaRef) -> Option<PathBuf> {
-    let stored = m.path_rel.replace('\\', "/");
-    let direct = if stored.starts_with('{') {
-        None
-    } else {
-        let p = std::path::Path::new(&stored);
-        Some(if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            std::path::Path::new(project).join(p)
-        })
-    };
-    direct.filter(|p| p.is_file()).or_else(|| {
-        m.path_abs_hint
-            .as_ref()
-            .map(PathBuf::from)
-            .filter(|p| p.is_file())
-    })
-}
 
 /// A Board row number ("1", "2", …) from QML.
 fn parse_row(raw: &str) -> Result<usize, String> {

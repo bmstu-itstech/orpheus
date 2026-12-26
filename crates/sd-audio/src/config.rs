@@ -52,7 +52,7 @@ impl Default for AudioConfig {
             meter_rate_hz: 30.0,
             preload_seconds: 10.0,
             ring_seconds: 2.5,
-            prime_seconds: 0.3,
+            prime_seconds: 0.04,
             io_threads: 2,
             param_ramp: TimeUs::from_millis(10),
             micro_fade: TimeUs::from_millis(5),

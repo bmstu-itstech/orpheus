@@ -50,6 +50,124 @@ enum After {
     Swap,
 }
 
+#[cfg(test)]
+mod seek_tests {
+    use super::*;
+    #[test]
+    fn slow_seek_has_no_silent_gap_while_old_audio_is_available() {
+        use super::super::SourceShared;
+        let (_, rx) = rtrb::RingBuffer::new(8);
+        let src = Source::new(Some(vec![0.4; 4096].into()), rx, SourceShared::new(), 0);
+        let mut v = Voice::new(
+            VoiceParams {
+                id: VoiceId(1),
+                bus_slot: 0,
+                gain: 1.,
+                fade_in: (0, Curve::Linear),
+                fade_out: (0, Curve::Linear),
+                start_at: None,
+                trim_start: 0,
+                micro_fade: 8,
+                clock_locked: false,
+            },
+            Box::new(src),
+            VoiceShared::new(0),
+        );
+        let (mut garbage, _rx) = rtrb::RingBuffer::new(8);
+        let shared = EngineShared::new(48000, false);
+        let mut ctx = Ctx {
+            garbage: &mut garbage,
+            shared: &shared,
+        };
+        let render = |v: &mut Voice, ctx: &mut Ctx<'_>| {
+            let mut out = [0.; 128];
+            assert_eq!(
+                v.render(&mut out, &mut [0.; 128], 64, 0, ctx),
+                Outcome::Alive
+            );
+            out
+        };
+        render(&mut v, &mut ctx);
+        let (mut tx, rx) = rtrb::RingBuffer::new(512);
+        let shared = SourceShared::new();
+        v.seek(
+            Box::new(Source::new(None, rx, shared.clone(), 480000)),
+            8,
+            &mut ctx,
+        );
+        for _ in 0..10 {
+            assert!(render(&mut v, &mut ctx).iter().all(|s| *s > 0.39));
+        }
+        tx.push_entire_slice(&[-0.4; 256]).unwrap();
+        shared.primed.store(true, Ordering::Release);
+        render(&mut v, &mut ctx);
+        assert!(render(&mut v, &mut ctx)[127] < -0.39);
+    }
+
+    #[test]
+    fn clock_locked_voice_catches_up_after_underrun() {
+        use super::super::SourceShared;
+        let (mut tx, rx) = rtrb::RingBuffer::new(2048);
+        let src_shared = SourceShared::new();
+        let src = Source::new(None, rx, src_shared.clone(), 0);
+        let mut v = Voice::new(
+            VoiceParams {
+                id: VoiceId(2),
+                bus_slot: 0,
+                gain: 1.0,
+                fade_in: (0, Curve::Linear),
+                fade_out: (0, Curve::Linear),
+                start_at: Some(0),
+                trim_start: 0,
+                micro_fade: 4,
+                clock_locked: true,
+            },
+            Box::new(src),
+            VoiceShared::new(0),
+        );
+        let (mut garbage, _rx) = rtrb::RingBuffer::new(8);
+        let shared = EngineShared::new(48000, false);
+        let mut ctx = Ctx {
+            garbage: &mut garbage,
+            shared: &shared,
+        };
+        // Push 64 frames with value = frame_index, prime, and play block 0 (frames 0..64).
+        let push_ramp = |tx: &mut rtrb::Producer<f32>, start: usize, count: usize| {
+            let mut data = Vec::with_capacity(count * 2);
+            for i in start..start + count {
+                data.push(i as f32);
+                data.push(i as f32);
+            }
+            tx.push_entire_slice(&data).unwrap();
+        };
+        push_ramp(&mut tx, 0, 64);
+        src_shared.primed.store(true, Ordering::Release);
+        let mut out = [0.0f32; 128];
+        let mut scratch = [0.0f32; 128];
+        assert_eq!(v.render(&mut out, &mut scratch, 64, 0, &mut ctx), Outcome::Alive);
+        assert_eq!(out[0], 0.0);
+        assert_eq!(out[126], 63.0);
+
+        // Ring is empty for blocks 1 and 2 (frames 64..192) -> 2 underruns, 128 missed frames.
+        out.fill(0.0);
+        assert_eq!(v.render(&mut out, &mut scratch, 64, 64, &mut ctx), Outcome::Alive);
+        assert!(out.iter().all(|&s| s == 0.0));
+        out.fill(0.0);
+        assert_eq!(v.render(&mut out, &mut scratch, 64, 128, &mut ctx), Outcome::Alive);
+        assert!(out.iter().all(|&s| s == 0.0));
+        assert_eq!(shared.underruns.load(Ordering::Relaxed), 2);
+
+        // Feeder refills frames 64..320. Block 3 (block_start = 192) must skip 128 frames
+        // (64..192) and play frames 192..256 so audio is back in exact sync with video.
+        push_ramp(&mut tx, 64, 256);
+        out.fill(0.0);
+        assert_eq!(v.render(&mut out, &mut scratch, 64, 192, &mut ctx), Outcome::Alive);
+        // After the 4-frame anti-click micro-fade, sample k equals 192 + k.
+        assert_eq!(out[10 * 2], 202.0);
+        assert_eq!(out[63 * 2], 255.0);
+    }
+}
+
 /// Result of skipping the late part of a clock-locked voice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Skip {
@@ -91,6 +209,9 @@ pub struct Voice {
     auto_started: bool,
     /// Frames played from the current source.
     played: u64,
+    /// Missed frames accumulated from underruns on a clock-locked voice (VID-40).
+    /// Skipped as soon as the ring refills so audio never drifts permanently behind video.
+    late_frames: u64,
     pub(crate) reported: bool,
 }
 
@@ -111,6 +232,7 @@ impl Voice {
             p,
             auto_started: false,
             played: 0,
+            late_frames: 0,
             reported: false,
         }
     }
@@ -155,9 +277,9 @@ impl Voice {
         let frames = frames.max(self.p.micro_fade);
         match self.state {
             State::Paused => {
-                if self.started && self.p.clock_locked && !self.source.ready() {
-                    // Seeked while paused and the new data is not there yet: anchor at the
-                    // resume point and skip what arrives late (stays with the picture).
+                if self.started && !self.source.ready() {
+                    // A seek during pause installed a new source. Re-enter the normal
+                    // startup path; only clock-locked media skips late audio.
                     self.state = State::Waiting;
                     self.p.start_at = None;
                     self.p.fade_in = (frames, curve);
@@ -174,8 +296,14 @@ impl Voice {
                 }
             }
             State::Playing if self.after == After::Pause => {
-                self.after = After::None;
-                self.fade.ramp_to(1.0, frames, curve);
+                if self.pending.is_some() {
+                    self.after = After::Swap;
+                    self.fade
+                        .ramp_to(0.0, self.p.micro_fade.max(1), Curve::Linear);
+                } else {
+                    self.after = After::None;
+                    self.fade.ramp_to(1.0, frames, curve);
+                }
             }
             _ => {}
         }
@@ -192,8 +320,14 @@ impl Voice {
         }
         match self.state {
             State::Playing if self.after != After::Stop => {
+                if self.after == After::None && !self.p.clock_locked {
+                    // Continue the audible source until the destination is primed.
+                    return;
+                }
                 self.fade.ramp_to(0.0, fade.max(1), Curve::Linear);
-                self.after = After::Swap;
+                if self.after != After::Pause {
+                    self.after = After::Swap;
+                }
             }
             State::Playing | State::Finished => {}
             State::Waiting | State::Paused | State::AwaitSource => self.swap_now(ctx),
@@ -207,6 +341,7 @@ impl Voice {
         let old = std::mem::replace(&mut self.source, new);
         dispose(ctx.garbage, Garbage::Source(old), ctx.shared);
         self.played = 0;
+        self.late_frames = 0;
         self.auto_started = false;
         self.auto.set(1.0);
         if self.started {
@@ -245,6 +380,10 @@ impl Voice {
         self.shared
             .position
             .store(self.p.trim_start + rel, Ordering::Relaxed);
+        self.source
+            .shared
+            .position_published
+            .store(true, Ordering::Release);
     }
 
     /// Index (within the next `got` frames) at which the automatic fade-out starts.
@@ -307,6 +446,14 @@ impl Voice {
         ctx: &mut Ctx<'_>,
     ) -> Outcome {
         let mut i = 0usize;
+        if self.state == State::Playing
+            && self.after == After::None
+            && self.pending.as_ref().is_some_and(|s| s.ready())
+        {
+            self.fade
+                .ramp_to(0., self.p.micro_fade.max(1), Curve::Linear);
+            self.after = After::Swap;
+        }
         match self.state {
             State::Finished => return Outcome::Finished,
             State::Paused | State::AwaitSource => return Outcome::Alive,
@@ -335,7 +482,40 @@ impl Voice {
                 }
                 self.begin();
             }
-            State::Playing => {}
+            State::Playing => {
+                if self.p.clock_locked && self.late_frames > 0 && self.after == After::None {
+                    let chunk = (scratch.len() / 2).max(1) as u64;
+                    while self.late_frames > 0 {
+                        let want = self.late_frames.min(chunk) as usize;
+                        let got = self.source.read(&mut scratch[..want * 2]);
+                        self.played += got as u64;
+                        self.late_frames -= got as u64;
+                        if got < want {
+                            break;
+                        }
+                    }
+                    if self.late_frames > 0 {
+                        if self.source.exhausted() {
+                            if self.pending.is_some() {
+                                self.swap_now(ctx);
+                                return Outcome::Alive;
+                            }
+                            return if self.source.failed() {
+                                Outcome::Failed
+                            } else {
+                                Outcome::Finished
+                            };
+                        }
+                        self.late_frames += (n - i) as u64;
+                        ctx.shared.underruns.fetch_add(1, Ordering::Relaxed);
+                        return Outcome::Alive;
+                    }
+                    // Entering mid-signal after an underrun gap: never resume with a click.
+                    self.fade.set(0.0);
+                    self.fade
+                        .ramp_to(1.0, self.p.micro_fade.max(1), Curve::Linear);
+                }
+            }
         }
         while i < n {
             let mut want = n - i;
@@ -354,12 +534,26 @@ impl Voice {
                 return self.finish_fade(ctx);
             }
             if got < want {
+                // Seek replaces the old feeder. If its ring runs dry before the
+                // fade ends, waiting for more old samples can stall forever.
+                if self.after == After::Swap
+                    || (self.after == After::Pause && self.pending.is_some())
+                {
+                    return self.finish_fade(ctx);
+                }
                 if self.source.exhausted() {
+                    if self.after == After::None && self.pending.is_some() {
+                        self.swap_now(ctx);
+                        return Outcome::Alive;
+                    }
                     return if self.source.failed() {
                         Outcome::Failed
                     } else {
                         Outcome::Finished
                     };
+                }
+                if self.p.clock_locked && self.after == After::None {
+                    self.late_frames += (n - i) as u64;
                 }
                 ctx.shared.underruns.fetch_add(1, Ordering::Relaxed);
                 return Outcome::Alive;
@@ -403,6 +597,9 @@ impl Voice {
             After::Stop => Outcome::Finished,
             After::Pause => {
                 self.state = State::Paused;
+                if self.pending.is_some() {
+                    self.swap_now(ctx);
+                }
                 Outcome::Alive
             }
             After::Swap => {

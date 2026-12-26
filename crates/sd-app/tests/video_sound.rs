@@ -251,12 +251,13 @@ fn vid_40_unplayable_or_missing_sound_keeps_the_picture() {
     let (root, doc) = project(dir.path(), |root, d| {
         let silent = video(&ff, root, "silent.mp4", 1.0, 0.0, None);
         add_asset(d, "silent", AssetKind::Video, &silent);
-        let opus = video(&ff, root, "opus.mkv", 1.0, 0.2, Some(&["-c:a", "libopus"]));
-        add_asset(d, "opus", AssetKind::Video, &opus);
+        let broken = root.join("media").join("broken.mkv");
+        std::fs::write(&broken, b"not a valid matroska file").unwrap();
+        add_asset(d, "broken", AssetKind::Video, "media/broken.mkv");
     });
     let (mut show, calls, _) = av_show(&root, Arc::clone(&doc));
     let screen = doc.screens[0].id.as_str().to_owned();
-    for asset in ["silent", "opus", "opus"] {
+    for asset in ["silent", "broken", "broken"] {
         show.command(C::LayerPlay {
             screen: screen.clone(),
             layer: "1".into(),
@@ -275,7 +276,7 @@ fn vid_40_unplayable_or_missing_sound_keeps_the_picture() {
     assert_eq!(
         warnings.len(),
         1,
-        "one warning for the Opus file, none for the silent one: {warnings:?}"
+        "one warning for the broken file, none for the silent one: {warnings:?}"
     );
     assert_eq!(warnings[0].level, AlertLevel::Warning);
     assert_eq!(shows(&calls).len(), 3, "the picture is shown every time");

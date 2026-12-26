@@ -12,8 +12,8 @@ Window {
     id: ow
     property string outputId
     property string outputName
-    property string deviceId
-    property int displayIndex: 1
+    property string targetDeviceId
+    property int targetDisplayIndex: 1
     property bool windowed: false
     // Only enabled display outputs get a window; others are ignored entirely.
     property bool active: true
@@ -21,10 +21,10 @@ Window {
     readonly property var target: {
         const list = ow.screens
         for (let i = 0; i < list.length; ++i)
-            if (ow.deviceId !== "" && list[i].name === ow.deviceId) return list[i]
+            if (ow.targetDeviceId !== "" && list[i].name === ow.targetDeviceId) return list[i]
         for (let j = 0; j < list.length; ++j)
             if (ow.outputName !== "" && list[j].name === ow.outputName) return list[j]
-        return ow.displayIndex < list.length ? list[ow.displayIndex] : null
+        return ow.targetDisplayIndex >= 0 && ow.targetDisplayIndex < list.length ? list[ow.targetDisplayIndex] : null
     }
     readonly property bool present: active && (windowed || target !== null)
 
@@ -38,6 +38,16 @@ Window {
     x: !windowed && target ? target.virtualX : 80
     y: !windowed && target ? target.virtualY : 80
 
+    readonly property rect monitorRect: target ? Qt.rect(target.virtualX, target.virtualY, target.width, target.height) : Qt.rect(0, 0, 0, 0)
+    function coverMonitor() {
+        if (Qt.platform.os === "osx" && visible && present && !windowed && target)
+            AudienceWindow.configure(ow, monitorRect, false)
+    }
+    // Apply after Qt has shown/reconfigured the native window (including hotplug).
+    onVisibleChanged: Qt.callLater(coverMonitor)
+    onScreenChanged: Qt.callLater(coverMonitor)
+    onMonitorRectChanged: Qt.callLater(coverMonitor)
+
     function report() {
         if (!active) return
         const msg = present ? qsTr("Output «%1» is on").arg(outputName) : qsTr("Monitor for output «%1» is not connected").arg(outputName)
@@ -48,7 +58,7 @@ Window {
     onPresentChanged: report()
     onWidthChanged: if (present) report()
     onHeightChanged: if (present) report()
-    Component.onCompleted: report()
+    Component.onCompleted: { report(); Qt.callLater(coverMonitor) }
     Component.onDestruction: if (active) Backend.outputPresent(outputId, false, "output window closed")
     onClosing: if (active) Backend.outputPresent(outputId, false, qsTr("Output window closed"))
 

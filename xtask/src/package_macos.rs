@@ -97,6 +97,8 @@ pub fn info_plist(executable: &str, version: &str) -> String {
 	<string>12.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Orpheus использует локальную сеть, чтобы телефон мог подключиться к пульту плеера и презентации.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>

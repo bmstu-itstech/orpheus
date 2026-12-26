@@ -448,6 +448,8 @@ impl VideoEngine for FakeVideo {
 /// Fake document engine: every document has `pages` pages and notes "Note N".
 #[derive(Debug)]
 pub struct FakeDocs {
+    pub movies: HashMap<(AssetId, u32), (PathBuf, bool)>,
+    pending: Vec<DocEvent>,
     pub calls: CallLog,
     pub pages: u32,
     open: HashMap<AssetId, DocInfo>,
@@ -456,17 +458,38 @@ pub struct FakeDocs {
 impl FakeDocs {
     pub fn new(calls: CallLog, pages: u32) -> Self {
         Self {
+            movies: HashMap::new(),
             calls,
             pages,
+            pending: vec![],
             open: HashMap::new(),
         }
     }
 }
 
 impl DocumentEngine for FakeDocs {
+    fn page_movie(&self, asset: &AssetId, page: u32) -> Option<(PathBuf, bool)> {
+        self.movies.get(&(asset.clone(), page)).cloned()
+    }
+    // Simulate a PowerPoint edit inserting a slide before the live one.
+    fn reload(&mut self, asset: &AssetId, _path: &Path) -> Result<(), EngineError> {
+        let info = self.open.get_mut(asset).ok_or(EngineError::UnknownHandle)?;
+        let previous_ids = info.slide_ids.clone();
+        info.pages += 1;
+        info.slide_ids.insert(0, info.pages);
+        info.page_sizes.insert(0, (960., 540.));
+        info.notes.insert(0, "inserted".into());
+        self.pending.push(DocEvent::Reloaded {
+            asset: asset.clone(),
+            info: info.clone(),
+            previous_ids,
+        });
+        Ok(())
+    }
     fn open(&mut self, asset: &AssetId, _p: &Path) -> Result<Option<DocInfo>, EngineError> {
         log(&self.calls, Call::DocOpen(asset.clone()));
         let info = DocInfo {
+            slide_ids: (1..=self.pages).collect(),
             pages: self.pages,
             page_sizes: vec![(960.0, 540.0); self.pages as usize],
             notes: (1..=self.pages).map(|i| format!("Note {i}")).collect(),
@@ -497,7 +520,7 @@ impl DocumentEngine for FakeDocs {
     }
     fn prefetch(&mut self, _a: &AssetId, _p: &[u32], _w: u32, _h: u32) {}
     fn poll(&mut self) -> Vec<DocEvent> {
-        Vec::new()
+        std::mem::take(&mut self.pending)
     }
 }
 

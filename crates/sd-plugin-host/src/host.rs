@@ -513,6 +513,17 @@ impl PluginHost {
         self.ctx(plugin).and_then(|c| c.panel(panel))
     }
 
+    /// Ask an enabled script to score bounded local audio descriptors (off the GUI thread).
+    pub fn analyze_track(&self, id: &str, features: Vec<[f32; 6]>) -> Option<Vec<[u8; 3]>> {
+        if features.is_empty() || features.len() > 512 {
+            return None;
+        }
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        self.send(id, HostMsg::TrackAnalysis(features, tx))
+            .then(|| rx.recv_timeout(Duration::from_secs(2)).ok())
+            .flatten()
+    }
+
     /// Forwards a UI interaction to the plugin (`ui.event`).
     pub fn send_ui_event(&self, plugin: &str, ev: UiEventParams) -> bool {
         self.send(plugin, HostMsg::UiEvent(ev))

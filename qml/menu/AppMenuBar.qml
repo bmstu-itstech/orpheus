@@ -261,6 +261,7 @@ Rectangle {
         AppMenuItem { text: qsTr("Command palette…"); shortcut: "Ctrl+K"; onTriggered: bar.run("palette") }
         AppMenuSeparator { }
         AppMenuItem { text: qsTr("Equalizer…"); onTriggered: bar.run("equalizer") }
+        AppMenuItem { text: qsTr("Веб-управление…"); onTriggered: bar.run("phone") }
         AppMenuItem { text: qsTr("MIDI controllers…"); onTriggered: bar.run("midi") }
         AppMenuItem { text: qsTr("Plugins…"); enabled: bar.editable; onTriggered: bar.run("plugins") }
         AppMenuItem { text: qsTr("Settings…"); enabled: bar.editable; onTriggered: bar.run("settings") }

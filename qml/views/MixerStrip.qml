@@ -20,13 +20,13 @@ Rectangle {
     property real userPos: -1
     property bool userMute: mute
     property bool userSolo: solo
-    readonly property real shownPos: userPos >= 0 ? userPos : pos
+    property real livePos: pos
+    readonly property real shownPos: userPos >= 0 ? userPos : livePos
     // The project (pos/mute/solo) wins again once it changes — e.g. after the commit or Undo.
     onPosChanged: if (!fader.dragging) userPos = -1
     onMuteChanged: userMute = mute
     onSoloChanged: userSolo = solo
 
-    width: 92
     radius: Theme.r.md
     color: master ? Theme.c.raised : Theme.c.panelAlt
     border.color: Theme.c.border
@@ -70,7 +70,7 @@ Rectangle {
                 Layout.leftMargin: 4
                 pos: strip.shownPos
                 onMoved: (p) => { strip.userPos = p; Backend.setBusGain(strip.uid, p) }
-                onCommitted: (p) => Backend.commitBusGain(strip.uid, p)
+                onCommitted: (p) => { Backend.commitBusGain(strip.uid, p); strip.userPos = -1 }
             }
             Item { Layout.fillWidth: true }
         }
@@ -144,8 +144,8 @@ Rectangle {
         }
         AppMenuItem {
             text: qsTr("Delete Bus")
-            visible: !strip.master && strip.name !== "Music" && strip.name !== "Speech" && strip.name !== "SFX"
-            enabled: !strip.master && strip.name !== "Music" && strip.name !== "Speech" && strip.name !== "SFX"
+            visible: !strip.master && strip.name !== "Music" && strip.name.toLowerCase() !== "presentation"
+            enabled: !strip.master && strip.name !== "Music" && strip.name.toLowerCase() !== "presentation"
             onTriggered: Backend.removeBus(strip.uid)
         }
     }

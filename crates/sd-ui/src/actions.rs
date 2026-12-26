@@ -529,6 +529,65 @@ pub fn playlist_add(
     })
 }
 
+/// A library drop reuses matching playlist items and creates only the missing ones.
+pub fn queue_assets(
+    doc: &Document,
+    player: &str,
+    playlist: &str,
+    assets: &[AssetId],
+    index: Option<usize>,
+    mut edits: Vec<CommandPayload>,
+) -> Result<Vec<CommandPayload>, String> {
+    let p = doc
+        .player_by_id(&PlayerId::from_raw(player))
+        .ok_or("no player")?;
+    let pl = p
+        .playlists
+        .iter()
+        .find(|pl| pl.id.as_str() == playlist)
+        .ok_or("no playlist")?;
+    let mut known = std::collections::HashMap::new();
+    for i in &pl.items {
+        known.entry(i.asset.clone()).or_insert_with(|| i.id.clone());
+    }
+    let mut new = Vec::new();
+    let items = assets
+        .iter()
+        .map(|a| {
+            known
+                .entry(a.clone())
+                .or_insert_with(|| {
+                    let i = PlaylistItem::new(a.clone());
+                    let id = i.id.clone();
+                    new.push(i);
+                    id
+                })
+                .clone()
+        })
+        .collect();
+    if !new.is_empty() {
+        edits.push(CommandPayload::PlaylistItemsInsert {
+            player: p.id.clone(),
+            playlist: pl.id.clone(),
+            index: None,
+            items: new,
+        });
+    }
+    let mut cmds = Vec::new();
+    if !edits.is_empty() {
+        cmds.push(CommandPayload::Batch {
+            label: "Import queued tracks".into(),
+            commands: edits,
+        });
+    }
+    cmds.push(CommandPayload::QueueInsert {
+        target: player.into(),
+        items,
+        index,
+    });
+    Ok(cmds)
+}
+
 /// Create a new playlist for player.
 pub fn playlist_create(doc: &Document, player: &str, name: &str) -> Result<CommandPayload, String> {
     let p = doc
@@ -642,27 +701,50 @@ pub fn playlist_sort(
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or(a.display_name())
             };
-            (&a.id, key)
+            (
+                &a.id,
+                (crate::rows::folder_from_path(&a.media_ref.path_rel), key),
+            )
         })
         .collect();
-    let mut sorted: Vec<_> = pl.items.iter().collect();
-    sorted.sort_by(|a, b| match (keys.get(&a.asset), keys.get(&b.asset)) {
-        (Some(a), Some(b)) => {
-            let ord = crate::fsbrowse::natural_cmp(a, b);
-            if desc { ord.reverse() } else { ord }
-        }
-        (a, b) => b.is_some().cmp(&a.is_some()),
-    });
-    Ok(if sorted.iter().copied().eq(&pl.items) {
-        vec![]
-    } else {
-        vec![CommandPayload::PlaylistItemsMove {
-            player: p.id.clone(),
-            to_playlist: pl.id.clone(),
-            ids: sorted.iter().map(|i| i.id.clone()).collect(),
-            index: Some(0),
-        }]
-    })
+    // Keep folder blocks in first-appearance order, even when a previous
+    // global sort has interleaved them. Use the same folder as the row header.
+    let mut folder_indices = std::collections::HashMap::new();
+    let mut groups = Vec::<Vec<_>>::new();
+    for item in &pl.items {
+        let key = keys.get(&item.asset);
+        let folder = key.map_or("", |(folder, _)| folder.as_str());
+        let index = *folder_indices.entry(folder).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[index].push((item, key.map(|(_, name)| *name)));
+    }
+    let mut sorted = Vec::with_capacity(pl.items.len());
+    for mut group in groups {
+        group.sort_by(|(_, a), (_, b)| match (a, b) {
+            (Some(a), Some(b)) => {
+                let ord = crate::fsbrowse::natural_cmp(a, b);
+                if desc { ord.reverse() } else { ord }
+            }
+            (a, b) => b.is_some().cmp(&a.is_some()),
+        });
+        sorted.extend(group.into_iter().map(|(item, _)| item));
+    }
+    let sort_mode = serde_json::from_value(serde_json::json!(mode)).ok();
+    Ok(
+        if sorted.iter().copied().eq(&pl.items) && pl.sort_mode == sort_mode {
+            vec![]
+        } else {
+            vec![CommandPayload::PlaylistItemsMove {
+                sort_mode,
+                player: p.id.clone(),
+                to_playlist: pl.id.clone(),
+                ids: sorted.iter().map(|i| i.id.clone()).collect(),
+                index: Some(0),
+            }]
+        },
+    )
 }
 
 /// Move a playlist item to a new index within the playlist.
@@ -688,6 +770,7 @@ pub fn playlist_item_move(
         return Err("item not found in playlist".to_owned());
     }
     Ok(CommandPayload::PlaylistItemsMove {
+        sort_mode: None,
         player: p.id.clone(),
         ids: vec![item_uuid],
         to_playlist: pl.id.clone(),
@@ -784,6 +867,42 @@ mod tests {
             tags: vec![],
             extra: Default::default(),
         }
+    }
+
+    #[test]
+    fn queue_file_drop_reuses_items_and_preserves_duplicate_occurrences() {
+        let mut d = doc();
+        let p = Arc::make_mut(&mut d.players[0]);
+        let pid = p.id.clone();
+        let pl = &mut p.playlists[0];
+        let a = AssetId::from_raw("existing");
+        let b = AssetId::from_raw("new");
+        let first = PlaylistItem::new(a.clone());
+        let existing = first.id.clone();
+        pl.items.push(first);
+        let plid = pl.id.clone();
+        let cmds = queue_assets(
+            &d,
+            pid.as_str(),
+            plid.as_str(),
+            &[b.clone(), a, b],
+            Some(1),
+            vec![],
+        )
+        .unwrap();
+        let CommandPayload::Batch { commands, .. } = &cmds[0] else {
+            panic!("expected import edit")
+        };
+        let CommandPayload::PlaylistItemsInsert { items, .. } = &commands[0] else {
+            panic!("expected playlist insertion")
+        };
+        assert_eq!(items.len(), 1);
+        let added = items[0].id.clone();
+        let CommandPayload::QueueInsert { items, index, .. } = &cmds[1] else {
+            panic!("expected queue insertion")
+        };
+        assert_eq!(*index, Some(1));
+        assert_eq!(*items, [added.clone(), existing, added]);
     }
 
     #[test]
@@ -1170,7 +1289,7 @@ mod tests {
         let mut d = doc();
         let mut a = asset(AssetKind::Audio, "a/10.wav");
         a.probe.title = Some("Alpha".into());
-        let mut b = asset(AssetKind::Audio, "z/2.wav");
+        let mut b = asset(AssetKind::Audio, "a/2.wav");
         b.id = AssetId::from_raw("b");
         b.probe.title = Some("Zulu".into());
         let items = vec![
@@ -1189,7 +1308,46 @@ mod tests {
             assert_eq!(ids, &[items[1].id.clone(), items[0].id.clone()]);
         }
         for mode in ["titleAsc", "fileDesc"] {
-            assert!(playlist_sort(&d, "Main", &pl_id, mode).unwrap().is_empty());
+            let cmd = playlist_sort(&d, "Main", &pl_id, mode).unwrap();
+            assert!(
+                matches!(&cmd[..],[CommandPayload::PlaylistItemsMove{ids,sort_mode:Some(_),..}] if ids==&[items[0].id.clone(),items[1].id.clone()])
+            );
+        }
+    }
+
+    #[test]
+    fn playlist_sort_regroups_interleaved_folders_in_original_folder_order() {
+        let mut d = doc();
+        let mut items = Vec::new();
+        for (i, path) in [
+            "round2/Q/2.mp3",
+            "round1/Q/2.mp3",
+            "round2/Q/1.mp3",
+            "round1/Q/1.mp3",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let mut a = asset(AssetKind::Audio, path);
+            a.id = AssetId::new();
+            a.probe.title = Some(if i < 2 { "Alpha" } else { "Zulu" }.into());
+            items.push(PlaylistItem::new(a.id.clone()));
+            Arc::make_mut(&mut d.library).assets.push(a);
+        }
+        let pl = &mut Arc::make_mut(&mut d.players[0]).playlists[0];
+        let id = pl.id.to_string();
+        pl.items = items.clone();
+        for (mode, expected) in [
+            ("fileAsc", [2, 0, 3, 1]),
+            ("fileDesc", [0, 2, 1, 3]),
+            ("titleAsc", [0, 2, 1, 3]),
+            ("titleDesc", [2, 0, 3, 1]),
+        ] {
+            let cmds = playlist_sort(&d, "Main", &id, mode).unwrap();
+            let [CommandPayload::PlaylistItemsMove { ids, .. }] = cmds.as_slice() else {
+                panic!("expected sort")
+            };
+            assert_eq!(ids, &expected.map(|i| items[i].id.clone()));
         }
     }
 

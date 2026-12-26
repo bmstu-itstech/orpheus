@@ -1,12 +1,15 @@
-# Orpheus — one command for people who don't know Rust (BLD-03):
-#   bootstrap (check prerequisites) -> build -> run.
+﻿# Orpheus — one-command build, install, or portable build (Windows PowerShell):
 #
-# Usage: .\scripts\build.ps1 [-Release] [-SkipBootstrap] [-NoRun] [-- app args]
-#   -Release        optimised build
+# Usage: .\scripts\build.ps1 [OPTIONS] [-- app args]
+#   -Install        build release and install into the system (Start Menu / Inno Setup)
+#   -Portable       build a single self-contained portable .exe in dist\
+#   -Release        optimised build (for run / -NoRun)
 #   -SkipBootstrap  build even if prerequisites are reported missing
 #                   (also: $env:ORPHEUS_SKIP_BOOTSTRAP = "1")
-#   -NoRun          only build
+#   -NoRun          only build (do not launch)
 param(
+    [switch]$Install,
+    [switch]$Portable,
     [switch]$Release,
     [switch]$SkipBootstrap,
     [switch]$NoRun,
@@ -31,11 +34,20 @@ Some prerequisites are missing (see "What to do" above).
 
 Исправьте их или попробуйте собрать всё равно / Fix them, or try building anyway:
     .\scripts\build.ps1 -SkipBootstrap
-(текущий pre-alpha код ещё не линкуется с Qt/libmpv/PDFium /
- the current pre-alpha code does not link Qt/libmpv/PDFium yet)
+(Qt 6 обязателен для интерфейса; FFmpeg и Poppler нужны во время работы для видео и PDF)
 '@ -ForegroundColor Yellow
         exit 1
     }
+}
+
+if ($Install) {
+    & cargo xtask install
+    exit $LASTEXITCODE
+}
+
+if ($Portable) {
+    & cargo xtask portable
+    exit $LASTEXITCODE
 }
 
 & cargo xtask build @cargoArgs

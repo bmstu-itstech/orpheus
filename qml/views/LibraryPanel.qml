@@ -15,6 +15,14 @@ Rectangle {
     id: lib
     property DragGhost ghost
     property bool editable: true
+    property bool musicPlugin: false
+    property string musicPlayer: ""
+    property bool fileGesture:false
+    property bool pendingTree:false
+    readonly property alias catalog:catalogLoader.item
+    signal showMusicPlayer()
+    onMusicPluginChanged: if (!musicPlugin) MusicWebWindow.close()
+    Component.onDestruction: if (musicPlugin) MusicWebWindow.close()
     color: Theme.c.panel
     clip: true
 
@@ -32,9 +40,10 @@ Rectangle {
     property var folders: []                    // list of roots: [projectMediaDir, ...linkedFolders]
     property var expanded: ({})
     property var cache: ({})
+    property int listingToken: 0
+    property string diagnosticRoot: ""
     property var flat: []
     property string filterText: ""
-    property var importedByPath: ({})
     readonly property bool persist: Backend.option("screenshot") === ""
     readonly property string projectKey: Backend.option("project")
     readonly property string projectMediaDir: FsBrowser.projectMediaDir(lib.projectKey)
@@ -50,6 +59,8 @@ Rectangle {
         id: folderStore
         category: "library"
         property string foldersByProject: "{}"   // JSON { projectPath: [folder, …] }
+        property bool catalogAbove:false
+        property real catalogFraction:0.48
     }
 
     function loadStore() {
@@ -90,7 +101,11 @@ Rectangle {
     }
 
     function listing(dir) {
-        if (!lib.cache[dir]) lib.cache[dir] = JSON.parse(FsBrowser.list(dir, false))
+        if (!lib.cache[dir]) {
+            const token=++lib.listingToken
+            lib.cache[dir]={token:token,entries:[],error:""}
+            Backend.request("libraryDir",JSON.stringify([dir,token]))
+        }
         return lib.cache[dir]
     }
 
@@ -119,6 +134,8 @@ Rectangle {
     }
 
     function build() {
+        if(fileGesture){pendingTree=true;return}
+        pendingTree=false
         const out = []
         for (const r of lib.folders) {
             const isProj = (r === lib.projectMediaDir)
@@ -166,22 +183,36 @@ Rectangle {
         lib.build()
     }
 
-    function assetFor(path) {
-        if (lib.importedByPath[path]) return lib.importedByPath[path]
-        const id = Backend.importFileNow(path)
-        if (id !== "") lib.importedByPath[path] = id
-        return id
+    function importFiles(urls, dest) {
+        if (urls.length) Backend.importUrls(JSON.stringify(urls),dest ? "library-copy:"+dest : "library")
+    }
+    Connections {
+        target: Backend
+        function onReply(kind, json) {
+            if(kind==="plugins") lib.musicPlugin=(JSON.parse(json)||[]).some(p=>p.id==="org.orpheus.yandex-music" && p.state==="active")
+            if(kind==="libraryCopied") lib.refresh(JSON.parse(json))
+            if(kind!=="libraryDir") return
+            const result=JSON.parse(json)
+            if(lib.cache[result.dir]?.token!==result.token) return
+            lib.cache[result.dir]=result
+            if(result.dir===lib.diagnosticRoot){
+                lib.diagnosticRoot=""
+                const sub=result.entries.find(e=>e.is_dir && !e.loop)
+                if(sub) lib.expanded[sub.path]=true
+            }
+            Qt.callLater(lib.build)
+        }
     }
 
     onFilterTextChanged: lib.build()
 
     Component.onCompleted: {
+        Backend.request("plugins","")
         lib.loadStore()
         const t = Backend.option("uiTest")
         if (t.indexOf("library-folder:") === 0) {
-            lib.addFolder(t.substring(15))
-            const sub = lib.flat.find(n => n.dir && !n.root)
-            if (sub) lib.toggle(sub.path)
+            lib.diagnosticRoot=t.substring(15)
+            lib.addFolder(lib.diagnosticRoot)
         }
     }
 
@@ -196,18 +227,7 @@ Rectangle {
         title: qsTr("Import media files into project")
         fileMode: FileDialog.OpenFiles
         onAccepted: {
-            for (let i = 0; i < selectedFiles.length; i++) {
-                const p = FsBrowser.toPath(selectedFiles[i].toString())
-                if (p === "") continue
-                if (lib.projectMediaDir !== "") {
-                    const dest = FsBrowser.copyFileTo(p, lib.projectMediaDir)
-                    if (dest !== "") Backend.importFileNow(dest)
-                } else {
-                    Backend.importFileNow(p)
-                }
-            }
-            if (lib.projectMediaDir !== "") lib.refresh(lib.projectMediaDir)
-            lib.build()
+            lib.importFiles(selectedFiles.map(u=>u.toString()),lib.projectMediaDir)
         }
     }
 
@@ -224,7 +244,9 @@ Rectangle {
     }
 
     ColumnLayout {
-        anchors.fill: parent
+        anchors.left:parent.left;anchors.right:parent.right
+        y:lib.musicPlugin && folderStore.catalogAbove ? catalogLoader.height+divider.height : 0
+        height:lib.height-(lib.musicPlugin?catalogLoader.height+divider.height:0)
         spacing: 0
 
         SectionHeader {
@@ -318,17 +340,7 @@ Rectangle {
                     keys: ["text/uri-list"]
                     onDropped: (drop) => {
                         if (!drop.hasUrls) return
-                        for (let i = 0; i < drop.urls.length; i++) {
-                            const p = FsBrowser.toPath(drop.urls[i].toString())
-                            if (p === "") continue
-                            if (FsBrowser.isDir(p)) {
-                                FsBrowser.copyDirTo(p, node.modelData.path)
-                            } else {
-                                const dest = FsBrowser.copyFileTo(p, node.modelData.path)
-                                if (dest !== "") Backend.importFileNow(dest)
-                            }
-                        }
-                        lib.refresh(node.modelData.path)
+                        lib.importFiles(drop.urls.map(u=>u.toString()),node.modelData.path)
                         lib.expanded[node.modelData.path] = true
                         lib.build()
                         drop.accept()
@@ -345,18 +357,23 @@ Rectangle {
                     property string dragId: ""
                     property real px: 0
                     property real py: 0
+                    preventStealing:true
+                    function releaseGesture(cancel){
+                        if(started && lib.ghost){if(cancel)lib.ghost.dragging=false;else lib.ghost.finish()}
+                        started=false;lib.fileGesture=false
+                        if(lib.pendingTree)Qt.callLater(lib.build)
+                    }
 
-                    onPressed: (e) => { started = false; dragId = ""; px = e.x; py = e.y }
-                    onClicked: if (node.modelData.dir && !node.modelData.loop) lib.toggle(node.modelData.path)
+                    onPressed: (e) => { lib.fileGesture=true;started = false; dragId = ""; px = e.x; py = e.y }
+                    onClicked: if (!dragId && node.modelData.dir && !node.modelData.loop) lib.toggle(node.modelData.path)
                     onPositionChanged: (e) => {
                         if (!pressed || !lib.ghost) return
                         if (!started && Math.abs(e.x - px) + Math.abs(e.y - py) > 6) {
                             if (!lib.editable) return
+                            dragId=node.modelData.path
                             if (node.isFile) {
-                                dragId = lib.assetFor(node.modelData.path)
-                                if (dragId === "") return
                                 started = true
-                                lib.ghost.start(node, e.x, e.y, "asset", dragId, node.modelData.name)
+                                lib.ghost.start(node, e.x, e.y, "mediaFile", node.modelData.path, node.modelData.name)
                             } else if (node.modelData.dir && !node.modelData.loop) {
                                 started = true
                                 lib.ghost.start(node, e.x, e.y, "folder", node.modelData.path, node.modelData.name)
@@ -368,7 +385,9 @@ Rectangle {
                             lib.ghost.y = p.y - 14
                         }
                     }
-                    onReleased: if (started && lib.ghost) lib.ghost.finish()
+                    onReleased:releaseGesture(false)
+                    onCanceled:releaseGesture(true)
+                    Component.onDestruction:if(pressed||started)releaseGesture(true)
                     ToolTipLite { text: node.modelData.path; shown: tma.containsMouse && !tma.pressed }
                 }
             }
@@ -385,12 +404,29 @@ Rectangle {
             }
         }
     }
+    Loader {
+            id:catalogLoader
+            visible:active;active:lib.musicPlugin
+            x:Theme.sp.sm;width:parent.width-2*x
+            height:Math.min(lib.height*.8,Math.max(150,lib.height*folderStore.catalogFraction))
+            y:folderStore.catalogAbove?0:lib.height-height
+            sourceComponent:MusicCatalog{ghost:lib.ghost;player:lib.musicPlayer;editable:lib.editable;onShowPlayer:lib.showMusicPlayer();onMovePanel:folderStore.catalogAbove=!folderStore.catalogAbove}
+    }
+    Rectangle{
+        id:divider;visible:lib.musicPlugin;height:8;width:lib.width
+        y:folderStore.catalogAbove?catalogLoader.height:catalogLoader.y-height
+        color:handle.containsMouse||handle.pressed?Theme.c.accent:Theme.c.border
+        MouseArea{id:handle;anchors.fill:parent;cursorShape:Qt.SizeVerCursor;hoverEnabled:true;preventStealing:true
+            onPositionChanged:e=>{if(pressed){const h=mapToItem(lib,e.x,e.y).y;folderStore.catalogFraction=Math.max(.2,Math.min(.8,(folderStore.catalogAbove?h:lib.height-h)/lib.height))}}
+        }
+    }
 
     DropArea {
         anchors.fill: parent
         keys: ["text/uri-list"]
         onDropped: (drop) => {
             if (!drop.hasUrls || !lib.editable) return
+            const files=[]
             for (let i = 0; i < drop.urls.length; i++) {
                 const raw = drop.urls[i].toString()
                 const p = FsBrowser.toPath(raw)
@@ -398,16 +434,10 @@ Rectangle {
                 if (FsBrowser.isDir(p)) {
                     lib.addFolder(p)
                 } else {
-                    if (lib.projectMediaDir !== "") {
-                        const dest = FsBrowser.copyFileTo(p, lib.projectMediaDir)
-                        if (dest !== "") Backend.importFileNow(dest)
-                    } else {
-                        Backend.importFileNow(p)
-                    }
+                    files.push(raw)
                 }
             }
-            if (lib.projectMediaDir !== "") lib.refresh(lib.projectMediaDir)
-            lib.build()
+            lib.importFiles(files,lib.projectMediaDir)
             drop.accept()
         }
         Rectangle {

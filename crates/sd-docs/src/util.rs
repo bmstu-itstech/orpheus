@@ -46,6 +46,35 @@ pub(crate) fn sha256_file(path: &Path, cancel: &AtomicBool) -> Result<String, Do
     Ok(hex(&h.finalize()))
 }
 
+/// Stage and fingerprint the same byte stream, enforcing the size budget.
+pub(crate) fn copy_hashed(
+    src: &mut impl Read,
+    dst: &Path,
+    limit: u64,
+    cancel: &AtomicBool,
+) -> Result<(u64, String), DocsError> {
+    let mut out = File::create(dst)?;
+    let mut hash = Sha256::new();
+    let mut total = 0;
+    let mut buf = vec![0; 65536];
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(DocsError::Cancelled);
+        }
+        let n = src.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        total += n as u64;
+        if total > limit {
+            return Err(DocsError::TooLarge { size: total, limit });
+        }
+        out.write_all(&buf[..n])?;
+        hash.update(&buf[..n]);
+    }
+    Ok((total, hex(&hash.finalize())))
+}
+
 /// A fresh, empty directory `parent/<prefix>-<pid>-<n>-<nanos>`.
 pub(crate) fn unique_dir(parent: &Path, prefix: &str) -> Result<PathBuf, DocsError> {
     static N: AtomicU64 = AtomicU64::new(0);
@@ -77,12 +106,14 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<(), DocsError> {
         .parent()
         .ok_or_else(|| DocsError::Io("path without parent".into()))?;
     std::fs::create_dir_all(dir)?;
+    static WRITE_ID: AtomicU64 = AtomicU64::new(0);
     let tmp = dir.join(format!(
-        ".{}.tmp-{}",
+        ".{}.tmp-{}-{}",
         path.file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        std::process::id()
+        std::process::id(),
+        WRITE_ID.fetch_add(1, Ordering::Relaxed)
     ));
     {
         let mut f = File::create(&tmp)?;

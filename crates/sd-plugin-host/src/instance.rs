@@ -21,6 +21,7 @@ pub(crate) enum HostMsg {
     Event(EventParams),
     UiEvent(UiEventParams),
     SettingsChanged(Value),
+    TrackAnalysis(Vec<[f32; 6]>, Sender<Vec<[u8; 3]>>),
     Shutdown,
 }
 

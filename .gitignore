@@ -1,6 +1,7 @@
 /target
 **/*.rs.bk
 .DS_Store
+aqtinstall.log
 *.sdshow/.autosave/
 *.sdshow/.cache/
 *.sdshow/.runtime.json

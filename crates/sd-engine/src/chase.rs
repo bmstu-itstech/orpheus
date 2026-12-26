@@ -201,6 +201,7 @@ impl ShowRunner {
                     .and_then(|a| a.probe.pages)
                     .unwrap_or(0);
                 let d = DocState {
+                    edition: Default::default(),
                     asset,
                     page: p.page.unwrap_or(1).max(1),
                     total,

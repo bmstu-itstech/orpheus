@@ -262,7 +262,63 @@ pub fn gen_schemas(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// `cargo xtask package` — release build + staging directory `dist/orpheus-<ver>-<platform>/`.
+/// `cargo xtask portable [--output PATH]` — build a single self-contained portable executable
+/// in `dist/Orpheus-<ver>-<platform>-portable[.exe]` via `packaging/portable/pack.py`.
+pub fn portable(args: &[String]) -> Result<()> {
+    let mut output: Option<PathBuf> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--output" | "-o" => {
+                i += 1;
+                let p = args.get(i).context("--output requires a path")?;
+                output = Some(PathBuf::from(p));
+            }
+            bad => bail!("unknown portable option `{bad}` (expected --output PATH)"),
+        }
+        i += 1;
+    }
+    let meta = metadata()?;
+    let version = package(&meta, "sd-app")
+        .and_then(|p| p["version"].as_str())
+        .context("no version")?;
+    let root = workspace_root();
+    let dist = root.join("dist");
+    std::fs::create_dir_all(&dist)?;
+    let out = output.unwrap_or_else(|| {
+        dist.join(format!(
+            "Orpheus-{version}-{}-portable{}",
+            host_platform(),
+            std::env::consts::EXE_SUFFIX
+        ))
+    });
+    let stage = dist.join(format!(".portable-stage-{}", host_platform()));
+    if stage.exists() {
+        std::fs::remove_dir_all(&stage)?;
+    }
+    portable_stage(&[stage.display().to_string()])?;
+    for doc in ["LICENSE", "THIRD_PARTY_NOTICES.md"] {
+        std::fs::copy(root.join(doc), stage.join(doc))
+            .with_context(|| format!("copying {doc} into portable stage"))?;
+    }
+    let python = crate::util::which("python3")
+        .or_else(|| crate::util::which("python"))
+        .context("python3 is required to pack the portable launcher")?;
+    if crate::util::which("go").is_none() {
+        bail!("Go 1.24+ is required to compile the portable launcher");
+    }
+    let res = run(Command::new(python)
+        .arg(root.join("packaging/portable/pack.py"))
+        .arg("--allow-partial")
+        .arg(&stage)
+        .arg(&out));
+    let _ = std::fs::remove_dir_all(&stage);
+    res?;
+    println!("\nportable: {}", out.display());
+    Ok(())
+}
+
+/// `cargo xtask portable-stage DIR` — release build + Qt deploy into a new staging directory.
 pub fn portable_stage(args: &[String]) -> Result<()> {
     let [dir] = args else {
         bail!("portable-stage needs a new staging directory");
@@ -293,24 +349,27 @@ pub fn portable_stage(args: &[String]) -> Result<()> {
             std::fs::create_dir(&bin)?;
             let app = bin.join("orpheus.exe");
             std::fs::copy(exe, &app)?;
-            run(Command::new("windeployqt")
+            let windeployqt = crate::package_windows::find_windeployqt()
+                .context("portable release requires windeployqt on PATH or next to QMAKE")?;
+            run(Command::new(windeployqt)
                 .args(["--release", "--compiler-runtime", "--qmldir"])
                 .arg(workspace_root().join("qml"))
                 .arg(app))?;
         }
         "linux" => {
-            if crate::util::which("linuxdeploy").is_none() {
-                bail!("linuxdeploy and linuxdeploy-plugin-qt are required");
-            }
             let bin = stage.join("bin");
             std::fs::create_dir(&bin)?;
             std::fs::copy(exe, bin.join("orpheus"))?;
-            crate::package_linux::package(&stage, &bin, version, true)?;
+            let has_ld = crate::util::which("linuxdeploy").is_some();
+            crate::package_linux::package(&stage, &bin, version, has_ld)?;
             std::fs::remove_dir_all(bin)?;
             for entry in std::fs::read_dir(&stage)? {
                 let path = entry?.path();
-                if path.extension().is_some_and(|e| e == "AppImage") {
-                    std::fs::remove_file(path)?;
+                if path
+                    .extension()
+                    .is_some_and(|e| e == "AppImage" || e == "deb" || e == "gz")
+                {
+                    let _ = std::fs::remove_file(path);
                 }
             }
         }

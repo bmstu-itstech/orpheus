@@ -1,0 +1,151 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orpheus · Пульт</title><style>
+:root{color-scheme:dark;font:17px system-ui;background:#101319;color:#f6f7fa}body{max-width:31rem;margin:auto;padding:1.2rem}
+h1{font-size:1.65rem}h2{font-size:1.15rem;margin-top:0}section,form{padding:1.2rem;border-radius:16px;background:#1e242e;margin:1rem 0}p,label{line-height:1.5}
+button,input{font:inherit;border:0;border-radius:9px;padding:.8rem}button{background:#374152;color:white;touch-action:manipulation;min-height:48px}button:active{background:#555f72}.primary{background:#3659b7}
+input{width:7em;letter-spacing:.15em;margin:.6rem 0}.row{display:flex;gap:.45rem;margin-top:.5rem}.row button{flex:1}
+#message{color:#bdcbdf;min-height:1.5em}button:disabled{opacity:.55}[hidden]{display:none}
+*{box-sizing:border-box}html{overflow:hidden}body{margin:0;max-width:none;padding:.55rem .85rem;height:100dvh;width:100dvw;overflow:auto}
+@media(orientation:portrait){body{position:absolute;top:0;left:100vw;width:100dvh;height:100dvw;transform-origin:top left;transform:rotate(90deg)}}
+h1,#message{display:inline-block;font-size:1rem;margin:.25rem .65rem .25rem 0}main:not([hidden]){display:grid;grid-template-columns:minmax(14rem,2fr) minmax(12rem,3fr);gap:.45rem}
+section{padding:.65rem;margin:0}section p{margin:.25rem 0}button{padding:.4rem;font-size:.85rem;min-height:36px}
+body{display:flex;flex-direction:column;gap:.45rem}header{display:flex;align-items:center;gap:.6rem;flex:none}#message::before{content:"";display:inline-block;width:.65em;height:.65em;background:#fa6262;border-radius:50%;margin-right:.45em}#message.online::before{background:#54df91}
+main:not([hidden]){flex:1;grid-template-rows:minmax(min-content,1fr) minmax(min-content,1fr)}
+#mix{grid-column:2;grid-row:1/3;min-width:0;display:flex;flex-direction:column}#mix h2{margin-bottom:.3rem}
+#strips{display:flex;flex:1;overflow-x:auto;gap:.35rem}
+.strip{flex:1 0 3.4rem;min-width:0;display:grid;grid-template-rows:1.45em minmax(4rem,1fr) 1.45em;justify-items:stretch;gap:.2rem;font-size:.8rem;text-align:center;border-radius:.5rem}.strip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fader{--level:75%;position:relative;cursor:ns-resize;touch-action:none;user-select:none;-webkit-user-select:none;outline-offset:-2px;color:#83aaff}
+.rail{position:absolute;inset:8px 0;margin:auto;width:6px;border-radius:4px;background:linear-gradient(to top,currentColor var(--level),#404958 var(--level))}
+.knob{position:absolute;bottom:var(--level);left:50%;transform:translate(-50%,50%);width:2.2rem;height:15px;border-radius:5px;background:currentColor;border:1px solid #131821}
+.strip.held{background:#19392d}.held .fader{color:#59eda0}
+/* Fit the actual visible browser area, including mobile chrome and keyboard. */
+html,body{overflow:hidden;overscroll-behavior:none}html{height:100%;width:100%}
+body{position:fixed;top:0;left:0;width:var(--vw,100dvw);height:var(--vh,100dvh);min-width:0;max-width:none;padding:.35rem .55rem;gap:.3rem}
+@media(orientation:portrait){body{left:var(--vw,100dvw);width:var(--vh,100dvh);height:var(--vw,100dvw)}}
+:root{font-size:clamp(12px,4vmin,17px)}
+header{min-width:0;height:2.35rem}header h1,header button{white-space:nowrap}#message{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main:not([hidden]){min-height:0;min-width:0;overflow:hidden;grid-template-columns:minmax(0,2fr) minmax(0,3fr);grid-template-rows:minmax(0,1.35fr) minmax(0,1fr)}
+section{min-height:0;min-width:0;padding:.4rem .55rem;overflow:hidden}section h2{margin:0;font-size:1.04rem}section p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.15}
+.row{margin-top:.25rem;gap:.25rem}.row button,header button{min-height:0;padding:.34rem}
+#mix{min-height:0}.mixTitle{display:flex;align-items:center;justify-content:space-between;gap:.2rem;height:2rem;flex:none}.mixTitle button{padding:.1rem .5rem;min-height:0}
+#strips{min-height:0;overflow:hidden}.strip{flex:1 1 0;grid-template-rows:1.4em minmax(0,1fr) 1.4em}.strip[hidden]{display:none}
+form{margin:.2rem 0;padding:.55rem}
+</style><header><h1>Orpheus · Пульт</h1><p id="message" role="status">Ожидание подключения</p><button id="leave" hidden>Выйти</button></header>
+<form id="pair"><label for="pin">Введите код, показанный на компьютере</label><br>
+<input id="pin" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="000000" required> <button class="primary" id="join">Подключиться</button></form>
+<main id="controls" hidden><section><h2>Плеер</h2><p id="track"></p><div class="row"><button data-cmd="prev">◀ Пред.</button><button class="primary" id="play" data-cmd="play">Пуск</button><button data-cmd="next">След. ▶</button></div><div class="row"><button data-cmd="stop">Стоп</button></div></section>
+<section><h2>Презентация</h2><p id="slide"></p><div class="row"><button data-cmd="slide.prev">← Назад</button><button class="primary" data-cmd="slide.next">Вперёд →</button></div></section><section id="mix"><div class="mixTitle"><h2>Микшер</h2><span id="pages" hidden><button id="back" aria-label="Предыдущие фейдеры">‹</button> <small id="page"></small> <button id="more" aria-label="Следующие фейдеры">›</button></span></div><div id="strips"></div></section></main>
+<script>
+const $=id=>document.getElementById(id);let ws=null;
+const strips=new Map();
+let bank=0;
+function paginate(){
+ const root=$('strips'),n=Math.max(1,Math.floor((root.clientWidth+6)/58)),total=Math.max(1,Math.ceil(root.children.length/n));
+ bank=Math.max(0,Math.min(total-1,bank));Array.from(root.children).forEach((el,i)=>el.hidden=Math.floor(i/n)!==bank);
+ $('pages').hidden=total<2;$('page').textContent=(bank+1)+'/'+total;$('back').disabled=bank===0;$('more').disabled=bank+1===total;
+}
+$('back').onclick=()=>{bank--;paginate()};$('more').onclick=()=>{bank++;paginate()};
+if(window.ResizeObserver)new ResizeObserver(paginate).observe($('strips'));else window.addEventListener('resize',paginate);
+function viewport(){if(window.visualViewport){document.body.style.setProperty('--vw',visualViewport.width+'px');document.body.style.setProperty('--vh',visualViewport.height+'px')}}
+window.visualViewport?.addEventListener('resize',viewport);viewport();
+let sequence=0;
+function position(s,value){
+ s.pos=Math.min(1,Math.max(0,value));
+ s.slider.style.setProperty('--level',(100*s.pos)+'%');
+ s.slider.setAttribute('aria-valuenow',Math.round(100*s.pos));
+}
+function mixer(buses){
+ const root=$('strips'),ids=new Set(buses.map(b=>b.id));
+ for(const [id,s] of strips)if(!ids.has(id)){clearTimeout(s.timer);s.el.remove();strips.delete(id)}
+ buses.forEach((b,i)=>{
+  let s=strips.get(b.id);
+  if(!s){
+   const el=document.createElement('div'),name=document.createElement('span'),slider=document.createElement('div'),db=document.createElement('small');
+   el.className='strip';slider.className='fader';slider.tabIndex=0;
+   slider.setAttribute('role','slider');slider.setAttribute('aria-orientation','vertical');slider.setAttribute('aria-valuemin','0');slider.setAttribute('aria-valuemax','100');
+   slider.innerHTML='<div class="rail"><i class="knob"></i></div>';el.append(name,slider,db);
+   s={el,name,slider,db,timer:0,pointer:null,pending:0};strips.set(b.id,s);
+   const send=commit=>{if(ws?.readyState===WebSocket.OPEN){const seq=commit?++sequence:0;if(commit)s.pending=seq;ws.send(JSON.stringify({bus:b.id,pos:s.pos,commit,seq}))}};
+   slider.onpointerdown=e=>{
+    if(s.pointer!==null||e.button!==0)return;
+    e.preventDefault();slider.setPointerCapture(e.pointerId);s.pointer=e.pointerId;
+    s.rotated=matchMedia('(orientation:portrait)').matches;
+    s.origin=s.rotated?e.clientX:-e.clientY;s.start=s.pos;s.travel=Math.max(1,slider.querySelector('.rail').offsetHeight);
+    el.classList.add('held');
+   };
+   slider.onpointermove=e=>{
+    if(e.pointerId!==s.pointer)return;
+    s.moved=true;
+    position(s,s.start+((s.rotated?e.clientX:-e.clientY)-s.origin)/s.travel);
+    if(!s.timer)s.timer=setTimeout(()=>{s.timer=0;send(false)},50);
+   };
+   const finish=e=>{if(s.pointer!==e.pointerId)return;clearTimeout(s.timer);s.timer=0;s.pointer=null;el.classList.remove('held');if(s.pos!==s.start||s.moved)send(true);s.moved=false};
+   slider.onpointerup=slider.onpointercancel=slider.onlostpointercapture=finish;
+   slider.onkeydown=e=>{const step={ArrowUp:.01,ArrowDown:-.01,PageUp:.1,PageDown:-.1,Home:-1,End:1}[e.key];if(step!==undefined&&s.pointer===null){e.preventDefault();position(s,s.pos+step);send(true)}};
+  }
+  if(root.children[i]!==s.el)root.insertBefore(s.el,root.children[i]||null);
+   s.name.textContent=b.name;s.slider.setAttribute('aria-label',b.name);s.db.textContent=b.db+' dB';if(s.pointer===null&&!s.pending)position(s,b.pos);
+ });
+ paginate();
+}
+const sessionKey='orpheus.remote.session';
+// Same-origin POST transport for browsers/networks that cannot upgrade a socket.
+// One command at a time preserves fader-release and transport ordering.
+function httpSocket(){
+ let ticket='',closed=false,queue=Promise.resolve(),timer;
+ const controller=new AbortController();
+ const socket={readyState:0,close(){if(closed)return;closed=true;socket.readyState=3;clearTimeout(timer);controller.abort();socket.onclose?.()},
+  send(body){queue=queue.then(()=>request(body)).catch(fail)}};
+ async function request(body){
+  if(closed)return;
+  const headers=ticket?{Authorization:'Bearer '+ticket}:{};
+  const watchdog=setTimeout(()=>controller.abort(),12000);
+  let m;
+  try{
+   const r=await fetch('/control/http',{method:'POST',headers,body,signal:controller.signal,cache:'no-store'});
+   if(!r.ok)throw Error(r.status===401?'Сессия истекла. Введите код снова.':'Orpheus ответил HTTP '+r.status);
+   m=await r.json()
+  }finally{clearTimeout(watchdog)}
+  if(closed)return;
+  if(m.paired)ticket=m.ticket;
+  socket.onmessage({data:JSON.stringify(m)});
+  if(!ticket||m.logout){socket.close();return}
+  if(m.paired||body==='status')timer=setTimeout(()=>request('status').catch(fail),250);
+ }
+ function fail(e){if(!closed){socket.onmessage({data:JSON.stringify({error:e.message||'Нет ответа по HTTP'})});socket.close()}}
+ setTimeout(()=>{if(!closed){socket.readyState=1;socket.onopen()}},0);
+ return socket;
+}
+function connect(code,http=false){
+ if(ws)return;
+ $('join').disabled=true;$('message').textContent='Подключение…';
+ let socket;
+ try{socket=http?httpSocket():new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/control')}
+ catch{if(!http)return connect(code,true);$('join').disabled=false;$('message').textContent='Не удалось открыть соединение';return}
+ ws=socket;let reason='Канал WebSocket не открылся. Откройте QR-ссылку в Safari или Chrome.';
+ let answered=false;
+ let timeout=setTimeout(()=>socket.close(),http?12000:3000);
+ socket.onopen=()=>{
+  clearTimeout(timeout);reason='Соединение открыто, но Orpheus не подтвердил вход.';
+  $('message').textContent=http?'Проверка кода по HTTP…':'Проверка кода…';timeout=setTimeout(()=>socket.close(),http?12000:4000);socket.send(code)
+ };
+ socket.onmessage=({data})=>{const m=JSON.parse(data);answered=true;
+  if(m.paired){clearTimeout(timeout);reason='';try{sessionStorage.setItem(sessionKey,m.ticket)}catch{}$('leave').hidden=false;$('pin').blur();$('pin').value='';$('pair').hidden=true;$('message').classList.add('online');$('message').textContent='Подключено'}
+  if(m.seq){const s=strips.get(m.bus);if(s?.pending===m.seq)s.pending=0}
+  if(m.logout){reason='Вы вышли из пульта';socket.close()}
+  if(m.status){let s=m.status;$('controls').hidden=false;
+   mixer(s.buses||[]);$('track').textContent=s.track||'Трек не выбран';const playing=s.state==='playing',paused=s.state==='paused';
+   $('play').dataset.cmd=playing?'pause':paused?'resume':'play';$('play').textContent=playing?'Пауза':paused?'Продолжить':'Пуск';
+   $('slide').textContent=s.doc?'Слайд '+s.doc.page+' из '+s.doc.total:'Презентация не открыта';
+   for(const b of document.querySelectorAll('[data-cmd]'))b.disabled=b.dataset.cmd.startsWith('slide.')?!s.doc:!s.player;
+  }
+  if(m.error){if(!$('pair').hidden){try{sessionStorage.removeItem(sessionKey)}catch{}}reason=m.error;$('message').textContent=m.error}if(m.ok){reason='';$('message').textContent='Подключено'}
+ };
+  socket.onclose=()=>{clearTimeout(timeout);ws=null;if(!answered&&!http){connect(code,true);return}mixer([]);$('message').classList.remove('online');$('leave').hidden=true;$('controls').hidden=true;$('pair').hidden=false;$('join').disabled=false;$('message').textContent=reason||'Связь прервана. Введите код для подключения.'};
+};
+$('pair').onsubmit=e=>{e.preventDefault();connect($('pin').value)};
+$('pin').oninput=e=>{if(/^\d{6}$/.test(e.target.value))connect(e.target.value)};
+$('leave').onclick=()=>{try{sessionStorage.removeItem(sessionKey)}catch{}if(ws?.readyState===WebSocket.OPEN)ws.send('logout')};
+try{const existing=sessionStorage.getItem(sessionKey);if(existing)connect(existing)}catch{}
+document.querySelectorAll('[data-cmd]').forEach(b=>b.onclick=()=>{if(ws?.readyState===WebSocket.OPEN)ws.send(b.dataset.cmd)});
+</script></html>

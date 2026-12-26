@@ -27,6 +27,7 @@ Rectangle {
         text: g.label
     }
     function start(item, mx, my, key, payload, label) {
+        if(g.dragging){g.Drag.cancel();g.dragging=false}
         const p = item.mapToItem(g.parent, mx, my)
         g.x = p.x - 10
         g.y = p.y - 14
@@ -36,7 +37,8 @@ Rectangle {
         g.dragging = true
     }
     function finish() {
-        if (g.dragging) g.Drag.drop()
-        g.dragging = false
+        try { if (g.dragging) g.Drag.drop() }
+        finally { g.dragging = false }
     }
+    function assetId() { return kindKey === "mediaFile" ? Backend.importFileNow(payload) : payload }
 }

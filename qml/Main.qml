@@ -190,6 +190,9 @@ C.ApplicationWindow {
                     onResizingChanged: if (!resizing) win.saveLayout()
 
                     LibraryPanel {
+                        id:libraryPanel
+                        musicPlayer:win.st.player?.id || ""
+                        onShowMusicPlayer:win.centerTab=2
                         visible: win.libraryVisible
                         C.SplitView.preferredWidth: Theme.s.sidebar
                         C.SplitView.minimumWidth: 180
@@ -222,7 +225,7 @@ C.ApplicationWindow {
                             currentIndex: win.centerTab
                             CueListView { ghost: ghost; editable: win.editable; selectedId: win.st.selectedId || "" }
                             BoardView { ghost: ghost; editable: win.editable; onEditRequested: { win.inspectorVisible = true; rightTabs.current = 0 } }
-                            PlayerView { st: win.st; ghost: ghost; editable: win.editable }
+                            PlayerView { id: playerPanel; st: win.st; ghost: ghost; editable: win.editable }
                             ScreensView { st: win.st; ghost: ghost; onIdentifyRequested: win.identifyMonitors() }
                             TimelineView { id: timelineView; ghost: ghost; editable: win.editable }
                         }
@@ -274,6 +277,7 @@ C.ApplicationWindow {
                     }
                 }
                 MixerPanel {
+                    id: mixerPanel
                     visible: win.mixerVisible
                     C.SplitView.preferredHeight: Theme.s.mixer
                     C.SplitView.minimumHeight: 96
@@ -329,6 +333,7 @@ C.ApplicationWindow {
     RecoveryDialog { id: recovery }
     EqualizerDialog { id: eqDialog }
     MidiDialog { id: midiDialog }
+    PhoneDialog { id: phoneDialog; playerId: win.st.player?.id || "" }
     // MIDI mappings bound to a context (cue list / player / presenter) follow the panel in use.
     readonly property string midiContext: presenterWin.active ? "presenter"
                                          : (win.showMode || win.centerTab === 0) ? "cue_list"
@@ -421,6 +426,7 @@ C.ApplicationWindow {
         case "notifications": notifications.open(); break
         case "plugins": plugins.open(); break
         case "settings": settings.open(); break
+        case "phone": phoneDialog.open(); break
         case "shortcuts": shortcuts.open(); break
         case "about": about.open(); break
         case "quit": Qt.quit(); break
@@ -461,6 +467,8 @@ C.ApplicationWindow {
             required property int displayIndex
             outputId: uid
             outputName: name
+            targetDeviceId: deviceId
+            targetDisplayIndex: displayIndex
             active: kind === "display" && enabled
             windowed: Backend.option("windowedOutputs") !== ""
         }
@@ -483,6 +491,7 @@ C.ApplicationWindow {
         target: Backend
         function onReply(kind, json) {
             if (kind === "projectChosen") { Qt.exit(0); return }   // sd-app opens the chosen project
+            if(kind!=="recent" && kind!=="recovery" && kind!=="warnings") return
             const v = JSON.parse(json)
             if (kind === "recent") win.recent = (v || []).filter(r => r.exists && r.path !== Backend.option("project"))
             if (kind === "recovery" && v) recovery.open()
@@ -525,6 +534,16 @@ C.ApplicationWindow {
         interval: 400
         onTriggered: {
             const view = win.shotView
+            if(view==="player-seek-load" && win.st.player) {
+                win.centerTab=2
+                win.send({kind:"player.play",target:win.st.player.id,playlist:null,item:null})
+                seekLoadCheck.start()
+            }
+            if (view === "mixer-new-bus") mixerPanel.openNewBusDialog()
+            if ((view === "player-slide-mix" || view === "player-slide-switch") && win.st.player) {
+                win.send({kind:"player.play", target:win.st.player.id, playlist:null, item:null})
+                mixCheck.start()
+            }
             if (view === "show") win.send({ kind: "app.mode", mode: "show" })
             if (view === "presenter") presenterWin.visible = true
             if (view === "presenter-doc") {
@@ -535,6 +554,14 @@ C.ApplicationWindow {
             }
             if (view === "board" || view.indexOf("board-") === 0) win.centerTab = 1
             if (view === "player" || view.indexOf("player-") === 0) win.centerTab = 2
+            if(view==="player-catalog"){shotTimer.interval=12000;shotTimer.restart();catalogCheck.start()}
+            if(view==="player-import" && win.st.player){
+                const dir=Backend.option("uiTest")
+                if(dir.startsWith("playlist-import:"))
+                    Backend.importUrls(JSON.stringify([dir.substring(16)]),"playlist:"+win.st.player.id+":"+win.st.player.playlist)
+            }
+            if ((view === "player-highlights" || view === "player-queue") && win.st.player)
+                win.send({ kind: "player.play", target: win.st.player.id, playlist:null, item:null })
             if (view === "timeline") win.centerTab = 4
             if (view === "timelineperf") { win.centerTab = 4; timelineView.runPerf() }
             if (view === "screens-media" || view === "layers-drop") win.centerTab = 3
@@ -555,6 +582,7 @@ C.ApplicationWindow {
             }
             if (view === "eq") win.openEqualizer("Master", qsTr("Master"))
             if (view === "settings") settings.open()
+            if (view === "phone") phoneDialog.open()
             if (view === "shortcuts") shortcuts.open()
             if (view === "plugins") plugins.open()
             if (view === "alerts") notifications.open()
@@ -579,15 +607,109 @@ C.ApplicationWindow {
         }
     }
     Timer {
+        id:catalogCheck;interval:120;repeat:true
+        property int stage:0
+        property int initial:0
+        onTriggered:{
+            const c=libraryPanel.catalog
+            if(!c||!c.tracks.length)return
+            if(stage===0){initial=playerPanel.trackCount;c.beginDrag(c,8,8,c.tracks[0]);stage++}
+            else if(stage===1){const p=playerPanel.mapToItem(ghost.parent,playerPanel.width*.25,playerPanel.height-35);ghost.x=p.x-10;ghost.y=p.y-14;stage++}
+            else if(stage===2){ghost.finish();stage++}
+            else if(stage===3 && playerPanel.trackCount===initial+1){Backend.log("catalog: internal drop OK");c.play(0);stage++}
+            else if(stage===4 && c.ready.length>=2){const s=JSON.parse(Backend.playerStatus(c.player));if(s.state==="playing"&&s.item===c.ready[0]){win.send({kind:"player.next",target:c.player,mode:"cut"});stage++}}
+            else if(stage===5 && JSON.parse(Backend.playerStatus(c.player)).item===c.ready[1]){Backend.log("catalog: native next OK");stop();shotTimer.interval=250;shotTimer.restart()}
+        }
+    }
+    Timer {
+        id: seekLoadCheck
+        interval: 100; repeat: true
+        property int stage: 0
+        property string firstItem: ""
+        property real targetUs: 0
+        property real issuedAt: 0
+        onTriggered: {
+            const pid=win.st.player.id, p=JSON.parse(Backend.playerStatus(pid))
+            if(p.state!=="playing" || !p.item || !p.duration_us)return
+            if(stage===0 && p.position_us>0){
+                firstItem=p.item; stage++; win.send({kind:"player.next",target:pid,mode:"cut"})
+            } else if(stage===1 && p.item!==firstItem && playerPanel.status.item===p.item){
+                issuedAt=Date.now();stage++
+                for(const frac of [.8,.2,.6]){
+                    targetUs=Math.round(p.duration_us*frac)
+                    win.send({kind:"player.seek",target:pid,position_us:targetUs})
+                }
+            } else if(stage===2 && p.position_us>=targetUs && p.position_us-targetUs<3000000){
+                Backend.log("seek-load: last destination reached after "+(Date.now()-issuedAt)+" ms")
+                stage++
+            } else if(stage===3 && p.item!==firstItem && playerPanel.status.item===p.item
+                      && playerPanel.bars.some(v=>v>0) && playerPanel.scores.some(v=>v[0]>0 || v[1]>0)){
+                Backend.log("seek-load: next track has waveform and highlights: "+playerPanel.bars.length+"/"+playerPanel.scores.length)
+                stop();shotTimer.interval=250;shotTimer.restart()
+            }
+        }
+    }
+    Timer {
+        id: mixCheck
+        interval: 250; repeat: true
+        property bool opened: false
+        property int stage: 0
+        property int initialPage: 0
+        property string firstItem: ""
+        property int stableTicks: 0
+        onTriggered: {
+            const player=JSON.parse(Backend.playerStatus(win.st.player.id))
+            if (!opened && player.position_us>250000) {
+                const doc=JSON.parse(Backend.rowsOf("cues")).find(r=>r.kind==="document")
+                if(doc) win.send({kind:"cue.start",cue:{id:doc.id}})
+                opened=true
+            } else if(opened) {
+                const m=JSON.parse(Backend.meters())
+                if (win.shotView==="player-slide-switch") {
+                    const pid=win.st.player.id, page=win.st.doc?.page
+                    const wave=playerPanel.bars.length>0 && JSON.parse(playerPanel.waveRequest)[1]===player.item
+                    const music=m.Music?.peakL>0, slide=m.Presentation?.peakL>0
+                    const cmd=(kind,extra)=>win.send(Object.assign({kind:kind,target:pid},extra||{}))
+                    const mode=v=>cmd("player.mode",{playlist:null,mode:v})
+                    const nav=k=>win.send({kind:k,target:"presenter"})
+                    const good=slide && wave && (stage===2 ? (!music && player.state==="paused") : (music && player.state==="playing"))
+                        && (stage===0 || (stage===1 ? page===initialPage+1 && firstItem!==player.item : page===initialPage))
+                        && (stage!==3 || player.position_us>5000000)
+                    stableTicks=good ? stableTicks+1 : 0
+                    if(stableTicks<3)return
+                    Backend.log("transport mix step "+stage+": page "+page+", item "+player.item+", bars "+playerPanel.bars.length)
+                    stableTicks=0
+                    if(stage===0){firstItem=player.item;initialPage=page;mode("shuffle");cmd("player.next",{mode:"cut"});nav("doc.next")}
+                    if(stage===1){cmd("player.pause",{fade_us:0});mode("repeat_one");nav("doc.prev")}
+                    if(stage===2){cmd("player.seek",{position_us:5000000});cmd("player.resume");mode("sequential")}
+                    if(stage===3){stop();shotTimer.interval=300;shotTimer.restart()}
+                    stage++
+                    return
+                }
+                if (m.Music?.rmsL>0 && m.Presentation?.rmsL>0 && m.Master?.rmsL>0 && player.state==="playing") {
+                    Backend.log("slide and music active: "+JSON.stringify({position:player.position_us,music:m.Music.rmsL,presentation:m.Presentation.rmsL,master:m.Master.rmsL}))
+                    stop(); shotTimer.interval=300; shotTimer.restart()
+                }
+            }
+        }
+    }
+    Timer {
         id: shotTimer
-        interval: 1500
+        interval: win.shotView === "player-seek-load" || win.shotView === "player-slide-switch" ? 75000 : win.shotView === "player-slide-mix" ? 45000 : win.shotView === "player-highlights" || win.shotView === "player-import" ? 3500 : 1500
         onTriggered: {
             const path = Backend.option("screenshot")
             const w = win.shotView.indexOf("presenter") === 0 ? presenterWin : win
             if (win.shotView === "presenter-doc") Backend.log("presenter-doc: doc " + JSON.stringify(win.st.doc))
+            if (win.shotView === "player-highlights") Backend.log("highlight graph samples: " + playerPanel.scores.length)
+            if(win.shotView==="player-import") Backend.log("playlist import rows: "+playerPanel.trackCount)
+            if(win.shotView==="player-queue") Backend.log("upcoming tracks: "+playerPanel.queueCount)
             if (WindowGrabber.grab(w, path)) Backend.log("screenshot saved: " + path)
             else Backend.log("screenshot: cannot grab/write " + path)
-            Qt.quit()
+            // External browser smoke test: keep the photographed pairing session
+            // alive long enough to verify the URL and PIN from the rendered UI.
+            if (win.shotView==="phone" && Backend.option("uiTest")==="phone-live") phoneTestExit.start()
+            else Qt.quit()
         }
     }
+    Timer { id: phoneTestExit; interval: 15000; onTriggered: Qt.quit() }
 }

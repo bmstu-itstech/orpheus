@@ -12,8 +12,14 @@ use crate::util::{default_qmake, run, which, workspace_root};
 
 /// Arguments for `ISCC` (defines consumed by `orpheus.iss`).
 pub fn iscc_args(version: &str, source: &Path, out: &Path, icon: &Path, iss: &Path) -> Vec<String> {
+    let (arch_suffix, arch_allowed) = match std::env::consts::ARCH {
+        "aarch64" => ("arm64", "arm64"),
+        _ => ("x64", "x64compatible"),
+    };
     vec![
         format!("/DAppVersion={version}"),
+        format!("/DArchSuffix={arch_suffix}"),
+        format!("/DArchAllowed={arch_allowed}"),
         format!("/DSourceDir={}", source.display()),
         format!("/DOutputDir={}", out.display()),
         format!("/DIconFile={}", icon.display()),
@@ -23,7 +29,15 @@ pub fn iscc_args(version: &str, source: &Path, out: &Path, icon: &Path, iss: &Pa
 
 /// File name of the installer produced by `orpheus.iss`.
 pub fn setup_name(version: &str) -> String {
-    format!("orpheus-{version}-setup.exe")
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        _ => "x64",
+    };
+    format!("Orpheus-{version}-windows-{arch}-setup.exe")
+}
+
+pub fn find_windeployqt() -> Option<PathBuf> {
+    find_tool(&["windeployqt", "windeployqt6"])
 }
 
 fn find_tool(names: &[&str]) -> Option<PathBuf> {
@@ -166,18 +180,34 @@ mod tests {
             Path::new("o.iss"),
         );
         assert_eq!(a[0], "/DAppVersion=0.1.0");
+        assert!(a.iter().any(|s| s.starts_with("/DArchSuffix=")));
         assert!(a.iter().any(|s| s.starts_with("/DSourceDir=")));
         assert!(a.iter().any(|s| s.starts_with("/DIconFile=")));
         assert_eq!(a.last().map(String::as_str), Some("o.iss"));
-        assert_eq!(setup_name("0.1.0"), "orpheus-0.1.0-setup.exe");
+        let expected_arch = if std::env::consts::ARCH == "aarch64" {
+            "arm64"
+        } else {
+            "x64"
+        };
+        assert_eq!(
+            setup_name("0.1.0"),
+            format!("Orpheus-0.1.0-windows-{expected_arch}-setup.exe")
+        );
     }
 
     #[test]
     fn bld_23_iss_script_matches_the_xtask_contract() {
         let iss = std::fs::read_to_string(workspace_root().join("packaging/windows/orpheus.iss"))
             .unwrap();
-        assert!(iss.contains("OutputBaseFilename=orpheus-{#AppVersion}-setup"));
-        for d in ["AppVersion", "SourceDir", "OutputDir", "IconFile"] {
+        assert!(iss.contains("OutputBaseFilename=Orpheus-{#AppVersion}-windows-{#ArchSuffix}-setup"));
+        for d in [
+            "AppVersion",
+            "ArchSuffix",
+            "ArchAllowed",
+            "SourceDir",
+            "OutputDir",
+            "IconFile",
+        ] {
             assert!(iss.contains(d), "script lacks {d}");
         }
         assert!(

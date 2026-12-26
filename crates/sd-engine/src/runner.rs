@@ -1,6 +1,7 @@
 //! The Show Runner state machine (§14.2, §14.3, §14.7, §14.9).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use sd_core::engines::{
     AudioEngine, AudioEvent, DocEvent, DocumentEngine, LayerSlot, Ramp, Transition, VideoEngine,
@@ -70,6 +71,7 @@ pub(crate) struct CueRun {
 /// Document state per layer slot (DOC-16/17).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DocState {
+    pub edition: sd_model::event::DocEdition,
     pub asset: sd_model::ids::AssetId,
     pub page: u32,
     pub total: u32,
@@ -79,6 +81,19 @@ pub struct DocState {
     pub owner: Option<CueId>,
     /// DOC-13: transition used when navigating between pages.
     pub page_transition: sd_core::engines::Transition,
+}
+impl DocState {
+    pub(crate) fn page_event(&self, slot: &LayerSlot) -> RuntimeEvent {
+        RuntimeEvent::DocPage {
+            target: format!("{}/{}", slot.screen, slot.layer + 1),
+            asset: Some(self.asset.clone()),
+            page: self.page,
+            total: self.total,
+            black: self.black,
+            white: self.white,
+            edition: self.edition.clone(),
+        }
+    }
 }
 
 /// Active quiz timer state per layer slot.
@@ -137,6 +152,8 @@ pub struct ShowRunner {
     pub(crate) layer_media: HashMap<LayerSlot, crate::layers::LayerMedia>,
     /// Active slide movies, including silent GIF loops.
     pub(crate) slide_audio: HashMap<LayerSlot, Option<VoiceId>>,
+    // Transport pause is independent of the screen's freeze flag.
+    pub(crate) slide_paused: HashMap<LayerSlot, bool>,
     /// Telemetry keys `layer.<id>` published last time (cleared when emptied).
     pub(crate) layer_published: HashSet<String>,
     /// TRG-01 time-of-day / show-start triggers.
@@ -187,6 +204,7 @@ impl ShowRunner {
             tl: Default::default(),
             layer_media: HashMap::new(),
             slide_audio: HashMap::new(),
+            slide_paused: HashMap::new(),
             layer_published: HashSet::new(),
             triggers: Default::default(),
             vs: Default::default(),
@@ -292,9 +310,18 @@ impl ShowRunner {
                     "position_us": pos.map(TimeUs::as_micros),
                     "duration_us": dur.map(TimeUs::as_micros),
                     "stop_after_current": p.stop_after_current(),
+                    "playlist_modes":p.mode_overrides(),
                 }));
         }
         let hub = std::sync::Arc::clone(hub);
+        let slide = self
+            .presenter_doc()
+            .map(|d| serde_json::json!({"page":d.page,"total":d.total}))
+            .unwrap_or_default();
+        let slot = hub.slot("presenter.slide");
+        if slot.get().as_deref() != Some(&slide) {
+            slot.set(slide);
+        }
         self.publish_layer_telemetry(&hub);
     }
 
@@ -425,6 +452,11 @@ impl ShowRunner {
                     e.to_string(),
                     "Check audio devices in Settings.",
                 );
+            } else if let Some((hub, _)) = &self.telemetry {
+                hub.bus_gains
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clear();
             }
         }
         if all
@@ -484,6 +516,20 @@ impl ShowRunner {
             }
         }
         self.arm_upcoming();
+    }
+
+    pub(crate) fn presentation_progress(&mut self, asset: &AssetId, progress: f32, done: bool) {
+        self.out.push(Event::JobProgress {
+            job: sd_model::ids::JobId::from_raw(format!("presentation:{asset}")),
+            label: self
+                .doc
+                .asset(asset)
+                .map(|a| a.display_name().to_owned())
+                .unwrap_or_default(),
+            progress,
+            done,
+            error: None,
+        });
     }
 
     // ───────────────────────────── GO & continue ─────────────────────────────
@@ -782,6 +828,7 @@ impl ShowRunner {
         self.quiz_timers.clear();
         self.timelines_stop_all(fade);
         self.clear_manual_layers(fade);
+        self.slide_paused.clear();
         for (slot, voice) in std::mem::take(&mut self.slide_audio) {
             if let Some(v) = voice {
                 self.e.audio.stop(v, fade);
@@ -1389,11 +1436,28 @@ impl ShowRunner {
         }
         for ev in self.e.docs.poll() {
             match ev {
-                DocEvent::Opened { asset, info } => self.doc_opened(&asset, info.pages),
-                DocEvent::Failed { error, hint, .. } => {
+                DocEvent::StillsReady { asset, info } => self.doc_opened(&asset, info.pages),
+                DocEvent::Opened { asset, info } => {
+                    self.presentation_progress(&asset, 1., true);
+                    self.doc_opened(&asset, info.pages)
+                }
+                DocEvent::Reloaded {
+                    asset,
+                    previous_ids,
+                    info,
+                } => {
+                    self.presentation_progress(&asset, 1., true);
+                    self.finish_doc_reload(&asset, Some((&previous_ids, &info)))
+                }
+                DocEvent::Failed { asset, error, hint } => {
+                    self.presentation_progress(&asset, 0., true);
+                    self.finish_doc_reload(&asset, None);
                     self.alert(AlertLevel::Error, "doc.failed", error, hint)
                 }
-                DocEvent::Progress { .. } | DocEvent::PageReady { .. } => {}
+                DocEvent::Progress { asset, progress } => {
+                    self.presentation_progress(&asset, progress, false)
+                }
+                DocEvent::PageReady { .. } => {}
             }
         }
     }
@@ -1462,11 +1526,14 @@ impl ShowRunner {
     }
 
     fn slot_finished(&mut self, slot: &LayerSlot) {
-        self.slot_content_ended(slot);
         // The movie is an object on this slide, not the end of the document cue.
         if self.docs.contains_key(slot) {
+            // Slide audio has the same container duration and ends naturally.
+            // A queued finish from the previous picture has only a slot id:
+            // it must not silence the slide now occupying that slot.
             return;
         }
+        self.slot_content_ended(slot);
         self.layer_finished(slot);
         if let Some(id) = self.slot_owner.get(slot).cloned() {
             self.finish_cue(&id, CueState::Finished);
@@ -1500,6 +1567,46 @@ impl RuntimeHandler for ShowRunner {
         self.remap_slots(&old, doc);
         self.doc = std::sync::Arc::clone(doc);
         self.sync_document(changes);
+        for p in &doc.players {
+            if let Some(prev) = old.player_by_id(&p.id)
+                && !Arc::ptr_eq(prev, p)
+                && let Some(runtime) = self.players.get_mut(&p.id)
+                && runtime.sync_catalog_tail(prev, p)
+            {
+                self.out
+                    .push(Event::RuntimeChanged(RuntimeEvent::PlayerQueue {
+                        player: p.id.clone(),
+                        queue: runtime.queue(),
+                    }));
+            }
+        }
+        if !Arc::ptr_eq(&old.library, &doc.library) {
+            for a in &doc.library.assets {
+                if a.kind == sd_model::entities::AssetKind::Pptx && old.asset(&a.id).is_none() {
+                    match self.path(a).and_then(|p| {
+                        self.e
+                            .docs
+                            .open(&a.id, &p)
+                            .map_err(|e| CommandError::invalid(e.to_string()))
+                    }) {
+                        Ok(None) => self.presentation_progress(&a.id, 0., false),
+                        Err(e) => self.alert(
+                            AlertLevel::Warning,
+                            "doc.prepare",
+                            e.to_string(),
+                            "Check the presentation file.",
+                        ),
+                        Ok(Some(_)) => {}
+                    }
+                }
+            }
+            for a in &old.library.assets {
+                if a.kind == sd_model::entities::AssetKind::Pptx && doc.asset(&a.id).is_none() {
+                    self.e.docs.close(&a.id);
+                    self.presentation_progress(&a.id, 1., true);
+                }
+            }
+        }
     }
 
     fn state_events(&self) -> Vec<RuntimeEvent> {
@@ -1556,14 +1663,7 @@ impl RuntimeHandler for ShowRunner {
         let mut docs: Vec<_> = self.docs.iter().collect();
         docs.sort_by_key(|(slot, _)| Some(*slot) == self.presenter.as_ref());
         for (slot, d) in docs {
-            v.push(RuntimeEvent::DocPage {
-                target: format!("{}/{}", slot.screen, slot.layer + 1),
-                asset: Some(d.asset.clone()),
-                page: d.page,
-                total: d.total,
-                black: d.black,
-                white: d.white,
-            });
+            v.push(d.page_event(slot));
         }
         v
     }

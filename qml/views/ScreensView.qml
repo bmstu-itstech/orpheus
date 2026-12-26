@@ -306,9 +306,9 @@ Rectangle {
                         DropArea {
                             id: previewDrop
                             anchors.fill: parent
-                            keys: ["asset"]
+                            keys: ["asset","mediaFile"]
                             onDropped: (d) => {
-                                if (sv.curLayer) sv.playOn(sv.curLayer.uid, d.source.payload)
+                                if (sv.curLayer) { const asset=d.source.assetId(); if(asset) sv.playOn(sv.curLayer.uid,asset) }
                                 d.accept()
                             }
                         }

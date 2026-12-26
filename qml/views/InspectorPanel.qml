@@ -642,8 +642,7 @@ Item {
                                     if (cur && !out.some(o => o.value === cur)) out.push({ value: cur, text: cur + " " + qsTr("(missing)") })
                                     return out.length > 0 ? out : [
                                         { value: "Music", text: qsTr("Music") },
-                                        { value: "Speech", text: qsTr("Speech") },
-                                        { value: "SFX", text: qsTr("SFX") },
+                                        { value: "Presentation", text: qsTr("Presentation") },
                                         { value: "Master", text: qsTr("Master") }
                                     ]
                                 }

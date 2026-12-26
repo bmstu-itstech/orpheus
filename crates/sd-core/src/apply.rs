@@ -117,6 +117,30 @@ pub fn apply_edit(doc: &mut Document, cmd: &C) -> R {
             Ok(vec![DocChange::Project])
         }
         C::Batch { commands, .. } => {
+            // Bulk media import. Check IDs with one index rather than scanning the
+            // library and the accumulated change list once for every track.
+            if commands.len() > 1 && commands.iter().all(|c| matches!(c, C::AssetAdd { .. })) {
+                let mut ids: std::collections::HashSet<_> =
+                    doc.library.assets.iter().map(|a| &a.id).collect();
+                for c in commands {
+                    if let C::AssetAdd { asset } = c
+                        && !ids.insert(&asset.id)
+                    {
+                        return Err(CommandError::conflict(format!(
+                            "asset `{}` already exists",
+                            asset.id
+                        )));
+                    }
+                }
+                let lib = Arc::make_mut(&mut doc.library);
+                lib.assets.reserve(commands.len());
+                for c in commands {
+                    if let C::AssetAdd { asset } = c {
+                        lib.assets.push(asset.clone());
+                    }
+                }
+                return Ok(vec![DocChange::Library(None)]);
+            }
             let mut all = Vec::new();
             for c in commands {
                 for ch in apply_edit(doc, c)? {
@@ -152,6 +176,14 @@ pub fn apply_edit(doc: &mut Document, cmd: &C) -> R {
 
         // ── buses
         C::BusAdd { bus } => {
+            if bus
+                .name
+                .eq_ignore_ascii_case(sd_model::entities::Buses::PRESENTATION)
+            {
+                return Err(CommandError::invalid(
+                    "the presentation strip already exists",
+                ));
+            }
             ensure_unique(
                 doc.buses.buses.iter().any(|b| b.id == bus.id),
                 "bus",
@@ -168,10 +200,30 @@ pub fn apply_edit(doc: &mut Document, cmd: &C) -> R {
         }
         C::BusUpdate { bus } => {
             let b = Arc::make_mut(&mut doc.buses);
+            if let Some(old) = b.buses.iter().find(|x| x.id == bus.id) {
+                let reserved = sd_model::entities::Buses::PRESENTATION;
+                if old.name.eq_ignore_ascii_case(reserved)
+                    != bus.name.eq_ignore_ascii_case(reserved)
+                    || (old.name.eq_ignore_ascii_case(reserved) && bus.parent != old.parent)
+                {
+                    return Err(CommandError::invalid(
+                        "the presentation strip has a reserved name and route",
+                    ));
+                }
+            }
             replace_by_id(&mut b.buses, |x| &x.id, bus.clone(), "bus", |i| s(i))?;
             Ok(vec![DocChange::Buses])
         }
         C::BusRemove { id } => {
+            if doc.buses.buses.iter().any(|b| {
+                &b.id == id
+                    && b.name
+                        .eq_ignore_ascii_case(sd_model::entities::Buses::PRESENTATION)
+            }) {
+                return Err(CommandError::invalid(
+                    "the presentation strip cannot be removed",
+                ));
+            }
             if doc
                 .buses
                 .buses
@@ -271,6 +323,27 @@ pub fn apply_edit(doc: &mut Document, cmd: &C) -> R {
             pl.items = items;
             Ok(vec![DocChange::Player(player.clone())])
         }
+        C::PlaylistMove { player, id, before } => {
+            let p = player_mut(doc, player)?;
+            let locate = |key: &PlaylistId| {
+                p.playlists
+                    .iter()
+                    .position(|pl| &pl.id == key)
+                    .ok_or_else(|| CommandError::not_found("playlist", key.as_str()))
+            };
+            let from = locate(id)?;
+            let gap = before
+                .as_ref()
+                .map(locate)
+                .transpose()?
+                .unwrap_or(p.playlists.len());
+            let to = gap - usize::from(from < gap);
+            if from != to {
+                let playlist = p.playlists.remove(from);
+                p.playlists.insert(to, playlist);
+            }
+            Ok(vec![DocChange::Player(player.clone())])
+        }
         C::PlaylistRemove { player, id } => {
             let p = player_mut(doc, player)?;
             let removed = remove_by_id(&mut p.playlists, |x| &x.id, id, "playlist", |i| s(i))?;
@@ -295,6 +368,16 @@ pub fn apply_edit(doc: &mut Document, cmd: &C) -> R {
             let pl = playlist_mut(p, playlist)?;
             unlocked(pl)?;
             let at = idx_or_end(*index, pl.items.len());
+            // Copies next to the source compare equal for both display/sort keys.
+            if !items.is_empty()
+                && !pl
+                    .items
+                    .get(..at)
+                    .and_then(|prefix| prefix.last())
+                    .is_some_and(|prev| items.iter().all(|it| it.asset == prev.asset))
+            {
+                pl.sort_mode = None;
+            }
             for (k, it) in items.iter().enumerate() {
                 pl.items.insert(at + k, it.clone());
             }
@@ -323,12 +406,33 @@ pub fn apply_edit(doc: &mut Document, cmd: &C) -> R {
             Ok(vec![DocChange::Player(player.clone())])
         }
         C::PlaylistItemsMove {
+            sort_mode,
             player,
             ids,
             to_playlist,
             index,
         } => {
             let p = player_mut(doc, player)?;
+            // Sorting submits a permutation of this playlist. Apply it in one pass
+            // instead of searching and shifting the remaining rows for each item.
+            if sort_mode.is_some() && *index == Some(0) {
+                let target = playlist_mut(p, to_playlist)?;
+                unlocked(target)?;
+                let wanted: std::collections::HashSet<_> = ids.iter().collect();
+                if ids.len() != target.items.len()
+                    || wanted.len() != ids.len()
+                    || !target.items.iter().all(|i| wanted.contains(&i.id))
+                {
+                    return Err(CommandError::invalid("playlist changed while sorting"));
+                }
+                let mut items: std::collections::HashMap<_, _> =
+                    target.items.drain(..).map(|i| (i.id.clone(), i)).collect();
+                target
+                    .items
+                    .extend(ids.iter().filter_map(|id| items.remove(id)));
+                target.sort_mode = sort_mode.clone();
+                return Ok(vec![DocChange::Player(player.clone())]);
+            }
             if p.playlists.iter().any(|pl| {
                 pl.locked && (pl.id == *to_playlist || pl.items.iter().any(|i| ids.contains(&i.id)))
             }) {
@@ -354,6 +458,7 @@ pub fn apply_edit(doc: &mut Document, cmd: &C) -> R {
                 return Err(CommandError::not_found("playlist item", "…"));
             }
             let target = playlist_mut(p, to_playlist)?;
+            target.sort_mode = sort_mode.clone();
             let at = target_index.min(target.items.len());
             for (k, it) in moving.into_iter().enumerate() {
                 target.items.insert(at + k, it);

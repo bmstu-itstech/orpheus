@@ -147,6 +147,8 @@ pub struct MidiStatus {
 /// Page count and speaker notes of a document (DOC-21).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct DocSummary {
+    pub handle: String,
+    pub source: String,
     pub pages: u32,
     pub notes: Vec<String>,
     pub warnings: Vec<String>,
@@ -212,6 +214,54 @@ pub trait ShellServices: Send + Sync {
 }
 
 pub trait UiServices: Send + Sync {
+    fn music_downloads(&self) -> Vec<serde_json::Value> {
+        vec![]
+    }
+    fn import_yandex_many(&self, links: &[String]) -> Vec<Result<Asset, String>> {
+        links.iter().map(|u| self.import_yandex(u)).collect()
+    }
+    fn music_catalog(&self, _: &str, _: &str, _: usize) -> Result<Vec<serde_json::Value>, String> {
+        Err("Каталог недоступен".into())
+    }
+    fn music_prepare(&self, _: &str, _: &str, _: &str) -> Result<serde_json::Value, String> {
+        Err("Плеер недоступен".into())
+    }
+    fn yandex_token(&self, _: String) {}
+    fn import_yandex(&self, _: &str) -> Result<Asset, String> {
+        Err("Яндекс Музыка недоступна".into())
+    }
+    fn phone_remote(&self, _player: &str, _stop: bool) -> serde_json::Value {
+        serde_json::json!({"error":"Пульт недоступен"})
+    }
+    fn entry_enabled(&self) -> bool {
+        false
+    }
+    fn reserve_audio_job(&self, _key: &str) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        Default::default()
+    }
+    fn analysis_job(
+        &self,
+        player: &str,
+        item: &str,
+        _cancel: &std::sync::atomic::AtomicBool,
+    ) -> Vec<[u8; 3]> {
+        self.highlights(player, item)
+    }
+    fn waveform_job(
+        &self,
+        player: &str,
+        item: &str,
+        _cancel: &std::sync::atomic::AtomicBool,
+        preview: &mut dyn FnMut(Vec<u8>),
+    ) -> Vec<u8> {
+        self.waveform_progress(player, item, preview)
+    }
+    fn highlights_enabled(&self) -> bool {
+        false
+    }
+    fn highlights(&self, _player: &str, _item: &str) -> Vec<[u8; 3]> {
+        vec![]
+    }
     /// Probe files and build library assets (kind by probe/extension). One result per path;
     /// `Err` carries a "what happened → what to do" message.
     fn import_files(&self, paths: &[PathBuf]) -> Vec<Result<Asset, String>>;
@@ -219,6 +269,17 @@ pub trait UiServices: Send + Sync {
     fn page_image(&self, asset: &AssetId, page: u32, max_px: u32) -> Option<RgbaImage>;
     /// Page count and notes of a document asset (may start a conversion; `None` until ready).
     fn doc_summary(&self, asset: &AssetId) -> Option<DocSummary>;
+    fn waveform(&self, _player: &str, _item: &str) -> Vec<u8> {
+        Vec::new()
+    }
+    fn waveform_progress(
+        &self,
+        player: &str,
+        item: &str,
+        _preview: &mut dyn FnMut(Vec<u8>),
+    ) -> Vec<u8> {
+        self.waveform(player, item)
+    }
     /// Save the project (DAT-02); `Ok` carries a short status line.
     fn save(&self) -> Result<String, String>;
     /// Run the pre-show checklist with the displays Qt sees (in Qt's order, main display
@@ -246,7 +307,7 @@ pub trait UiServices: Send + Sync {
         Vec::new()
     }
     /// Embedded cover art of an audio file: `(mime type, bytes)` (player view).
-    fn cover_art(&self, _path: &Path) -> Option<(String, Vec<u8>)> {
+    fn cover_art(&self, _player: &str, _item: &str) -> Option<(String, Vec<u8>)> {
         None
     }
     /// MIDI subsystem state (CTL-44); `ports` = also enumerate the OS ports (slower).

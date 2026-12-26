@@ -18,6 +18,7 @@ pub mod keyboard;
 pub mod mapping;
 pub mod midi;
 pub mod osc;
+pub mod phone;
 pub mod ratelimit;
 pub mod sink;
 pub mod surface;

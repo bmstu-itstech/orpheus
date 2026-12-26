@@ -13,6 +13,7 @@ use sd_model::ids::{
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DocPage {
+    pub edition: sd_model::event::DocEdition,
     pub target: String,
     pub asset: Option<AssetId>,
     pub page: u32,
@@ -112,8 +113,10 @@ impl RuntimeView {
                 total,
                 black,
                 white,
+                edition,
             } => {
                 let dp = DocPage {
+                    edition: edition.clone(),
                     target: target.clone(),
                     asset: asset.clone(),
                     page: *page,
@@ -182,6 +185,7 @@ mod tests {
             mode: AppMode::Show,
         });
         v.apply(&RuntimeEvent::DocPage {
+            edition: Default::default(),
             target: "presenter".into(),
             asset: None,
             page: 3,
@@ -204,6 +208,7 @@ mod tests {
     fn doc_31_layer_doc_page_becomes_the_document_under_control() {
         let mut v = RuntimeView::default();
         v.apply(&RuntimeEvent::DocPage {
+            edition: Default::default(),
             target: "Main/2".into(),
             asset: None,
             page: 2,

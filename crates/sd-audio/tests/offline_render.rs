@@ -12,6 +12,26 @@ use sd_model::TimeUs;
 use sd_model::entities::Curve;
 
 #[test]
+fn last_seek_survives_a_saturated_command_queue() {
+    let dir = temp_dir("deferred-seek");
+    let f = wav(&dir, "music.wav", RATE, 1, RATE * 5, |_| 0.3);
+    let (mut e, b) = engine(false);
+    let music = bus(&b, "Music");
+    let v = e.start(spec(&f, &music)).unwrap();
+    e.render(RATE / 4);
+    // The offline device only drains commands when rendered.
+    for _ in 0..5000 {
+        e.set_bus_gain(&music, 0., Ramp::INSTANT);
+    }
+    for sec in [1, 3, 2] {
+        e.seek(v, TimeUs::from_secs(sec));
+    }
+    let samples = e.render(RATE / 4);
+    assert!(rms(&samples) > 0.1);
+    assert!((2_000_000..2_260_000).contains(&e.position(v).unwrap().as_micros()));
+}
+
+#[test]
 fn aud_37_fades_gain_changes_seek_and_stop_are_click_free() {
     let dir = temp_dir("click");
     // DC is the worst case for gain steps: any discontinuity shows as a sample delta.
@@ -44,6 +64,54 @@ fn aud_37_fades_gain_changes_seek_and_stop_are_click_free() {
         "{ev:?}"
     );
     assert!(!e.is_alive(v));
+}
+
+#[test]
+fn paused_seek_burst_resumes_at_last_target_without_playing_stale_audio() {
+    let dir = temp_dir("pause-seek-burst");
+    let f = wav(&dir, "regions.wav", RATE, 1, RATE * 4, |i| {
+        if i >= RATE * 3 { 0.6 } else { -0.4 }
+    });
+    let (mut e, b) = engine(false);
+    let v = e.start(spec(&f, &bus(&b, "Music"))).unwrap();
+    e.render(RATE / 8);
+    e.seek(v, TimeUs::from_secs(2));
+    e.pause(v, Ramp::INSTANT);
+    for ms in [2500, 1000, 2250, 3000] {
+        e.seek(v, TimeUs::from_millis(ms));
+    }
+    let paused = e.render(RATE / 8);
+    assert!(
+        paused[paused.len() - 512..]
+            .iter()
+            .all(|s| s.abs() < 0.0001),
+        "seek during the pause fade resumed playback"
+    );
+    e.resume(v, Ramp::INSTANT);
+    let out = left(&e.render(RATE / 20));
+    assert!(
+        out[out.len() - 1] > 0.5,
+        "last target audible in first 50 ms of rendered audio"
+    );
+    assert!(e.is_alive(v));
+}
+
+#[test]
+fn seek_with_less_than_a_fade_buffered_plays_the_new_source() {
+    let dir = temp_dir("seek-tail");
+    let f = wav(&dir, "tail.wav", RATE, 1, RATE, |i| {
+        if i < RATE / 2 { 0.4 } else { -0.4 }
+    });
+    let (mut e, b) = engine(false);
+    let v = e.start(spec(&f, &bus(&b, "Music"))).unwrap();
+    e.render(RATE - RATE / 1000);
+    e.seek(v, TimeUs::from_millis(250));
+    let out = left(&e.render(RATE / 10));
+    assert!(
+        out[out.len() - 1] > 0.3,
+        "the selected section must be audible"
+    );
+    assert!(e.is_alive(v));
 }
 
 #[test]
@@ -366,6 +434,48 @@ fn aud_40_65_bus_mute_solo_gain_and_test_signal() {
 }
 
 #[test]
+fn master_spectrum_follows_output_tone_and_master_mute() {
+    use std::{sync::atomic::Ordering, thread, time::Duration};
+    let hub = sd_core::telemetry::TelemetryHub::new();
+    let mut e = sd_audio::OfflineAudioEngine::new(AudioConfig::default(), hub.clone()).unwrap();
+    let b = buses(false);
+    e.configure(&b, &Default::default()).unwrap();
+    e.test_signal(&bus(&b, "Music"), Some(sd_model::command::TestSignal::Sine));
+    hub.spectrum_visible.store(true, Ordering::Relaxed);
+    let wait = |e: &mut sd_audio::OfflineAudioEngine, muted| {
+        let start = Instant::now();
+        loop {
+            e.render(4096);
+            thread::sleep(Duration::from_millis(10));
+            if let Some(bands) = hub.master_spectrum.get() {
+                if bands.len() == 256 {
+                    if muted && bands.iter().all(|db| *db == -72.0) {
+                        break;
+                    }
+                    // FFT resolution and rounding of narrow band edges allow adjacent bins.
+                    let k = (25.0_f32.ln() / 500.0_f32.ln() * bands.len() as f32) as usize;
+                    let peak = bands[k - 2..=k + 2].iter().copied().fold(-72., f32::max);
+                    if !muted
+                        && (-20.0..-17.5).contains(&peak)
+                        && bands.iter().all(|db| *db <= peak)
+                    {
+                        break;
+                    }
+                }
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(2),
+                "{:?}",
+                hub.master_spectrum.get()
+            );
+        }
+    };
+    wait(&mut e, false);
+    e.set_bus_mute(&bus(&b, "Master"), true);
+    wait(&mut e, true);
+}
+
+#[test]
 fn aud_52_meters_are_published_to_telemetry() {
     let dir = temp_dir("meter");
     let f = wav(&dir, "m.wav", RATE, 2, RATE * 3, sine(300.0, 0.5, RATE));
@@ -434,6 +544,9 @@ fn vid_40_clock_locked_voice_skips_late_part_to_stay_on_the_clock() {
         s.at = Some(TimeUs::from_samples(now - late, RATE_U32));
         s.clock_locked = locked;
         e.start(s).unwrap();
+        // The virtual clock runs faster than real IO. Buffer the simulated 100 ms
+        // lateness plus the observation block before advancing it.
+        e.wait_for_io(late as usize + 2048);
         let l = left(&e.render(RATE / 2));
         // after the anti-click fade-in (5 ms) the content is the planned position
         let k = 1_000usize;

@@ -198,6 +198,97 @@ pub fn compute_peaks(path: &Path, cancel: &AtomicBool) -> Result<Peaks, AudioErr
     })
 }
 
+/// Player overview: average stereo power per time bin, not its loudest sample.
+/// Compact pairs of bins if a decoder has no (or underestimates) frame count.
+pub fn loudness_bars(path: &Path, cancel: &AtomicBool) -> Result<Vec<u8>, AudioError> {
+    loudness_bars_progress(path, cancel, &mut |_| {})
+}
+
+/// Publish the decoded prefix on its final time axis while the rest is still loading.
+pub fn loudness_bars_progress(
+    path: &Path,
+    cancel: &AtomicBool,
+    preview: &mut dyn FnMut(Vec<u8>),
+) -> Result<Vec<u8>, AudioError> {
+    const BINS: usize = 512;
+    crate::io::priority::analysis_turn(|| !cancel.load(Ordering::Relaxed))?;
+    let mut dec = open_decoder(path)?;
+    let mut span = dec
+        .format()
+        .total_frames
+        .unwrap_or(0)
+        .div_ceil(BINS as u64)
+        .max(1);
+    let mut bins: Vec<(f64, u64)> = Vec::with_capacity(BINS);
+    let mut buf = Vec::new();
+    let total = dec.format().total_frames.unwrap_or(0);
+    let mut last = None;
+    loop {
+        crate::io::priority::analysis_turn(|| !cancel.load(Ordering::Relaxed))?;
+        buf.clear();
+        if dec.read(&mut buf)? == 0 {
+            break;
+        }
+        for frame in buf.chunks_exact(2) {
+            if bins.last().is_none_or(|b| b.1 == span) {
+                if bins.len() == BINS {
+                    for i in 0..BINS / 2 {
+                        let (a, b) = (bins[2 * i], bins[2 * i + 1]);
+                        bins[i] = (a.0 + b.0, a.1 + b.1);
+                    }
+                    bins.truncate(BINS / 2);
+                    span *= 2;
+                }
+                bins.push((0., 0));
+            }
+            if let Some((sum, n)) = bins.last_mut() {
+                *sum += f64::from(frame[0] * frame[0] + frame[1] * frame[1]) * 0.5;
+                *n += 1;
+            }
+        }
+        if bins.len() > 1
+            && last.is_none_or(|t: std::time::Instant| {
+                t.elapsed() >= std::time::Duration::from_millis(150)
+            })
+        {
+            let mut bars = scale_loudness(&bins);
+            if total > 0 {
+                bars.resize(
+                    (total.div_ceil(span).min(BINS as u64) as usize).max(bars.len()),
+                    0,
+                );
+            }
+            preview(bars);
+            last = Some(std::time::Instant::now());
+        }
+    }
+    Ok(scale_loudness(&bins))
+}
+
+fn scale_loudness(bins: &[(f64, u64)]) -> Vec<u8> {
+    let db: Vec<_> = bins
+        .iter()
+        .map(|&(sum, n)| 10. * (sum / n as f64).max(1e-12).log10())
+        .collect();
+    let mut active: Vec<_> = db.iter().copied().filter(|v| *v > -65.).collect();
+    if active.is_empty() {
+        return vec![0; db.len()];
+    }
+    active.sort_by(f64::total_cmp);
+    let q = |pct: usize| active[(active.len() - 1) * pct / 100];
+    // Stretch compressed masters without amplifying noise or inventing dynamics
+    // in a steady tone. Leave headroom for accents above the 95th percentile.
+    let top = (q(95) + 2.).max(-35.);
+    let bottom = (q(10) - 4.).min(top - 12.).max(-72.);
+    db.into_iter()
+        .map(|v| {
+            ((v - bottom) / (top - bottom) * 255.)
+                .clamp(0., 255.)
+                .round() as u8
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

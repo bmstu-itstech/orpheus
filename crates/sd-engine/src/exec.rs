@@ -4,7 +4,6 @@ use sd_core::engines::{LayerContent, LayerSlot, Ramp, Transition, VoiceSpec};
 use sd_model::command::CommandPayload as C;
 use sd_model::cue::{Cue, CueState, GroupMode, kinds};
 use sd_model::entities::{Asset, AssetKind, Curve};
-use sd_model::event::RuntimeEvent;
 use sd_model::ids::{AssetId, CueId};
 use sd_model::{AlertLevel, CommandError, CommandSource, CueRef, ErrorCode, TimeUs};
 
@@ -374,6 +373,7 @@ impl ShowRunner {
                 self.docs.insert(
                     slot.clone(),
                     DocState {
+                        edition: Default::default(),
                         asset: asset_id,
                         page,
                         total,
@@ -393,6 +393,10 @@ impl ShowRunner {
                 self.presenter = Some(slot.clone());
                 if total > 0 {
                     self.show_page(&slot, p.transition.to_engine())?;
+                } else if asset.kind == AssetKind::Pptx
+                    && let Some(d) = self.docs.get(&slot)
+                {
+                    self.emit(d.page_event(&slot));
                 }
                 Ok(())
             }
@@ -431,10 +435,53 @@ impl ShowRunner {
                 let first_time = d.total == 0;
                 d.total = pages;
                 d.page = d.page.min(pages.max(1));
-                if first_time {
+                if first_time
+                    || (!d.black
+                        && !d.white
+                        && !self.slide_audio.contains_key(&s)
+                        && self.e.docs.page_movie(asset, d.page).is_some())
+                {
                     let _ = self.show_page(&s, Transition::Cut);
                 }
             }
+        }
+    }
+
+    pub(crate) fn finish_doc_reload(
+        &mut self,
+        asset: &AssetId,
+        ready: Option<(&[u32], &sd_core::engines::DocInfo)>,
+    ) {
+        let revision = self.e.docs.revision(asset).unwrap_or_default();
+        let mut notify = None;
+        for (slot, d) in &mut self.docs {
+            if &d.asset != asset {
+                continue;
+            }
+            if ready.is_none() && !d.edition.loading {
+                continue;
+            }
+            d.edition.loading = false;
+            if let Some((before, info)) = ready {
+                let id = before
+                    .get(d.page.saturating_sub(1) as usize)
+                    .copied()
+                    .unwrap_or_default();
+                d.total = info.pages;
+                let relocated = info.slide_ids.iter().position(|v| id != 0 && *v == id);
+                if id != 0 && relocated.is_none() && !info.slide_ids.is_empty() {
+                    d.edition.next_at_cursor = true;
+                }
+                d.page =
+                    relocated.map_or_else(|| d.page.clamp(1, info.pages.max(1)), |i| i as u32 + 1);
+                d.edition.ready = revision.clone();
+            }
+            if Some(slot) == self.presenter.as_ref() {
+                notify = Some(d.page_event(slot));
+            }
+        }
+        if let Some(event) = notify {
+            self.emit(event);
         }
     }
 
@@ -486,7 +533,10 @@ impl ShowRunner {
             self.e.docs.prefetch(&d.asset, &near, w, h);
             LayerContent::Raster {
                 image: img,
-                key: format!("{}#{}", d.asset, d.page),
+                key: self.e.docs.revision(&d.asset).map_or_else(
+                    || format!("{}#{}", d.asset, d.page),
+                    |revision| format!("{}@{}#{}", d.asset, revision, d.page),
+                ),
             }
         };
         let lead = crate::video_sound::AV_LEAD_UNARMED;
@@ -499,21 +549,37 @@ impl ShowRunner {
         self.stop_slot_audio(slot, crate::video_sound::transition_fade(transition));
         if let Some((path, repeat)) = movie {
             let mut audio = None;
-            if !repeat && let Some(bus) = self.video_bus(None) {
+            if !repeat
+                && let Some(bus) = self
+                    .doc
+                    .buses
+                    .buses
+                    .iter()
+                    .find(|b| {
+                        b.parent.is_some()
+                            && b.name
+                                .eq_ignore_ascii_case(sd_model::entities::Buses::PRESENTATION)
+                    })
+                    .map(|b| b.id.clone())
+            {
                 let mut voice = VoiceSpec::new(path, bus);
                 voice.clock_locked = true;
                 audio = self.start_video_sound(voice, self.now() + lead);
             }
             self.slide_audio.insert(slot.clone(), audio);
+            if self.paused_at.is_some() || self.screens.get(&slot.screen).is_some_and(|s| s.freeze)
+            {
+                self.sync_slide_pause(slot);
+            }
         }
-        self.emit(RuntimeEvent::DocPage {
-            target: format!("{}/{}", slot.screen, slot.layer + 1),
-            asset: Some(d.asset.clone()),
-            page: d.page,
-            total: d.total,
-            black: d.black,
-            white: d.white,
-        });
+        if let Some(state) = self.docs.get_mut(slot) {
+            state.edition.ready = self.e.docs.revision(&d.asset).unwrap_or_default();
+            state.edition.shown = state.edition.ready.clone();
+            state.edition.shown_page = d.page;
+            state.edition.next_at_cursor = false;
+            let event = state.page_event(slot);
+            self.emit(event);
+        }
         self.fire_slide_triggers(slot, &d.asset, d.page);
         Ok(())
     }
@@ -529,6 +595,7 @@ impl ShowRunner {
         let mut go_next_cue = false;
         let mut clear = false;
         match nav {
+            Nav::Next if d.edition.next_at_cursor => {}
             Nav::Next if d.page < d.total => d.page += 1,
             Nav::Next => match d.on_end {
                 DocEnd::Hold if !d.black && !d.white => return Ok(()),
@@ -736,8 +803,20 @@ impl ShowRunner {
                     .blackout(&id, on, Ramp::new(fade, Curve::Linear));
             }
             ScreenAction::Freeze => {
+                let changed = flags.freeze != on;
                 flags.freeze = on;
                 self.e.video.freeze(&id, on);
+                if changed {
+                    for slot in self
+                        .slide_audio
+                        .keys()
+                        .filter(|s| s.screen == id)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                    {
+                        self.sync_slide_pause(&slot);
+                    }
+                }
             }
             ScreenAction::TestPattern => {
                 flags.test_pattern = on;
@@ -1078,6 +1157,11 @@ impl ShowRunner {
             C::QueueRemove { target, index } => {
                 self.with_player(target, |p, c| p.queue_remove(c, *index))
             }
+            C::QueueInsert {
+                target,
+                items,
+                index,
+            } => self.with_player(target, |p, c| p.queue_insert(c, items, *index)),
             C::QueueMove { target, from, to } => {
                 self.with_player(target, |p, c| p.queue_move(c, *from, *to))
             }
@@ -1100,6 +1184,12 @@ impl ShowRunner {
                     db.clamp(-144.0, 12.0),
                     Ramp::linear(ramp_us.unwrap_or(TimeUs::from_millis(20))),
                 );
+                if let Some((hub, _)) = &self.telemetry {
+                    hub.bus_gains
+                        .write()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(id.to_string(), db.clamp(-144.0, 12.0));
+                }
                 Ok(())
             }
             C::BusMute { target, on } => {
@@ -1169,6 +1259,27 @@ impl ShowRunner {
                     _ => Nav::Last,
                 };
                 self.navigate(&slot, nav)
+            }
+            C::DocReload { target } => {
+                let slot = self.doc_slot_for(target)?;
+                let d = self
+                    .docs
+                    .get(&slot)
+                    .ok_or_else(|| CommandError::invalid("no active presentation"))?;
+                let asset = self.asset(&d.asset)?;
+                let path = self.path(&asset)?;
+                self.e
+                    .docs
+                    .reload(&asset.id, &path)
+                    .map_err(|e| CommandError::invalid(e.to_string()))?;
+                self.presentation_progress(&asset.id, 0., false);
+                for d in self.docs.values_mut().filter(|d| d.asset == asset.id) {
+                    d.edition.loading = true;
+                }
+                if let Some(d) = self.docs.get(&slot) {
+                    self.emit(d.page_event(&slot));
+                }
+                Ok(())
             }
             C::DocGoto { target, page } => {
                 let slot = self.doc_slot_for(target)?;

@@ -19,6 +19,12 @@ Rectangle {
     property bool showThumbs: false
     readonly property var doc: st.doc || null
     readonly property string asset: doc ? doc.asset : ""
+    readonly property var edition: doc && doc.edition ? doc.edition : ({})
+    readonly property var prepJob: (st.jobs || []).find(j => j.id === "presentation:" + asset)
+    readonly property string shownAsset: total <= 0 ? "" : (edition.shown ? asset + "@revision:" + edition.shown : asset)
+    readonly property string readyAsset: total <= 0 ? "" : (edition.ready ? asset + "@revision:" + edition.ready : asset)
+    readonly property int nextPage: edition.next_at_cursor ? page : (page < total ? page + 1 : 0)
+    property string sourceUrl: ""
     readonly property int page: doc ? doc.page : 0
     readonly property int total: doc ? doc.total : 0
     color: Theme.c.panel
@@ -35,14 +41,16 @@ Rectangle {
             : String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0")
         return (neg ? "−" : "") + t
     }
-    onAssetChanged: { notes = []; if (asset !== "") Backend.request("docSummary", asset) }
-    Component.onCompleted: if (asset !== "") Backend.request("docSummary", asset)
+    onShownAssetChanged: { notes = []; sourceUrl = ""; if (shownAsset !== "") Backend.request("docSummary", shownAsset) }
+    Component.onCompleted: if (shownAsset !== "") Backend.request("docSummary", shownAsset)
     Connections {
         target: Backend
         function onReply(kind, json) {
             if (kind !== "docSummary") return
             const v = JSON.parse(json)
-            pp.notes = v && v.notes ? v.notes : []
+            if (!v || v.handle !== pp.shownAsset) return
+            pp.notes = v.notes || []
+            pp.sourceUrl = v.sourceUrl || ""
         }
     }
     Timer { interval: 500; running: pp.visible; repeat: true; onTriggered: pp.now = Date.now() }
@@ -76,6 +84,18 @@ Rectangle {
             }
         }
 
+        Flow {
+            visible: !!pp.doc && !!pp.doc.presentation
+            Layout.fillWidth: true
+            Layout.preferredHeight: childrenRect.height
+            spacing: Theme.sp.xs
+            C.BusyIndicator { visible: !!pp.prepJob; running: visible; width: Theme.s.control; height: width }
+            Label { visible: !!pp.prepJob; text: pp.prepJob ? Math.round(pp.prepJob.progress*100) + "%" : "" }
+            Btn { text: qsTr("Open file"); tip: pp.sourceUrl; enabled: !!pp.sourceUrl; onClicked: Qt.openUrlExternally(pp.sourceUrl) }
+            Btn { text: pp.edition.loading ? qsTr("Refreshing…") : qsTr("Refresh from file"); enabled: pp.total > 0 && !pp.edition.loading; onClicked: pp.send("doc.reload") }
+            Btn { visible: pp.shownAsset !== pp.readyAsset; text: qsTr("Show updated slide"); onClicked: pp.send("doc.goto", { page: pp.page }) }
+        }
+
         // slides
         GridLayout {
             columns: pp.compact ? 1 : 2
@@ -90,19 +110,19 @@ Rectangle {
                 Layout.fillHeight: true
                 Layout.preferredWidth: 55
                 Layout.preferredHeight: 1
-                asset: pp.asset
-                page: pp.page
+                asset: pp.shownAsset
+                page: pp.edition.shown_page || pp.page
                 black: pp.doc ? pp.doc.black : false
                 caption: qsTr("NOW")
             }
             SlideView {
-                visible: !pp.compact || (pp.page > 0 && pp.page < pp.total)
+                visible: !pp.compact || (pp.page > 0 && pp.nextPage > 0)
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 45
                 Layout.preferredHeight: 1
-                asset: pp.asset
-                page: pp.page < pp.total ? pp.page + 1 : 0
+                asset: pp.readyAsset
+                page: pp.nextPage
                 caption: qsTr("NEXT")
             }
         }
@@ -122,7 +142,7 @@ Rectangle {
                 SlideView {
                     anchors.fill: parent
                     anchors.margins: 6
-                    asset: pp.asset
+                    asset: pp.readyAsset
                     page: th.index + 1
                     px: 320
                     caption: String(th.index + 1)
@@ -201,8 +221,9 @@ Rectangle {
                     clip: true
                     Text {
                         width: parent.width
-                        text: pp.page > 0 && pp.notes.length >= pp.page && pp.notes[pp.page - 1] !== "" ? pp.notes[pp.page - 1] : qsTr("No speaker notes for this slide")
-                        color: pp.page > 0 && pp.notes.length >= pp.page && pp.notes[pp.page - 1] !== "" ? Theme.c.text : Theme.c.textFaint
+                        readonly property string note: pp.notes[(pp.edition.shown_page || pp.page) - 1] || ""
+                        text: note || qsTr("No speaker notes for this slide")
+                        color: note ? Theme.c.text : Theme.c.textFaint
                         font.pixelSize: pp.notesSize
                         wrapMode: Text.WordWrap
                     }

@@ -278,14 +278,34 @@ pub struct Buses {
 }
 
 impl Buses {
+    pub const YM_PLUGIN: &'static str = "org.orpheus.yandex-music";
     pub const MASTER: &'static str = "Master";
+    pub const PRESENTATION: &'static str = "Presentation";
+    pub fn ensure_presentation(&mut self) {
+        if self
+            .buses
+            .iter()
+            .any(|b| b.parent.is_some() && b.name.eq_ignore_ascii_case(Self::PRESENTATION))
+        {
+            return;
+        }
+        if let Some(master) = self.master() {
+            let mut strip = Bus::new(Self::PRESENTATION, Some(master.id.clone()));
+            let mut key = "orpheus-presentation".to_string();
+            while self.buses.iter().any(|b| b.id.as_str() == key) {
+                key.push('_');
+            }
+            strip.id = BusId::from_raw(key);
+            self.buses.push(strip);
+        }
+    }
 
-    /// Default set: Music, Speech, SFX → Master (§11.1).
+    /// Dedicated music and presentation strips feed Master.
     pub fn default_set() -> Self {
         let master = Bus::new(Self::MASTER, None);
         let parent = Some(master.id.clone());
         let mut buses = vec![master];
-        for n in ["Music", "Speech", "SFX"] {
+        for n in ["Music", Self::PRESENTATION] {
             buses.push(Bus::new(n, parent.clone()));
         }
         Self {
@@ -543,7 +563,18 @@ impl Player {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PlaylistSort {
+    FileAsc,
+    FileDesc,
+    TitleAsc,
+    TitleDesc,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Playlist {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort_mode: Option<PlaylistSort>,
     pub id: PlaylistId,
     pub name: String,
     #[serde(default)]
@@ -575,6 +606,7 @@ impl Playlist {
     pub fn new(name: &str) -> Self {
         Self {
             id: PlaylistId::new(),
+            sort_mode: None,
             name: name.to_owned(),
             items: Vec::new(),
             mode: PlaylistMode::default(),
@@ -1162,7 +1194,14 @@ mod tests {
             m.limiter.as_ref().is_some_and(|l| l.enabled),
             "AUD-41 limiter on by default"
         );
-        assert_eq!(b.buses.len(), 4);
+        assert_eq!(b.buses.len(), 3);
+        assert_eq!(
+            b.by_name_or_id(Buses::PRESENTATION)
+                .unwrap()
+                .parent
+                .as_ref(),
+            Some(&m.id)
+        );
         assert!(b.by_name_or_id("music").is_some());
     }
 

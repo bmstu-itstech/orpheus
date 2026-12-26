@@ -31,6 +31,8 @@ const REL_NOTES: &str = "/relationships/notesSlide";
 /// Notes of one slide, in presentation order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlideNotes {
+    pub(crate) may_have_media: bool,
+    pub slide_id: u32,
     /// Zip part name of the slide, e.g. `ppt/slides/slide3.xml`.
     pub part: String,
     /// `show="0"`: hidden slides are not exported to PDF by LibreOffice.
@@ -79,21 +81,31 @@ pub fn pptx_notes_from_reader<R: Read + Seek>(reader: R) -> Result<PptxNotes, Do
     }
 
     let mut slides = Vec::with_capacity(order.len());
-    for rid in order {
+    for (rid, slide_id) in order {
         let Some(rel) = rels.get(&rid).filter(|r| r.typ.ends_with(REL_SLIDE)) else {
             tracing::warn!(rid, "slide relationship missing; skipping");
             continue;
         };
         let part = resolve_target(pres_part, &rel.target);
-        let hidden = match read_part(&mut zip, &part)? {
-            Some(xml) => slide_is_hidden(&xml)?,
+        let (hidden, media_tag) = match read_part(&mut zip, &part)? {
+            Some(xml) => (
+                slide_is_hidden(&xml)?,
+                ["videoFile", "audioFile", "wavAudioFile", "media", "snd"]
+                    .iter()
+                    .any(|tag| xml.contains(tag)),
+            ),
             None => {
                 tracing::warn!(part, "slide part missing; skipping");
                 continue;
             }
         };
         let slide_rels = read_part(&mut zip, &rels_part_of(&part))?.unwrap_or_default();
-        let notes_part = parse_rels(&slide_rels)?
+        let relationships = parse_rels(&slide_rels)?;
+        let may_have_media = media_tag
+            || relationships
+                .values()
+                .any(|r| r.target.to_ascii_lowercase().ends_with(".gif"));
+        let notes_part = relationships
             .into_values()
             .find(|r| r.typ.ends_with(REL_NOTES))
             .map(|r| resolve_target(&part, &r.target));
@@ -104,7 +116,13 @@ pub fn pptx_notes_from_reader<R: Read + Seek>(reader: R) -> Result<PptxNotes, Do
             },
             None => String::new(),
         };
-        slides.push(SlideNotes { part, hidden, text });
+        slides.push(SlideNotes {
+            may_have_media,
+            part,
+            hidden,
+            text,
+            slide_id,
+        });
     }
     Ok(PptxNotes { slides })
 }
@@ -228,7 +246,7 @@ fn parse_rels(xml: &str) -> Result<HashMap<String, Rel>, DocsError> {
 }
 
 /// Relationship ids of `p:sldIdLst/p:sldId/@r:id`, in presentation order.
-fn parse_slide_id_list(xml: &str) -> Result<Vec<String>, DocsError> {
+fn parse_slide_id_list(xml: &str) -> Result<Vec<(String, u32)>, DocsError> {
     let mut out = Vec::new();
     let mut r = Reader::from_str(xml);
     let mut in_list = false;
@@ -245,7 +263,12 @@ fn parse_slide_id_list(xml: &str) -> Result<Vec<String>, DocsError> {
                         .is_some_and(|i| &k[i + 1..] == b"id")
                 })?;
                 if let Some(rid) = rid {
-                    out.push(rid);
+                    out.push((
+                        rid,
+                        attr(&e, |k| k == b"id")?
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or_default(),
+                    ));
                 }
             }
             Event::Eof => break,
