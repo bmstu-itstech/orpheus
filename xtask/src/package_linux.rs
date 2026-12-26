@@ -247,7 +247,9 @@ pub fn package(dist: &Path, bin_dir: &Path, version: &str, deploy: bool) -> Resu
 
     if which("tar").is_some() {
         let name = dist.file_name().context("dist has no name")?;
-        let tgz = dist.with_extension("tar.gz");
+        let mut tgz_name = name.to_os_string();
+        tgz_name.push(".tar.gz");
+        let tgz = dist.with_file_name(tgz_name);
         run(Command::new("tar")
             .arg("-czf")
             .arg(&tgz)

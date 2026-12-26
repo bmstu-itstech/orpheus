@@ -54,14 +54,12 @@ jobs:
             runtime: WINDOWS_X64
             qt_host: ''
             qt_arch: win64_msvc2022_64
-            msvc_arch: x64
             suffix: '.exe'
           - name: windows-arm64
             os: windows-11-arm
             runtime: WINDOWS_ARM64
             qt_host: windows_arm64
             qt_arch: win64_msvc2022_arm64
-            msvc_arch: arm64
             suffix: '.exe'
           - name: macos-arm64
             os: macos-14
@@ -124,12 +122,6 @@ jobs:
               -not (Test-Path "${env:ProgramFiles}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup -y --no-progress
           }
-
-      - name: Set up MSVC environment
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: ${{ matrix.msvc_arch }}
 
       - uses: jurplel/install-qt-action@v4
         with:

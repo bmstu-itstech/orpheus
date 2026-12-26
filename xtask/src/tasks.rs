@@ -468,6 +468,20 @@ fn stage_package(deploy: bool, dmg: bool) -> Result<Staged> {
             }
         }
     }
+    for doc in [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md",
+        "README.md",
+        "CHANGELOG.md",
+    ] {
+        let src = root.join(doc);
+        if src.is_file() {
+            std::fs::copy(&src, dist.join(doc)).with_context(|| format!("copying {doc}"))?;
+            copied.push(doc.to_owned());
+        } else if doc == "LICENSE" || doc == "THIRD_PARTY_NOTICES.md" {
+            bail!("{doc} is required in every package (§18.5) but is missing");
+        }
+    }
     let mut bundle = None;
     if std::env::consts::OS == "macos" {
         let bin = app_binary.context("sd-app has no binary target")?;
@@ -500,20 +514,6 @@ fn stage_package(deploy: bool, dmg: bool) -> Result<Staged> {
         }
         "windows" => platform_notes = crate::package_windows::package(&dist, &version, deploy)?,
         _ => {}
-    }
-    for doc in [
-        "LICENSE",
-        "THIRD_PARTY_NOTICES.md",
-        "README.md",
-        "CHANGELOG.md",
-    ] {
-        let src = root.join(doc);
-        if src.is_file() {
-            std::fs::copy(&src, dist.join(doc)).with_context(|| format!("copying {doc}"))?;
-            copied.push(doc.to_owned());
-        } else if doc == "LICENSE" || doc == "THIRD_PARTY_NOTICES.md" {
-            bail!("{doc} is required in every package (§18.5) but is missing");
-        }
     }
 
     println!(

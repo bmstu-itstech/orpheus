@@ -113,7 +113,9 @@ pub fn package(dist: &Path, version: &str, deploy: bool) -> Result<Vec<String>> 
     }
     // bsdtar ships with Windows 10+; `-a` picks the zip format from the extension.
     let name = dist.file_name().context("dist has no name")?;
-    let zip = dist.with_extension("zip");
+    let mut zip_name = name.to_os_string();
+    zip_name.push(".zip");
+    let zip = dist.with_file_name(zip_name);
     if run(Command::new("tar")
         .args(["-a", "-c", "-f"])
         .arg(&zip)
