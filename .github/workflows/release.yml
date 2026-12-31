@@ -22,8 +22,8 @@ jobs:
     outputs:
       version: ${{ steps.ver.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
       - id: ver
@@ -88,8 +88,8 @@ jobs:
             linux_arch: aarch64
             suffix: ''
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
       - uses: Swatinem/rust-cache@v2
@@ -131,12 +131,12 @@ jobs:
           arch: ${{ matrix.qt_arch }}
           modules: 'qtshadertools'
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: '1.24.x'
           cache: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
 
@@ -192,7 +192,7 @@ jobs:
           python packaging/portable/pack.py "${PACK_ARGS[@]}" stage "$OUT"
           "$OUT" --help
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: package-${{ matrix.name }}
           path: release-out/*
@@ -204,7 +204,7 @@ jobs:
     if: ${{ always() && !cancelled() && needs.verify-version.result == 'success' }}
     runs-on: macos-15
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: package-macos-*
           merge-multiple: true
@@ -222,7 +222,7 @@ jobs:
           else
             echo "::warning::Skipping universal binary (one of arm64/x64 portable artifacts is missing)"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: universal-mac
           path: Orpheus-*-macos-universal-portable
@@ -232,8 +232,8 @@ jobs:
     name: SBOM (CycloneDX)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
       - name: Install cargo-cyclonedx
@@ -244,7 +244,7 @@ jobs:
           mkdir -p sbom
           find . -name '*.cdx.json' -not -path './target/*' -not -path './sbom/*' -exec cp {} sbom/ \;
           ls -l sbom
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sbom
           path: sbom/*.cdx.json
@@ -258,8 +258,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: out
           merge-multiple: true
@@ -272,7 +272,7 @@ jobs:
           cp THIRD_PARTY_NOTICES.md LICENSE out/
           (cd out && zip -q "orpheus-${VER}-sbom.zip" *.cdx.json && rm -f *.cdx.json)
           (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           draft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
